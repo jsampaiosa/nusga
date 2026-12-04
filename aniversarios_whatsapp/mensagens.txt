@@ -1,0 +1,9 @@
+# Mensagens de parabéns. Separe cada mensagem com uma linha em branco.
+# Uma delas é sorteada para cada pessoa. {nome} vira o apelido ou o
+# primeiro nome do contato. Linhas começando com # são ignoradas.
+
+Feliz aniversário, {nome}! 🎉 Muita saúde, alegria e sucesso. Um abraço!
+
+Parabéns, {nome}! 🥳 Que seu novo ano seja cheio de coisas boas. Aproveite muito o seu dia!
+
+{nome}, feliz aniversário! 🎂 Desejo muita paz, saúde e conquistas. Um grande abraço!
