@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: natgeo-fossa-marianas-12min
+expected_outcome: |
+  Roteiro completo de ~12 min em estilo Nat Geo (expedição, mapa, dados, por que importa), com plano de imagens que prioriza registros reais de mar profundo de fontes nomeadas, profundidade e expedições corretas, fontes por afirmação e reconstruções rotuladas.

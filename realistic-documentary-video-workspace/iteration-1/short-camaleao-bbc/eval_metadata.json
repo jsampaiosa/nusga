@@ -1,0 +1,13 @@
+{
+  "eval_name": "short-camaleao-bbc",
+  "prompt": "Faz um Short estilo BBC, uns 50 segundos, sobre como o camaleão muda de cor. Quero o roteiro pronto pra gravar e a lista de cenas com o que usar de imagem em cada uma.",
+  "assertions": [
+    "A narração do roteiro tem no máximo 150 palavras, compatível com um Short de cerca de 50 segundos.",
+    "Toda cena da lista de cenas informa a origem da imagem (filmagem real, arquivo, imagem científica, gráfico ou reconstrução/IA).",
+    "Toda cena planejada como reconstrução, simulação ou geração por IA traz o texto do rótulo que aparecerá na tela; ou o plano não tem nenhuma cena desse tipo.",
+    "O roteiro afirma que a mudança de cor do camaleão serve principalmente à comunicação/sinalização e à regulação térmica, e não apenas (ou não principalmente) à camuflagem.",
+    "O mecanismo é explicado pelos nanocristais (de guanina) nas células iridóforas, cujo espaçamento muda e reflete cores diferentes (cor estrutural).",
+    "A entrega lista pelo menos 3 afirmações factuais ligadas a fontes específicas (autor ou instituição + título, ou link).",
+    "As cenas de imagem real indicam onde buscar o material com acervos, instituições ou bancos nomeados, e não apenas 'banco de imagens' genérico."
+  ]
+}

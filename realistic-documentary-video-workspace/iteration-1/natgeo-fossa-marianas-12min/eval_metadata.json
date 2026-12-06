@@ -1,0 +1,14 @@
+{
+  "eval_name": "natgeo-fossa-marianas-12min",
+  "prompt": "Preciso de um vídeo de 12 minutos pro YouTube, estilo National Geographic, sobre o que existe no ponto mais fundo do oceano, a Fossa das Marianas. Me entrega o roteiro completo e o plano de imagens.",
+  "assertions": [
+    "A profundidade do Challenger Deep é dada como aproximadamente 10.900–11.000 m, com indicação de que as medições variam ou têm margem de erro.",
+    "As expedições tripuladas mencionadas estão corretas: Trieste (Piccard e Walsh, 1960), James Cameron (2012), Victor Vescovo (2019); nenhum nome ou ano errado.",
+    "O plano de imagens prioriza registros reais de mar profundo de fontes nomeadas (por exemplo NOAA Ocean Exploration, Schmidt Ocean Institute, MBARI ou JAMSTEC).",
+    "Toda cena planejada como reconstrução, CGI ou geração por IA traz o texto do rótulo que aparecerá na tela; ou o plano não tem nenhuma cena desse tipo.",
+    "A narração completa tem entre 1.000 e 1.900 palavras, compatível com cerca de 12 minutos em ritmo natural.",
+    "A entrega lista pelo menos 5 afirmações factuais ligadas a fontes específicas (autor ou instituição + título, ou link).",
+    "A narração marca explicitamente pelo menos uma incerteza ou questão em aberto (o que a ciência ainda não sabe) como tal.",
+    "O plano visual inclui um mapa ou zoom de localização que mostra onde fica a Fossa das Marianas."
+  ]
+}
