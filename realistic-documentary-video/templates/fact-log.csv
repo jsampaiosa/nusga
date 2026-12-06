@@ -1,0 +1,3 @@
+id,afirmacao_no_roteiro,afirmacao_na_fonte,fonte,url,data_fonte,classificacao,segunda_fonte,ressalvas,usado_em,status
+F01,"O polvo tem três corações.","Cephalopods have three hearts: two branchial hearts and one systemic heart.","[Autor/instituição, título, veículo]","https://...",2018,estabelecido,"https://...","Dois corações branquiais + um sistêmico",S01-P02,verificado
+F02,"[frase como será narrada]","[trecho ou dado exato da fonte]","[fonte]","[url]","[ano]","estabelecido|recente|hipótese|controvérsia|desconhecido|lenda","[url ou 'não encontrada']","[limites, margem de erro]","[bloco ou timecode]","verificado|a verificar|reescrever|cortar"
