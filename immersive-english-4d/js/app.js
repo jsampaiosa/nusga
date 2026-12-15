@@ -1,0 +1,879 @@
+// Immersive English 4D — app shell: routing, home, rooms (3D), practice, missions, tutor,
+// words, progress and settings. Everything runs in the browser; see README for what needs
+// permissions or outside services.
+import { ROOMS, roomById, MISSIONS, allMissions } from './rooms.js';
+import { Store, today } from './store.js';
+import { t, setLang, getLang } from './i18n.js';
+import * as srs from './srs.js';
+import * as game from './game.js';
+import * as speech from './speech.js';
+import * as sound from './sound.js';
+import { normalize } from './scoring.js';
+import { Tutor, MODELS, tutorError, CATEGORIES } from './tutor.js';
+import { Practice } from './practice.js';
+import { h, clear, icon, toast, pct } from './ui.js';
+
+const $ = s => document.querySelector(s);
+let W = [], byId = {}, objW = {}, OBJ = {};
+let store, tutor, claudeTts = null, dictationOn = false;
+const S = () => store.s;
+const imm = () => S().settings.mode === 'immersion';
+const L = (pt, en) => (imm() ? en : pt);
+
+// ---------------- boot ----------------
+async function boot() {
+  try {
+    const [v, o] = await Promise.all([fetch('data/vocab.json').then(r => r.json()), fetch('data/objects.json').then(r => r.json())]);
+    W = v; OBJ = o;
+  } catch (e) {
+    $('#view').textContent = 'Could not load the word list. Reload the page.'; return;
+  }
+  byId = Object.fromEntries(W.map(w => [w.id, w]));
+  for (const list of Object.values(OBJ)) for (const [id, w] of list) objW[id] = w;
+  store = new Store(ROOMS.map(r => r.id), byId);
+  store.loadLocal();
+  tutor = new Tutor({ getKey: () => S().settings.apiKey, getModel: () => S().settings.tutorModel || MODELS[0].id });
+  applySettings();
+  store.on(() => { renderTop(); if (current === 'home' && !homeDirty) { homeDirty = true; requestAnimationFrame(() => { homeDirty = false; if (current === 'home') render(); }); } });
+  document.addEventListener('pointerdown', () => { sound.initAudio(); sound.setSound(S().settings.sound, S().settings.volume); }, { once: true });
+  buildShell();
+  window.addEventListener('hashchange', route);
+  route();
+  connectClaude();
+  if (!window.claude?.use) window.addEventListener('load', () => setTimeout(connectClaude, 1200), { once: true });
+}
+let homeDirty = false;
+
+async function connectClaude() {
+  const c = window.claude;
+  if (!c?.use || connectClaude.done) return;
+  connectClaude.done = true;
+  tutor.inClaude = true;
+  tutor.attachClaude(c).then(() => { if (talkOpen) renderTalk(); if (current === 'prefs') render(); });
+  c.use('tts').then(x => { claudeTts = x; speech.setClaudeTts(x, S().settings.claudeVoice); if (current === 'prefs') render(); }).catch(() => {});
+  c.use('dictation').then(d => { if (d) { speech.setDictation(d); dictationOn = true; } }).catch(() => {});
+  store.connectCloud(c);
+}
+
+function applySettings() {
+  const st = S().settings;
+  setLang(st.mode === 'immersion' ? 'en' : 'pt');
+  document.documentElement.lang = st.mode === 'immersion' ? 'en' : 'pt-BR';
+  speech.setVoice(st.voice); speech.setRate(st.rate);
+  speech.setClaudeTts(claudeTts, st.claudeVoice);
+  sound.setSound(st.sound, st.volume);
+}
+function setting(k, v) { store.change(s => { s.settings[k] = v; }); applySettings(); }
+
+// ---------------- notifications ----------------
+const queue = [];
+function notify(msg, kind = '') { queue.push([msg, kind]); if (queue.length === 1) pump(); }
+function pump() { if (!queue.length) return; const [m, k] = queue[0]; toast(m, k); setTimeout(() => { queue.shift(); pump(); }, 2200); }
+
+// ---------------- progress bookkeeping ----------------
+function commit({ word, stage, grade, ms, hints, confusedWith, ctxIndex }) {
+  const lv0 = game.levelFromXp(S().profile.xp).level;
+  store.change(s => {
+    const prev = s.words[word.id];
+    const first = !prev || (!prev.ok && !prev.bad);
+    const rec = srs.review(prev, { grade, stage, ms, hints, confusedWith });
+    if (ctxIndex != null) rec.ctx = ctxIndex;
+    s.words[word.id] = rec;
+    const d = store.day();
+    d.ex++; if (grade > 1) d.ok++;
+    if (first && grade > 1) { d.newW++; s.profile.xp += game.XP.newWord; }
+    if (stage === 'comp' && grade > 1) d.listen++;
+    if (stage === 'speak') d.speak++;
+    if (stage === 'prod') d.prod++;
+    s.profile.xp += grade >= 3 ? game.XP.correct : grade === 2 ? game.XP.hint : 0;
+    if (stage === 'speak' && grade > 1) s.profile.xp += game.XP.speak - game.XP.correct;
+  });
+  afterProgress(lv0);
+}
+function afterProgress(lv0 = game.levelFromXp(S().profile.xp).level) {
+  const msgs = [];
+  store.change(s => {
+    if (game.updateStreak(s)) { s.profile.xp += game.XP.goal; msgs.push([L('Meta do dia batida! +40 XP', "Daily goal reached! +40 XP"), 'gold']); }
+    const ch = challenges(s);
+    const d = store.day();
+    for (const c of ch.list) if (!ch.done.includes(c.id) && (d[c.metric] || 0) >= c.n) {
+      ch.done.push(c.id); s.profile.xp += game.XP.challenge;
+      msgs.push([`${L('Desafio concluído', 'Challenge done')}: ${game.challengeText(c, getLang())} +${game.XP.challenge} XP`, 'gold']);
+    }
+    const sum = srs.summarize(W, s.words);
+    const roomMastered = ROOMS.some(r => W.filter(w => w.room === r.id).every(w => srs.status(s.words[w.id]) === 'known'));
+    const expertOk = W.filter(w => w.lv === 4 && s.words[w.id]?.ok).length;
+    for (const id of game.checkBadges(s, { missionCount: allMissions().length, known: sum.known, roomMastered, expertOk })) {
+      const b = game.BADGES.find(x => x.id === id); msgs.push([`${t('badgeNew')}: ${imm() ? b.en : b.pt}`, 'gold']);
+    }
+  });
+  const lv1 = game.levelFromXp(S().profile.xp).level;
+  if (lv1 > lv0) msgs.unshift([`${t('levelUp')} ${t('level')} ${lv1}`, 'gold']);
+  msgs.forEach(([m, k]) => notify(m, k));
+  if (msgs.length) sound.one('fanfare');
+}
+function challenges(s = S()) {
+  const d = today();
+  if (s.challenges.day !== d || !Array.isArray(s.challenges.list) || typeof s.challenges.list[0] !== 'object') {
+    s.challenges = { day: d, list: game.dailyChallenges(d, { tutor: !!tutor?.provider() }), done: [] };
+  }
+  s.challenges.done ||= [];
+  return s.challenges;
+}
+function logError(c) {
+  store.change(s => { s.errors.push({ t: Date.now(), you: c.you_said, better: c.better, why: imm() ? c.why_en : c.why_pt, why_en: c.why_en, why_pt: c.why_pt, cat: c.category }); s.errors = s.errors.slice(-60); });
+}
+
+// ---------------- thumbnails (pictures of objects for reviews outside the rooms) ----------------
+const thumbCache = {}; let thumbChain = Promise.resolve(); let EngineMod = null;
+async function engineModule() { return (EngineMod ||= await import('./engine.js')); }
+function thumbs(room, ids) {
+  const need = ids.filter(id => id && !(id in thumbCache));
+  if (!need.length) return Promise.resolve(Object.fromEntries(ids.map(id => [id, thumbCache[id]])));
+  thumbChain = thumbChain.then(async () => {
+    const still = need.filter(id => !(id in thumbCache));
+    if (!still.length) return;
+    try { const { Engine } = await engineModule(); Object.assign(thumbCache, await Engine.thumbs(room, still, 320)); }
+    catch (e) { console.warn('thumbnails unavailable', e); for (const id of still) thumbCache[id] = null; }
+  });
+  return thumbChain.then(() => Object.fromEntries(ids.map(id => [id, thumbCache[id]])));
+}
+
+// ---------------- shell ----------------
+let current = '';
+function buildShell() {
+  const app = $('#app');
+  clear(app).append(
+    h('header', { id: 'top' }),
+    h('main', { id: 'view', tabindex: '-1' }),
+    h('nav', { id: 'tabs', 'aria-label': 'Main' }));
+  renderTop(); renderTabs();
+}
+function renderTop() {
+  const top = $('#top'); if (!top) return;
+  const lv = game.levelFromXp(S().profile.xp);
+  const streak = game.currentStreak(S());
+  clear(top).append(
+    h('a', { class: 'brand', href: '#home', 'aria-label': 'Immersive English 4D' }, h('b', { class: 'full' }, 'Immersive English'), h('b', { class: 'short' }, 'IE'), h('span', null, '4D')),
+    h('div', { class: 'mode', role: 'group', 'aria-label': 'Mode' },
+      h('button', { class: !imm() ? 'on' : '', 'aria-pressed': String(!imm()), onclick: () => switchMode('assisted') }, t('mAssist')),
+      h('button', { class: imm() ? 'on' : '', 'aria-pressed': String(imm()), onclick: () => switchMode('immersion') }, t('mImm'))),
+    h('div', { class: 'stats' },
+      h('span', { class: 'streak', title: t('streak') }, icon('flame'), String(streak)),
+      h('span', { class: 'lvl', title: `${t('level')} ${lv.level}` }, `${t('level')[0]}${lv.level}`, h('i', { class: 'meter' }, h('i', { style: { width: lv.pct + '%' } })))));
+}
+function switchMode(m) {
+  if (S().settings.mode === m) return;
+  setting('mode', m);
+  renderTop(); renderTabs();
+  if (inRoom) {
+    renderRoomChrome();
+    if (session) session.show();
+    else if (sheetMode === 'card' && selected && engine?.obj(selected)) showCard(engine.obj(selected), wordOf(engine.obj(selected)));
+    else setSheet(sheetMode === 'card' ? 'explore' : sheetMode);
+    if (mission) showStep();
+  } else if (current === 'review' && reviewSession) reviewSession.show();
+  else render();
+  notify(m === 'immersion' ? 'Full immersion: English only.' : 'Modo assistido: português como apoio.');
+}
+const TABS = [['home', 'home', 'home'], ['review', 'review', 'review'], ['words', 'book', 'words'], ['progress', 'chart', 'progress'], ['prefs', 'gear', 'prefs']];
+function renderTabs() {
+  const nav = $('#tabs'); if (!nav) return;
+  clear(nav).append(...TABS.map(([id, ic, k]) => h('a', { href: '#' + id, class: current === id ? 'on' : '', 'aria-current': current === id ? 'page' : null }, icon(ic), h('span', null, t(k)))));
+}
+
+function route() {
+  const hsh = (location.hash || '#home').slice(1);
+  if (hsh.startsWith('room-') && roomById(hsh.slice(5))) { openRoom(hsh.slice(5)); return; }
+  if (inRoom) closeRoom();
+  current = ['home', 'review', 'words', 'progress', 'prefs'].includes(hsh) ? hsh : 'home';
+  renderTabs(); render();
+  $('#view').scrollTop = 0; window.scrollTo(0, 0);
+}
+let reviewSession = null;
+function render() {
+  const v = $('#view'); if (!v) return;
+  if (current !== 'review' && reviewSession) { reviewSession.destroy(); reviewSession = null; }
+  ({ home: viewHome, review: viewReview, words: viewWords, progress: viewProgress, prefs: viewPrefs }[current] || viewHome)(v);
+}
+
+// ---------------- home ----------------
+function viewHome(v) {
+  const s = S(), d = s.days[today()] || {};
+  const goal = s.settings.dailyGoal, done = d.ex || 0;
+  const due = W.filter(w => srs.status(s.words[w.id]) === 'due').length;
+  const ch = challenges(s);
+  const ring = goalRing(done, goal);
+  clear(v).append(
+    h('section', { class: 'hero' },
+      h('div', { class: 'hero-text' },
+        h('h1', null, t('appSub')),
+        h('p', { class: 'lead' }, L('Entre nos cômodos, toque nas coisas, ouça, fale e escreva. O que você erra volta na hora certa.',
+          'Walk into each room, tap things, listen, speak and write. What you miss comes back at the right time.')),
+        h('div', { class: 'today' }, ring,
+          h('div', null, h('b', null, t('todayGoal')), h('p', null, `${done}/${goal} ${t('exercises')}`),
+            h('p', { class: 'muted' }, due ? `${due} ${t('dueNow')}` : t('noDue')))),
+        h('a', { class: 'btn primary big', href: '#review' }, icon('review'), due ? `${t('reviewNow')} (${due})` : t('practice'))),
+      h('div', { class: 'plan-wrap' }, floorPlan(), h('p', { class: 'muted center small' }, t('tapRoom')))),
+    h('section', { class: 'cards2' },
+      h('div', { class: 'card' }, h('h2', null, t('daily')),
+        h('ul', { class: 'goals' }, ch.list.map(c => {
+          const val = Math.min(c.n, d[c.metric] || 0);
+          return h('li', { class: ch.done.includes(c.id) ? 'done' : '' }, h('span', null, game.challengeText(c, getLang())), h('i', { class: 'meter' }, h('i', { style: { width: pct(val, c.n) + '%' } })), h('small', null, `${val}/${c.n}`));
+        }))),
+      h('div', { class: 'card' }, h('h2', null, t('weekly')),
+        h('ul', { class: 'goals' }, game.weeklyGoals(s).map(g => h('li', { class: g.v >= g.n ? 'done' : '' }, h('span', null, imm() ? g.en : g.pt), h('i', { class: 'meter' }, h('i', { style: { width: pct(Math.min(g.v, g.n), g.n) + '%' } })), h('small', null, `${Math.min(g.v, g.n)}/${g.n}`)))))));
+}
+function goalRing(v, n) {
+  const p = Math.min(1, v / Math.max(1, n)), r = 26, c = 2 * Math.PI * r;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 64 64'); svg.setAttribute('class', 'ring'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', `${v}/${n}`);
+  svg.innerHTML = `<circle cx="32" cy="32" r="${r}" class="track"/><circle cx="32" cy="32" r="${r}" class="fill" stroke-dasharray="${c * p} ${c}" transform="rotate(-90 32 32)"/><text x="32" y="37" text-anchor="middle">${Math.round(p * 100)}%</text>`;
+  return svg;
+}
+// House floor plan: each room is a button. Positions in a 360×380 grid.
+const PLAN = { bedroom: [0, 0, 130, 100], bathroom: [130, 0, 90, 100], office: [220, 0, 140, 100], living: [0, 100, 170, 110], kitchen: [170, 100, 190, 110], laundry: [0, 210, 120, 80], garage: [120, 210, 240, 80], garden: [0, 290, 360, 90] };
+function floorPlan() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '-4 -4 368 388'); svg.setAttribute('class', 'plan'); svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', 'House plan');
+  for (const r of ROOMS) {
+    const [x, y, w, hh] = PLAN[r.id];
+    const words = W.filter(x => x.room === r.id);
+    const m = Math.round(words.reduce((a, x) => a + srs.mastery(S().words[x.id]), 0) / Math.max(1, words.length));
+    const a = document.createElementNS(ns, 'a');
+    a.setAttribute('href', '#room-' + r.id); a.setAttribute('class', 'room-tile'); a.setAttribute('aria-label', `${r.en} — ${m}%`);
+    const g = (tag, at) => { const e = document.createElementNS(ns, tag); for (const k in at) e.setAttribute(k, at[k]); a.append(e); return e; };
+    g('rect', { x: x + 3, y: y + 3, width: w - 6, height: hh - 6, rx: 10, fill: r.color, class: 'rt' });
+    if (r.id === 'garden') for (let i = 0; i < 7; i++) g('circle', { cx: x + 210 + i * 21, cy: y + 30 + (i % 2) * 22, r: 9, class: 'tree' });
+    const t1 = g('text', { x: x + 13, y: y + 28, class: 'rn' }); t1.textContent = r.en;
+    if (!imm()) { const t2 = g('text', { x: x + 13, y: y + 45, class: 'rp' }); t2.textContent = r.pt; }
+    g('rect', { x: x + 13, y: y + hh - 20, width: w - 26, height: 6, rx: 3, class: 'mtrack' });
+    g('rect', { x: x + 13, y: y + hh - 20, width: Math.max(0.01, (w - 26) * m / 100), height: 6, rx: 3, class: 'mfill' });
+    const t3 = g('text', { x: x + w - 13, y: y + hh - 27, class: 'rpct', 'text-anchor': 'end' }); t3.textContent = m + '%';
+    svg.append(a);
+  }
+  return svg;
+}
+
+// ---------------- review (all rooms) ----------------
+function practiceCtx(extra) {
+  return {
+    store, words: W, wordsById: byId, objW, imm, thumbs, tutor, commit, logError,
+    tutorError: e => tutorError(e, getLang()), engine: null, roomId: null, ...extra,
+  };
+}
+function viewReview(v) {
+  const s = S();
+  const q = srs.buildQueue(W, s.words, { size: 15, newLimit: s.settings.newPerSession });
+  clear(v);
+  if (!q.length) { v.append(h('section', { class: 'empty' }, h('h1', null, t('review')), h('p', null, t('noDue')), h('a', { class: 'btn primary', href: '#home' }, t('home')))); return; }
+  const host = h('section', { class: 'practice-page' });
+  v.append(host);
+  reviewSession = new Practice(host, practiceCtx({
+    onExit: () => { reviewSession = null; location.hash = '#home'; },
+    onAgain: () => { reviewSession?.destroy(); reviewSession = null; render(); },
+  }));
+  reviewSession.start(q);
+}
+
+// ---------------- words ----------------
+const wf = { q: '', room: '', lv: [], st: '' };
+function viewWords(v) {
+  const list = h('ul', { class: 'wordlist' });
+  const count = h('p', { class: 'muted small' });
+  const draw = () => {
+    const q = normalize(wf.q);
+    const rows = W.filter(w => (!wf.room || w.room === wf.room) && (!wf.lv.length || wf.lv.includes(w.lv))
+      && (!wf.st || srs.status(S().words[w.id]) === wf.st)
+      && (!q || normalize(w.en).includes(q) || normalize(w.pt).includes(q) || (w.alt || []).some(a => normalize(a).includes(q))));
+    count.textContent = `${rows.length} ${t('ofTotal')} ${W.length}`;
+    clear(list).append(...rows.map(wordRow));
+  };
+  const search = h('input', { type: 'search', class: 'search', placeholder: t('search'), 'aria-label': t('search'), value: wf.q, autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', oninput: e => { wf.q = e.target.value; draw(); } });
+  const roomSel = h('select', { 'aria-label': 'Room', onchange: e => { wf.room = e.target.value; draw(); } },
+    h('option', { value: '' }, t('all')), ...ROOMS.map(r => h('option', { value: r.id, selected: wf.room === r.id }, imm() ? r.en : `${r.pt} · ${r.en}`)));
+  const stSel = h('select', { 'aria-label': 'Status', onchange: e => { wf.st = e.target.value; draw(); } },
+    h('option', { value: '' }, t('all')), ...['new', 'learning', 'due', 'known'].map(k => h('option', { value: k, selected: wf.st === k }, t('st_' + k))));
+  const lvChips = h('div', { class: 'chips' }, [1, 2, 3, 4].map(n => h('button', { class: 'chip-btn' + (wf.lv.includes(n) ? ' on' : ''), 'aria-pressed': String(wf.lv.includes(n)), onclick: e => {
+    wf.lv = wf.lv.includes(n) ? wf.lv.filter(x => x !== n) : [...wf.lv, n]; e.currentTarget.classList.toggle('on'); e.currentTarget.setAttribute('aria-pressed', String(wf.lv.includes(n))); draw();
+  } }, t('lv' + n))));
+  clear(v).append(h('section', { class: 'page' }, h('h1', null, t('words')), search, h('div', { class: 'filters' }, roomSel, stSel), lvChips, count, list));
+  draw();
+}
+function wordRow(w) {
+  const rec = S().words[w.id], st = srs.status(rec), m = srs.mastery(rec);
+  const li = h('li', { class: 'wrow' });
+  const head = h('button', { class: 'whead', 'aria-expanded': 'false', onclick: () => {
+    const open = li.classList.toggle('open'); head.setAttribute('aria-expanded', String(open));
+    if (open && !li.querySelector('.wdetail')) li.append(wordDetail(w));
+  } },
+    h('span', { class: 'wen', lang: 'en' }, w.en),
+    h('span', { class: 'wsub' }, `/${w.ipa}/`, imm() ? '' : ` · ${w.pt}`),
+    h('span', { class: `st st-${st}` }, t('st_' + st)),
+    h('span', { class: 'lvtag' }, t('lv' + w.lv)),
+    h('i', { class: 'meter' }, h('i', { style: { width: m + '%' } })));
+  li.append(head);
+  return li;
+}
+function audioPair(text) {
+  return h('span', { class: 'audio' },
+    h('button', { class: 'icon-btn', 'aria-label': t('listen'), onclick: () => speech.speak(text) }, icon('speaker')),
+    h('button', { class: 'icon-btn', 'aria-label': t('slow'), onclick: () => speech.speak(text, { slow: true }) }, icon('slow')));
+}
+function wordDetail(w, { inRoomView = false } = {}) {
+  const showPt = !imm();
+  const related = W.filter(x => x.obj && x.obj === w.obj && x.id !== w.id);
+  return h('div', { class: 'wdetail' },
+    h('div', { class: 'wordline big' }, h('b', { lang: 'en' }, w.en), h('span', { class: 'ipa' }, `/${w.ipa}/`), audioPair(w.en)),
+    h('p', { class: 'muted small' }, w.pos),
+    h('p', { class: 'def', lang: 'en' }, w.def),
+    showPt ? h('p', { class: 'pt' }, w.pt) : null,
+    (w.alt || []).length ? h('p', { class: 'small' }, imm() ? 'Also: ' : 'Também: ', h('span', { lang: 'en' }, w.alt.join(', '))) : null,
+    h('h3', null, t('examples')),
+    h('ul', { class: 'sents' }, w.ex.map(([en, pt]) => h('li', null, h('span', { lang: 'en' }, en), ' ', audioPair(en), showPt ? h('small', { class: 'pt' }, pt) : null))),
+    w.col?.length ? [h('h3', null, t('collocations')), h('div', { class: 'chips' }, w.col.map(c => h('button', { class: 'chip-btn', lang: 'en', onclick: () => speech.speak(c) }, c)))] : null,
+    w.note ? [h('h3', null, t('usage')), h('p', { class: 'note' }, imm() ? w.note[1] : w.note[0])] : null,
+    related.length ? [h('h3', null, t('related')), h('div', { class: 'chips' }, related.map(x => h('button', { class: 'chip-btn', lang: 'en', onclick: () => speech.speak(x.en) }, x.en)))] : null,
+    !inRoomView && w.obj ? h('a', { class: 'btn', href: '#room-' + w.room, onclick: () => { pendingFocus = w.obj; } }, icon('compass'), t('seeInRoom')) : null);
+}
+
+// ---------------- progress ----------------
+function viewProgress(v) {
+  const s = S(), sum = srs.summarize(W, s.words), T = game.totals(s), lv = game.levelFromXp(s.profile.xp);
+  const tiles = [['known', sum.known], ['learning', sum.learning], ['due', sum.due], ['newW', sum.new]];
+  // confusions across words
+  const conf = [];
+  for (const [id, r] of Object.entries(s.words)) for (const [o, n] of Object.entries(r.conf || {})) if (byId[id] && byId[o]) conf.push([byId[id], byId[o], n]);
+  conf.sort((a, b) => b[2] - a[2]);
+  const cats = {};
+  for (const e of s.errors) cats[e.cat || 'other'] = (cats[e.cat || 'other'] || 0) + 1;
+  const catRows = Object.entries(cats).sort((a, b) => b[1] - a[1]);
+  const maxCat = Math.max(1, ...catRows.map(c => c[1]));
+  clear(v).append(h('section', { class: 'page' },
+    h('h1', null, t('progress')),
+    h('p', { class: 'lead' }, `${t('level')} ${lv.level} · ${s.profile.xp} XP · ${t('streak')}: ${game.currentStreak(s)} (${L('recorde', 'best')} ${s.profile.bestStreak || 0}) · ${T.ex} ${t('exercises')}, ${pct(T.ok, T.ex)}% ${L('de acerto', 'right')}`),
+    h('div', { class: 'tiles' }, tiles.map(([k, n]) => h('div', { class: 'tile t-' + k }, h('b', null, String(n)), h('span', null, t(k))))),
+    h('h2', null, t('skills')),
+    h('div', { class: 'skills' },
+      skillBar(t('listeningSkill'), sum.skills.comp, 'big'), skillBar(t('speakingSkill'), sum.skills.speak, 'big'),
+      skillBar(t('stage_rec'), sum.skills.rec), skillBar(t('stage_comp'), sum.skills.comp), skillBar(t('stage_prod'), sum.skills.prod), skillBar(t('stage_speak'), sum.skills.speak)),
+    h('h2', null, t('byRoom')), roomLevelTable(),
+    h('h2', null, t('last14')), daysChart(),
+    h('h2', null, t('badges')),
+    h('ul', { class: 'badges' }, game.BADGES.map(b => h('li', { class: s.badges[b.id] ? 'got' : '' }, icon('star'), h('b', null, imm() ? b.en : b.pt), h('small', null, imm() ? b.d[1] : b.d[0])))),
+    h('h2', null, t('recurring')),
+    catRows.length ? h('div', { class: 'bars' }, catRows.map(([c, n]) => h('div', { class: 'brow' }, h('span', null, c), h('i', { class: 'meter' }, h('i', { style: { width: (n / maxCat) * 100 + '%' } })), h('small', null, String(n)))))
+      : h('p', { class: 'muted' }, L('As correções do tutor aparecem aqui, agrupadas por tipo de erro.', "The tutor's corrections show up here, grouped by type of mistake.")),
+    s.errors.length ? h('ul', { class: 'corr' }, s.errors.slice(-6).reverse().map(e => h('li', null, h('s', { lang: 'en' }, e.you), ' → ', h('b', { lang: 'en' }, e.better), ' ', audioPair(e.better), h('small', null, imm() ? (e.why_en || e.why) : (e.why_pt || e.why))))) : null,
+    h('h2', null, t('confusions')),
+    conf.length ? h('ul', { class: 'corr' }, conf.slice(0, 8).map(([a, b, n]) => h('li', null, h('b', { lang: 'en' }, a.en), imm() ? '' : ` (${a.pt})`, ' ≠ ', h('b', { lang: 'en' }, b.en), imm() ? '' : ` (${b.pt})`, h('small', null, ` ×${n}`))))
+      : h('p', { class: 'muted' }, L('Nenhuma confusão registrada ainda.', 'No mix-ups recorded yet.'))));
+}
+function skillBar(label, v, cls = '') {
+  return h('div', { class: 'brow ' + cls }, h('span', null, label), h('i', { class: 'meter' }, h('i', { style: { width: v + '%' } })), h('small', null, v + '%'));
+}
+function roomLevelTable() {
+  const s = S();
+  return h('div', { class: 'scroll' }, h('table', { class: 'grid' },
+    h('thead', null, h('tr', null, h('th', null, ''), [1, 2, 3, 4].map(n => h('th', null, t('lv' + n))))),
+    h('tbody', null, ROOMS.map(r => h('tr', null, h('th', null, imm() ? r.en : r.pt), [1, 2, 3, 4].map(n => {
+      const ws = W.filter(w => w.room === r.id && w.lv === n);
+      if (!ws.length) return h('td', null, '–');
+      const known = ws.filter(w => srs.status(s.words[w.id]) === 'known').length;
+      const m = Math.round(ws.reduce((a, w) => a + srs.mastery(s.words[w.id]), 0) / ws.length);
+      return h('td', { style: { '--m': m / 100 }, title: `${m}%` }, `${known}/${ws.length}`);
+    }))))));
+}
+function daysChart() {
+  const s = S(), goal = s.settings.dailyGoal;
+  const days = Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 13 + i); return today(d); });
+  const vals = days.map(d => s.days[d]?.ex || 0);
+  const max = Math.max(goal, ...vals, 1);
+  return h('div', { class: 'days', role: 'img', 'aria-label': vals.join(', ') },
+    days.map((d, i) => h('div', { class: 'day' + (vals[i] >= goal ? ' hit' : '') },
+      h('small', null, vals[i] ? String(vals[i]) : ''),
+      h('i', { style: { height: (vals[i] / max) * 100 + '%' } }),
+      h('span', null, d.slice(8)))),
+    h('div', { class: 'goal-line', style: { bottom: `calc(${(goal / max) * 100}% * 0.78 + 22px)` } }, h('small', null, `${L('meta', 'goal')} ${goal}`)));
+}
+
+// ---------------- settings ----------------
+function viewPrefs(v) {
+  const st = S().settings;
+  const row = (label, ctrl, note) => h('label', { class: 'prow' }, h('span', null, label, note ? h('small', null, note) : null), ctrl);
+  const toggle = (k, onChange) => h('input', { type: 'checkbox', role: 'switch', checked: !!st[k], onchange: e => { setting(k, e.target.checked); onChange && onChange(e.target.checked); } });
+  const voices = speech.listVoices();
+  const keyIn = h('input', { type: 'password', value: st.apiKey || '', placeholder: 'sk-ant-…', autocomplete: 'off', spellcheck: 'false', onchange: e => setting('apiKey', e.target.value.trim()) });
+  const caps = capabilities();
+  const backupBox = h('textarea', { class: 'backup', rows: 3, placeholder: L('Cole aqui um backup para restaurar', 'Paste a backup here to restore'), 'aria-label': t('import') });
+  let resetArm = false;
+  clear(v).append(h('section', { class: 'page prefs' },
+    h('h1', null, t('prefs')),
+    h('h2', null, L('Aprendizagem', 'Learning')),
+    row(t('immersion'), h('input', { type: 'checkbox', role: 'switch', checked: imm(), onchange: e => switchMode(e.target.checked ? 'immersion' : 'assisted') }), L('Tudo em inglês, sem tradução', 'Everything in English')),
+    row(t('showPtDefault'), toggle('showPt')),
+    row(t('dailyGoal'), h('input', { type: 'number', min: 5, max: 200, step: 5, value: st.dailyGoal, inputmode: 'numeric', onchange: e => setting('dailyGoal', Math.max(5, Math.min(200, +e.target.value || 20))) })),
+    row(t('newPerDay'), h('input', { type: 'number', min: 0, max: 20, value: st.newPerSession, inputmode: 'numeric', onchange: e => setting('newPerSession', Math.max(0, Math.min(20, +e.target.value || 0))) })),
+    h('h2', null, L('Voz e som', 'Voice and sound')),
+    voices.length ? row(t('voice'), h('select', { onchange: e => { setting('voice', e.target.value); speech.speak('This is my American English voice.'); } },
+      h('option', { value: '' }, L('Automática (melhor disponível)', 'Automatic (best available)')), voices.map(n => h('option', { value: n, selected: st.voice === n }, n)))) : h('p', { class: 'muted small' }, L('Nenhuma voz em inglês americano instalada neste aparelho.', 'No American English voice installed on this device.')),
+    claudeTts ? row(L('Usar vozes do Claude', 'Use Claude voices'), toggle('claudeVoice'), L('Vozes naturais fornecidas pelo Claude', 'Natural voices provided by Claude')) : null,
+    row(`${t('speed')}: ${st.rate.toFixed(2)}×`, h('input', { type: 'range', min: 0.7, max: 1.15, step: 0.05, value: st.rate, onchange: e => { setting('rate', +e.target.value); speech.speak('How fast should I talk?'); render(); } })),
+    row(t('sounds'), toggle('sound')),
+    row(L('Volume dos sons', 'Sound volume'), h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: st.volume, onchange: e => setting('volume', +e.target.value) })),
+    row(L('Tutor fala as respostas', 'Tutor reads replies aloud'), toggle('tutorVoice')),
+    h('h2', null, L('Ambientes 3D', '3D rooms')),
+    row(t('quality'), h('select', { onchange: e => { setting('quality', e.target.value); dropEngine(); } },
+      ['auto', 'low', 'med', 'high'].map(q => h('option', { value: q, selected: st.quality === q }, q === 'auto' ? L('Automática', 'Automatic') : t('q_' + q))))),
+    row(t('labels'), toggle('labels'), L('Nomes em inglês sobre os objetos', 'English names over things')),
+    lastStats ? h('p', { class: 'muted small' }, `${L('Último ambiente', 'Last room')}: ${lastStats.fps} fps · ${lastStats.calls} draw calls · ${lastStats.triangles} ${L('triângulos', 'triangles')} · ${L('montado em', 'built in')} ${lastStats.buildMs} ms · ${lastStats.quality}`) : null,
+    h('h2', null, t('tutorTitle')),
+    row(L('Modelo (com chave própria)', 'Model (with your own key)'), h('select', { onchange: e => setting('tutorModel', e.target.value) }, MODELS.map(m => h('option', { value: m.id, selected: (st.tutorModel || MODELS[0].id) === m.id }, imm() ? m.en : m.pt)))),
+    tutor.inClaude ? h('p', { class: 'muted small' }, L('Dentro do Claude o tutor usa a sua conta do Claude; não precisa de chave.', 'Inside Claude the tutor uses your Claude account; no key needed.'))
+      : row(t('apiKey'), keyIn, L('Fica só neste aparelho. Uso cobrado na sua conta da Anthropic.', 'Stays on this device only. Usage is billed to your Anthropic account.')),
+    h('h2', null, t('capabilities')),
+    h('ul', { class: 'caps' }, caps.map(([ok, label, note]) => h('li', { class: ok === true ? 'ok' : ok === false ? 'no' : 'part' }, h('b', null, label), h('small', null, note)))),
+    h('h2', null, t('data')),
+    h('p', { class: 'muted small' }, store.cloud === 'on' ? t('savedCloud') : t('savedLocal')),
+    h('div', { class: 'row wrap' },
+      h('button', { class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(store.exportJSON()); notify(t('copied')); } catch (e) { backupBox.value = store.exportJSON(); backupBox.select(); } } }, t('export')),
+      h('button', { class: 'btn', onclick: () => { try { store.importJSON(backupBox.value); applySettings(); notify(t('restored')); render(); } catch (e) { notify(L('Backup inválido.', 'Invalid backup.'), 'bad'); } } }, t('import')),
+      h('button', { class: 'btn danger', onclick: e => { if (!resetArm) { resetArm = true; e.currentTarget.textContent = t('confirmReset'); return; } store.reset(); notify(L('Progresso apagado.', 'Progress reset.')); render(); } }, t('reset'))),
+    backupBox));
+}
+function capabilities() {
+  const st = speech.sttMode(), inC = !!window.claude?.use;
+  const gl = (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; } })();
+  const pv = tutor.provider();
+  return [
+    [gl, L('Ambientes 3D', '3D rooms'), gl ? 'WebGL OK' : L('WebGL indisponível: os exercícios funcionam sem 3D.', 'No WebGL: exercises still work without 3D.')],
+    [speech.hasSystemVoices() || !!claudeTts, L('Pronúncia americana (voz)', 'American pronunciation (voice)'), speech.hasSystemVoices() ? `${speech.listVoices().length} ${L('vozes en-US no aparelho', 'en-US voices on this device')}` : claudeTts ? L('Vozes do Claude', 'Claude voices') : L('Sem voz en-US instalada', 'No en-US voice installed')],
+    [st === 'keyboard' ? null : true, L('Reconhecimento de fala', 'Speech recognition'),
+      st === 'web' ? L('Microfone do navegador: compreensibilidade, clareza e ritmo.', 'Browser microphone: intelligibility, clarity and pace.')
+        : st === 'claude' ? L('Ditado do Claude (só compreensibilidade).', 'Claude dictation (intelligibility only).')
+          : L('Indisponível aqui. Use o microfone do teclado do celular para ditar.', 'Not available here. Use your keyboard’s dictation key.')],
+    [speech.canRecord(), L('Gravar e comparar a própria voz', 'Record and compare your voice'), speech.canRecord() ? 'OK' : L('Só quando o app é aberto direto no navegador.', 'Only when the app is opened directly in a browser.')],
+    [false, t('intonation'), L('Não é avaliada automaticamente. Compare de ouvido com o modelo.', 'Not scored automatically. Compare by ear with the model.')],
+    [pv ? true : false, t('tutorTitle'), pv === 'claude' ? L('Ativo via Claude.', 'On, through Claude.') : pv === 'key' ? L('Ativo com sua chave da API.', 'On, with your API key.') : inC ? L('Sem permissão do Claude nesta página.', 'Claude did not allow it on this page.') : L('Precisa de chave da API (Ajustes) ou abrir no Claude.', 'Needs an API key (Settings) or opening in Claude.')],
+    [store.cloud === 'on' ? true : null, L('Salvamento', 'Saving'), store.cloud === 'on' ? t('savedCloud') : t('savedLocal')],
+  ];
+}
+
+// ================= ROOM (3D) =================
+let engine = null, inRoom = null, roomEl = null, sheetMode = 'explore', session = null, mission = null, pendingFocus = null, lastStats = null;
+let cardRefresh = null, talkOpen = false, convo = [], actLog = [], tutorBusy = null, labelEls = {}, labelTick = 0, selected = null;
+
+function dropEngine() { if (engine) { engine.destroy(); engine = null; } }
+
+async function openRoom(id) {
+  if (inRoom === id) return;
+  if (inRoom) closeRoom(true);
+  if (reviewSession) { reviewSession.destroy(); reviewSession = null; }
+  inRoom = id; current = 'room';
+  const r = roomById(id);
+  document.body.classList.add('in-room');
+  roomEl = $('#room'); roomEl.hidden = false;
+  clear(roomEl).append(
+    h('div', { class: 'stage', id: 'stage' }, h('div', { class: 'labels', id: 'labels', 'aria-hidden': 'true' }), h('div', { class: 'loading', id: 'loading' }, h('span', { class: 'spinner' }), t('loading3d'))),
+    h('div', { class: 'hud', id: 'hud' }),
+    h('div', { class: 'mission-banner', id: 'mbanner', hidden: true }),
+    h('div', { class: 'bottom', id: 'bottom' }, h('div', { class: 'sheet', id: 'sheet' }), h('nav', { class: 'room-tabs', id: 'rtabs' })));
+  renderRoomChrome();
+  setSheet('explore');
+  sound.setAmbience(r.ambient);
+  store.change(s => { (s.explored[id] ||= []); });
+  afterProgress();
+  try {
+    const { Engine } = await engineModule();
+    if (inRoom !== id) return;
+    if (!engine) engine = new Engine($('#stage'), { quality: S().settings.quality });
+    else engine.attach($('#stage'));
+    bindEngine();
+    const room = await engine.load(id);
+    if (inRoom !== id) return;
+    $('#loading')?.remove();
+    buildLabels(room);
+    if (pendingFocus && engine.obj(pendingFocus)) { const f = pendingFocus; pendingFocus = null; setTimeout(() => { engine.focusOn(f); pick(f); }, 300); }
+    else engine.enter();
+    setTimeout(() => { if (engine && inRoom === id) lastStats = engine.stats(); }, 4000);
+  } catch (e) {
+    console.error(e);
+    const l = $('#loading'); if (l) { clear(l).append(h('p', null, L('Não foi possível abrir o 3D neste aparelho. Você ainda pode praticar as palavras deste ambiente.', 'Could not start 3D on this device. You can still practise this room’s words.'))); l.classList.add('err'); }
+    engine = null;
+  }
+}
+function closeRoom(switching = false) {
+  session?.destroy(); session = null; mission = null; talkOpen = false; convo = []; actLog = [];
+  tutorBusy?.abort(); tutorBusy = null;
+  speech.stopSpeaking(); speech.stopListening();
+  sound.setAmbience([]); sound.stopAll();
+  if (engine) { lastStats = engine.stats(); engine.stop(); engine.unload(); engine.handlers = {}; engine.canvas.remove(); }
+  inRoom = null; selected = null; labelEls = {};
+  if (!switching) { document.body.classList.remove('in-room'); if (roomEl) { roomEl.hidden = true; clear(roomEl); } }
+}
+let engineBound = null;
+function bindEngine() {
+  if (engineBound === engine && engine.handlers.pick) return;
+  engineBound = engine;
+  engine.on('pick', ({ id }) => {
+    if (session && session.handlePick(id)) return;
+    if (!id) { selected = null; engine.select(null); if (sheetMode === 'card') setSheet('explore'); return; }
+    pick(id);
+  });
+  engine.on('act', ev => onAct(ev));
+  engine.on('blocked', ({ reason }) => {
+    const m = { closed: L('Está fechado. Abra primeiro.', "It's closed. Open it first."), off: L('Ligue primeiro.', 'Turn it on first.'), 'not-ringing': L('O alarme não está tocando.', "The alarm isn't ringing.") }[reason] || L('Ainda não dá.', "You can't do that yet.");
+    notify(m, 'bad'); sound.one('error');
+  });
+  engine.on('interact', () => $('#hint')?.classList.add('gone'));
+  engine.on('frame', () => { if (S().settings.labels && ++labelTick % 3 === 0) placeLabels(); });
+}
+
+function renderRoomChrome() {
+  if (!inRoom) return;
+  const r = roomById(inRoom);
+  clear($('#hud')).append(
+    h('a', { class: 'icon-btn dark', href: '#home', 'aria-label': t('back') }, icon('back')),
+    h('div', { class: 'rtitle' }, h('b', null, r.en), imm() ? null : h('span', null, r.pt)),
+    h('button', { class: 'icon-btn dark' + (S().settings.labels ? ' on' : ''), 'aria-label': t('labels'), 'aria-pressed': String(!!S().settings.labels), onclick: () => { setting('labels', !S().settings.labels); renderRoomChrome(); placeLabels(); } }, icon('eye')),
+    h('button', { class: 'icon-btn dark', 'aria-label': t('sound'), 'aria-pressed': String(!!S().settings.sound), onclick: () => { sound.initAudio(); setting('sound', !S().settings.sound); renderRoomChrome(); } }, icon(S().settings.sound ? 'sound' : 'mute')),
+    h('button', { class: 'chip-btn dark', onclick: () => switchMode(imm() ? 'assisted' : 'immersion') }, imm() ? 'EN' : 'PT'));
+  const tabs = [['explore', 'hand'], ['practice', 'review'], ['missions', 'target'], ['talk', 'chat']];
+  clear($('#rtabs')).append(...tabs.map(([k, ic]) => h('button', { class: (sheetMode === k || (k === 'explore' && sheetMode === 'card')) ? 'on' : '', 'aria-pressed': String(sheetMode === k), onclick: () => setSheet(k) }, icon(ic), h('span', null, t(k)))));
+}
+function setSheet(mode) {
+  if (session) { session.destroy(); session = null; }
+  cardRefresh = null;
+  if (mode !== 'talk') talkOpen = false;
+  sheetMode = mode;
+  const sh = $('#sheet'); if (!sh) return;
+  sh.className = 'sheet sheet-' + mode;
+  renderRoomChrome();
+  if (mode === 'explore') return renderExplore(sh);
+  if (mode === 'practice') return startRoomPractice(sh);
+  if (mode === 'missions') return renderMissions(sh);
+  if (mode === 'talk') { talkOpen = true; return renderTalk(); }
+}
+
+// ---------- explore ----------
+function renderExplore(sh) {
+  const r = roomById(inRoom);
+  const seen = (S().explored[inRoom] || []).length, total = (OBJ[inRoom] || []).length;
+  clear(sh).append(h('div', { class: 'explore' },
+    h('p', { class: 'blurb' }, imm() ? r.blurb[1] : r.blurb[0], h('small', null, ` · ${seen}/${total} ${L('objetos descobertos', 'things found')}`)),
+    seen < 3 ? h('p', { class: 'muted small', id: 'hint' }, t('exploreHint')) : null,
+    commandBar()));
+}
+function commandBar() {
+  const input = h('input', { type: 'text', class: 'cmd', placeholder: t('commandPh'), 'aria-label': t('commandPh'), lang: 'en', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'go',
+    onkeydown: e => { if (e.key === 'Enter' && input.value.trim()) { runCommand(input.value); input.value = ''; } } });
+  const mic = h('button', { class: 'icon-btn', 'aria-label': t('tapMic'), onclick: () => {
+    if (speech.sttMode() === 'keyboard') { input.focus(); notify(t('kbDictation')); return; }
+    mic.classList.add('on');
+    speech.listen({ maxMs: 6000, onPartial: x => { input.value = x; } })
+      .then(res => { if (res.text) runCommand(res.text); input.value = ''; })
+      .catch(e => { if (e?.code === 'keyboard') { input.focus(); notify(t('kbDictation')); } })
+      .finally(() => mic.classList.remove('on'));
+  } }, icon('mic'));
+  return h('form', { class: 'cmdbar', onsubmit: e => { e.preventDefault(); if (input.value.trim()) { runCommand(input.value); input.value = ''; } } },
+    input, mic, h('button', { class: 'icon-btn', type: 'submit', 'aria-label': t('send') }, icon('send')));
+}
+
+function wordOf(o) { return byId[o?.w] || null; }
+function actionText(o, key, a, v) {
+  const lab = a.type === 'toggle' ? a.labels[o.st[key] ? 1 : 0] : a.labels[0];
+  const w = wordOf(o);
+  return a.full ? lab : `${lab} ${o.say || 'the ' + (w ? w.en : o.w)}`;
+}
+function pick(id) {
+  if (!engine) return;
+  const o = engine.obj(id); if (!o) return;
+  selected = id; engine.select(id);
+  const w = wordOf(o);
+  if (!(S().explored[inRoom] || []).includes(id)) {
+    store.change(s => { (s.explored[inRoom] ||= []).push(id); s.profile.xp += game.XP.explore; });
+    afterProgress();
+  }
+  if (w) speech.speak(w.en);
+  if (talkOpen) { actLog.push(`tapped the ${w ? w.en : o.w}`); return; }
+  showCard(o, w);
+}
+function showCard(o, w) {
+  if (session) { session.destroy(); session = null; }
+  sheetMode = 'card';
+  const sh = $('#sheet'); sh.className = 'sheet sheet-card';
+  renderRoomChrome();
+  const acts = Object.entries(o.acts || {}).filter(([, a]) => !a.hidden);
+  let ptOpen = S().settings.showPt && !imm();
+  const ptLine = h('p', { class: 'pt', hidden: !ptOpen }, w ? w.pt : '');
+  const actBtns = h('div', { class: 'acts' });
+  const drawActs = () => clear(actBtns).append(...acts.map(([k, a]) => h('button', { class: 'btn act', lang: 'en', onclick: () => {
+    const phrase = actionText(o, k, a);
+    if (engine?.act(o.id, k)) speech.speak(phrase);
+    drawActs();
+  } }, actionText(o, k, a))));
+  drawActs();
+  cardRefresh = drawActs;
+  const more = h('div', { class: 'more', hidden: true });
+  const body = h('div', { class: 'card-obj' },
+    h('div', { class: 'card-head' },
+      h('div', null,
+        h('div', { class: 'wordline big' }, h('b', { lang: 'en' }, w ? w.en : o.w), w ? h('span', { class: 'ipa' }, `/${w.ipa}/`) : null, w ? audioPair(w.en) : null),
+        w && imm() ? h('p', { class: 'def', lang: 'en' }, w.def) : null, ptLine),
+      h('button', { class: 'icon-btn', 'aria-label': t('close'), onclick: () => { engine?.select(null); selected = null; setSheet('explore'); } }, icon('close'))),
+    acts.length ? actBtns : null,
+    w ? h('div', { class: 'row wrap' },
+      !imm() ? h('button', { class: 'btn ghost', onclick: e => { ptOpen = !ptOpen; ptLine.hidden = !ptOpen; e.currentTarget.textContent = ptOpen ? t('hidePt') : t('showPt'); } }, ptOpen ? t('hidePt') : t('showPt')) : null,
+      h('button', { class: 'btn ghost', onclick: e => { more.hidden = !more.hidden; if (!more.firstChild) more.append(wordDetail(w, { inRoomView: true })); e.currentTarget.classList.toggle('on'); } }, t('examples')),
+      h('button', { class: 'btn', onclick: () => repeatWord(w) }, icon('mic'), t('repeat'))) : null,
+    more);
+  clear(sh).append(body);
+}
+function repeatWord(w) {
+  const sh = $('#sheet');
+  sheetMode = 'card-practice'; sh.className = 'sheet sheet-practice';
+  session = new Practice(sh, practiceCtx({ engine, roomId: inRoom, onCompact: c => sh.classList.toggle('compact', c),
+    onExit: () => { session = null; const o = engine?.obj(selected); o ? showCard(o, wordOf(o)) : setSheet('explore'); }, onAgain: () => repeatWord(w) }));
+  session.run([{ w, stage: 'speak' }]);
+}
+
+// ---------- commands (typed or spoken, in English) ----------
+const ROOM_NAMES = ROOMS.flatMap(r => [[r.id, r.en.toLowerCase()], [r.id, r.pt.toLowerCase()], [r.id, r.id]]).concat([['living', 'living room'], ['garden', 'yard'], ['garden', 'garden'], ['office', 'office']]);
+function runCommand(raw) {
+  const s = ' ' + normalize(raw).replace(/\bswitch\b/g, 'turn').replace(/\bshut\b/g, 'close').replace(/-/g, ' ') + ' ';
+  const say = (en, pt) => { const m = imm() ? en : `${en} — ${pt}`; notify(m); speech.speak(en); };
+  if (/ (go|take me|walk) (to|into) /.test(s)) {
+    const hit = ROOM_NAMES.filter(([, n]) => s.includes(' ' + normalize(n) + ' ')).sort((a, b) => b[1].length - a[1].length)[0];
+    if (hit) { location.hash = '#room-' + hit[0]; return; }
+  }
+  if (/ what( is|s| s) (this|that|it) /.test(s)) {
+    const o = selected && engine?.obj(selected);
+    if (o) { const w = wordOf(o); say(`This is ${o.say || 'the ' + w.en}.`, `Isto é: ${w.pt}`); showCard(o, w); }
+    else say('Tap something first, then ask me.', 'Toque em algo primeiro.');
+    return;
+  }
+  if (!engine?.room) return;
+  // find the object named in the command (longest match); "it" = the selected object
+  let best = null;
+  for (const o of engine.room.objects) {
+    const w = wordOf(o); if (!w) continue;
+    const forms = [w.en, ...(w.alt || []), (o.say || '').replace(/^(the|your|a) /, '')].filter(Boolean).map(f => normalize(f.replace(/-/g, ' ')));
+    for (const f of forms) if (f && s.includes(' ' + f + ' ') && (!best || f.length > best.len)) best = { o, len: f.length };
+  }
+  const o = best?.o || (/ (it|this|that|them) /.test(s) && selected ? engine.obj(selected) : null);
+  if (!o) { say("Sorry, I didn't get that. Try: open the fridge.", 'Não entendi. Tente: open the fridge.'); return; }
+  if (/ (where|find|show|look at|what) /.test(s)) { engine.focusOn(o.id); pick(o.id); return; }
+  const tok = new Set(s.trim().split(' '));
+  const STOP = new Set(['the', 'a', 'an', 'your', 'my', 'it', 'them', 'this', 'that', 'please']);
+  let act = null;
+  for (const [k, a] of Object.entries(o.acts || {})) {
+    if (a.hidden) continue;
+    a.labels.forEach((lab, i) => {
+      const w = wordOf(o);
+      const objWords = new Set(normalize([w?.en || '', o.say || ''].join(' ').replace(/-/g, ' ')).split(' '));
+      const need = normalize(lab).split(' ').filter(x => x && !STOP.has(x) && !objWords.has(x));
+      if (!need.length) return;
+      const hit = need.filter(x => tok.has(x)).length;
+      if (hit === need.length && (!act || need.length > act.n)) act = { k, a, v: a.type === 'toggle' ? i === 0 : undefined, n: need.length };
+    });
+  }
+  if (!act) {
+    // everyday verbs that work on any object with that kind of action ("turn it on", "grab the remote")
+    const GEN = [[/ (turn|put) (on|.+ on) | start /, 'on', true], [/ (turn|put) (off|.+ off) | stop /, 'on', false], [/ open /, 'open', true], [/ close /, 'open', false],
+      [/ (take|grab|get|pick up) /, 'take', true], [/ put (.+ )?(back|away|down) /, 'take', false]];
+    for (const [re, k, v] of GEN) if (re.test(s) && o.acts?.[k] && !o.acts[k].hidden) { act = { k, v }; break; }
+  }
+  if (!act) { engine.focusOn(o.id); pick(o.id); return; }
+  engine.focusOn(o.id, { walk: false });
+  if (engine.act(o.id, act.k, act.v)) sound.one('click');
+}
+
+// ---------- missions ----------
+function renderMissions(sh) {
+  const list = MISSIONS[inRoom] || [];
+  clear(sh).append(h('div', { class: 'missions' },
+    h('p', { class: 'muted small' }, L('Siga as instruções em inglês: toque nos objetos ou dê comandos.', 'Follow the English instructions: tap things or type/say commands.')),
+    h('ul', { class: 'mlist' }, list.map(m => {
+      const rec = S().missions[m.id];
+      return h('li', null, h('div', null, h('b', { lang: 'en' }, m.en), imm() ? null : h('small', null, ` · ${m.pt}`), h('small', { class: 'muted' }, ` · ${m.steps.length} ${L('passos', 'steps')}${rec?.done ? ` · ✓ ×${rec.done}` : ''}`)),
+        h('button', { class: 'btn primary', onclick: () => startMission(m) }, t('missionStart')));
+    })),
+    commandBar()));
+}
+function startMission(m) {
+  if (!engine) return;
+  engine.setStates(m.setup);
+  mission = { m, i: 0, hints: 0, t0: Date.now() };
+  showStep();
+  setSheet('explore');
+}
+function showStep() {
+  const b = $('#mbanner'); if (!b || !mission) return;
+  const { m, i } = mission;
+  const st = m.steps[i];
+  // if the target is already in the asked state, flip it back so the step can be done
+  const o = engine?.obj(st.obj);
+  if (o && st.val !== undefined && o.st[st.act] === st.val) engine.act(st.obj, st.act, !st.val, { quiet: true, instant: true, force: true });
+  b.hidden = false;
+  clear(b).append(
+    h('div', { class: 'mtop' }, h('span', { class: 'chip st-mission' }, `${t('step')} ${i + 1}/${m.steps.length}`), h('b', { lang: 'en' }, m.en),
+      h('button', { class: 'icon-btn', 'aria-label': t('close'), onclick: () => endMission(false) }, icon('close'))),
+    h('p', { class: 'say', lang: 'en' }, st.say), imm() ? null : h('p', { class: 'pt small' }, st.pt),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn small', onclick: () => speech.speak(st.say) }, icon('speaker'), t('replay')),
+      h('button', { class: 'btn small ghost', onclick: () => { mission.hints++; engine.focusOn(st.obj); engine.select(st.obj); } }, icon('hint'), t('hint'))));
+  speech.speak(st.say);
+}
+function onAct(ev) {
+  const o = engine?.obj(ev.id);
+  if (o && (talkOpen || convo.length)) { const a = o.acts[ev.key]; if (a) actLog.push(a.type === 'toggle' ? a.labels[ev.val ? 0 : 1] + (a.full ? '' : ' ' + (o.say || o.w)) : a.labels[0]); }
+  if (sheetMode === 'card' && selected === ev.id && cardRefresh) cardRefresh();
+  if (!mission) return;
+  const st = mission.m.steps[mission.i];
+  if (ev.id === st.obj && ev.key === st.act && (st.val === undefined || ev.val === st.val)) {
+    sound.one('success');
+    mission.i++;
+    if (mission.i >= mission.m.steps.length) return endMission(true);
+    setTimeout(showStep, 700);
+  }
+}
+function endMission(done) {
+  const b = $('#mbanner'); if (b) { b.hidden = true; clear(b); }
+  if (done && mission) {
+    const id = mission.m.id;
+    const lv0 = game.levelFromXp(S().profile.xp).level;
+    store.change(s => { const r = (s.missions[id] ||= { done: 0, best: 0 }); r.done++; const ms = Date.now() - mission.t0; r.best = r.best ? Math.min(r.best, ms) : ms; store.day().missions++; s.profile.xp += game.XP.mission; });
+    notify(`${t('missionDone')} +${game.XP.mission} XP`, 'gold'); speech.speak('Mission complete! Great job.');
+    sound.one('fanfare');
+    afterProgress(lv0);
+  }
+  mission = null;
+  engine?.select(null);
+  if (sheetMode === 'missions') renderMissions($('#sheet'));
+}
+
+// ---------- practice in the room ----------
+function startRoomPractice(sh) {
+  const explored = new Set((S().explored[inRoom] || []).map(id => objW[id]));
+  const words = W.filter(w => w.room === inRoom).sort((a, b) => (explored.has(b.id) ? 1 : 0) - (explored.has(a.id) ? 1 : 0));
+  const q = srs.buildQueue(words, S().words, { room: inRoom, size: 12, newLimit: S().settings.newPerSession });
+  if (!q.length) { clear(sh).append(h('div', { class: 'explore' }, h('p', null, t('practiceEmpty')))); return; }
+  session = new Practice(sh, practiceCtx({ engine, roomId: inRoom,
+    onCompact: c => sh.classList.toggle('compact', c),
+    onExit: () => { session = null; setSheet('explore'); },
+    onAgain: () => { session?.destroy(); session = null; setSheet('practice'); } }));
+  session.start(q);
+}
+
+// ---------- tutor ----------
+function sceneText() {
+  const r = roomById(inRoom);
+  const objs = (engine?.room?.objects || []).map(o => {
+    const w = wordOf(o); const st = Object.entries(o.st || {}).filter(([k]) => o.acts?.[k] && !o.acts[k].hidden).map(([k, v]) => `${k}: ${v ? 'yes' : 'no'}`);
+    return `${o.id} = ${w ? w.en : o.w}${st.length ? ' (' + st.join(', ') + ')' : ''}`;
+  });
+  const words = W.filter(w => w.room === inRoom);
+  const learning = words.filter(w => ['learning', 'due'].includes(srs.status(S().words[w.id]))).slice(0, 8);
+  const fresh = words.filter(w => srs.status(S().words[w.id]) === 'new').slice(0, 6);
+  const cats = {}; for (const e of S().errors) cats[e.cat] = (cats[e.cat] || 0) + 1;
+  const top = Object.entries(cats).sort((a, b) => b[1] - a[1]).slice(0, 3).map(c => c[0]);
+  return [
+    `Room: ${r.en} (${r.blurb[1]}) Time of day: ${r.time}.`,
+    `Objects (id = name, state): ${objs.join('; ')}.`,
+    `Target words the learner is practising: ${learning.map(w => w.en).join(', ') || 'none yet'}. New words to bring in: ${fresh.map(w => w.en).join(', ') || 'none'}.`,
+    top.length ? `Recurring mistakes to watch: ${top.join(', ')}.` : '',
+    imm() ? 'Mode: full immersion. Use English only, never Portuguese.' : 'Mode: assisted. Still reply in English; if the learner is stuck you may add a very short Portuguese hint in brackets.',
+  ].filter(Boolean).join('\n');
+}
+function renderTalk() {
+  const sh = $('#sheet'); if (!sh || !inRoom) return;
+  const pv = tutor.provider();
+  if (!pv) {
+    clear(sh).append(h('div', { class: 'talk off' }, h('h3', null, t('tutorTitle')), h('p', null, t('tutorOff')),
+      h('p', { class: 'muted small' }, tutor.inClaude ? t('tutorHowArtifact') : t('tutorHowKey')),
+      !tutor.inClaude ? h('a', { class: 'btn', href: '#prefs' }, icon('gear'), t('prefs')) : null));
+    return;
+  }
+  const log = h('div', { class: 'chat', id: 'chat', 'aria-live': 'polite' });
+  const input = h('textarea', { class: 'answer', rows: 1, lang: 'en', placeholder: t('tutorPlaceholder'), 'aria-label': t('tutorPlaceholder'), autocapitalize: 'sentences', spellcheck: 'true', enterkeyhint: 'send',
+    onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } } });
+  const mic = h('button', { class: 'icon-btn', 'aria-label': t('tapMic'), onclick: () => {
+    if (speech.sttMode() === 'keyboard') { input.focus(); notify(t('kbDictation')); return; }
+    mic.classList.add('on');
+    speech.listen({ maxMs: 12000, onPartial: x => { input.value = x; } })
+      .then(res => { if (res.text) input.value = res.text; })
+      .catch(e => { if (e?.code === 'keyboard') { input.focus(); notify(t('kbDictation')); } })
+      .finally(() => mic.classList.remove('on'));
+  } }, icon('mic'));
+  const send = () => { const v = input.value.trim(); if (!v || tutorBusy) return; input.value = ''; talk(v); };
+  const startBtn = h('button', { class: 'btn primary', onclick: () => talk(null) }, icon('chat'), t('tutorStart'));
+  clear(sh).append(h('div', { class: 'talk' }, log,
+    convo.length ? h('form', { class: 'cmdbar', onsubmit: e => { e.preventDefault(); send(); } }, input, mic, h('button', { class: 'icon-btn', type: 'submit', 'aria-label': t('send') }, icon('send')))
+      : h('div', { class: 'center' }, h('p', { class: 'muted small' }, pv === 'claude' ? L('Usa o Claude da sua conta. Pode pedir permissão na primeira vez.', 'Uses Claude from your account. It may ask for permission the first time.') : L('Usa sua chave da API (cobrança na sua conta).', 'Uses your API key (billed to your account).')), startBtn)));
+  drawChat();
+}
+function drawChat() {
+  const log = $('#chat'); if (!log) return;
+  clear(log);
+  convo.forEach((m, i) => {
+    if (m.role === 'user') {
+      if (m.hiddenText) return;
+      log.append(h('div', { class: 'msg me', lang: 'en' }, m.shown || m.text));
+    } else {
+      const d = m.data;
+      const prevUser = convo[i - 1];
+      if (d.correction && prevUser && !prevUser.hiddenText) log.append(h('div', { class: 'msg fix' },
+        h('span', { class: 'lbl' }, t('correction')), h('s', { lang: 'en' }, d.correction.you_said), ' → ', h('b', { lang: 'en' }, d.correction.better), ' ', audioPair(d.correction.better),
+        h('small', null, imm() ? d.correction.why_en : d.correction.why_pt)));
+      log.append(h('div', { class: 'msg bot', lang: 'en' }, d.reply, ' ', audioPair(d.reply),
+        d.look_at && engine?.obj(d.look_at) ? h('button', { class: 'chip-btn', onclick: () => { engine.focusOn(d.look_at); engine.select(d.look_at); } }, icon('eye'), L('Dica visual', 'Visual hint')) : null));
+    }
+  });
+  if (tutorBusy) log.append(h('div', { class: 'msg bot typing' }, h('span', null), h('span', null), h('span', null)));
+  log.scrollTop = log.scrollHeight;
+}
+async function talk(text) {
+  const first = !convo.length;
+  const ctxNote = actLog.length ? `\n\n[What I did in the room since my last message: ${actLog.slice(-6).join('; ')}.]` : '';
+  actLog = [];
+  if (first) convo.push({ role: 'user', text: `(I just walked into the room. Please start our conversation.)${ctxNote}`, hiddenText: true });
+  else { convo.push({ role: 'user', text: text + ctxNote, shown: text }); store.change(s => { store.day().talk++; s.profile.xp += game.XP.talk; }); afterProgress(); }
+  tutorBusy = new AbortController();
+  if (first) renderTalk(); else drawChat();
+  try {
+    const { data, raw } = await tutor.turn(convo, sceneText(), { signal: tutorBusy.signal });
+    convo.push({ role: 'assistant', data, raw });
+    if (data.correction && !first) logError(data.correction);
+    if (S().settings.tutorVoice) speech.speak(data.reply, { speaker: 2 });
+  } catch (e) {
+    convo.pop();
+    if (first) convo = [];
+    const msg = tutorError(e, getLang()); if (msg) notify(msg, 'bad');
+  }
+  tutorBusy = null;
+  if (talkOpen) { if (first || !$('#chat')) renderTalk(); else drawChat(); }
+}
+
+// ---------- labels over objects ----------
+function buildLabels(room) {
+  const box = $('#labels'); if (!box) return;
+  clear(box); labelEls = {};
+  for (const o of room.objects) { const w = wordOf(o); if (!w) continue; const el = h('span', { class: 'lbl3d', lang: 'en' }, w.en); el.hidden = true; box.append(el); labelEls[o.id] = el; }
+  placeLabels();
+}
+function placeLabels() {
+  const on = S().settings.labels;
+  const box = $('#labels'); if (!box || !engine?.room) return;
+  box.hidden = !on; if (!on) return;
+  const vis = [];
+  for (const id in labelEls) { const p = engine.project(id); if (p && p.visible && p.dist < 7) vis.push([id, p]); else labelEls[id].hidden = true; }
+  vis.sort((a, b) => a[1].dist - b[1].dist);
+  vis.forEach(([id, p], i) => { const el = labelEls[id]; if (i > 14) { el.hidden = true; return; } el.hidden = false; el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`; });
+}
+
+// test/debug handle (used by the automated tests; harmless for users)
+window.__ie4d = { get engine() { return engine; }, get store() { return store; }, get session() { return session || reviewSession; }, get mission() { return mission; },
+  runCommand, pick, startMission: id => startMission(allMissions().find(m => m.id === id)), setSheet, words: () => W, tutor: () => tutor };
+
+boot();

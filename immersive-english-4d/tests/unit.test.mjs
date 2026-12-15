@@ -1,0 +1,158 @@
+// Unit tests: node --test tests/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as srs from '../js/srs.js';
+import * as sc from '../js/scoring.js';
+import { ROOMS, MISSIONS } from '../js/rooms.js';
+
+const vocab = JSON.parse(readFileSync(new URL('../data/vocab.json', import.meta.url)));
+const DAY = 864e5;
+
+test('vocabulary: 253 words, 8 rooms, 4 levels, complete fields', () => {
+  assert.equal(vocab.length, 253);
+  const rooms = new Set(vocab.map(w => w.room));
+  assert.deepEqual([...rooms].sort(), ROOMS.map(r => r.id).sort());
+  for (const lv of [1, 2, 3, 4]) assert.ok(vocab.some(w => w.lv === lv), 'level ' + lv);
+  const ids = new Set();
+  for (const w of vocab) {
+    assert.ok(!ids.has(w.id), 'duplicate ' + w.id); ids.add(w.id);
+    for (const k of ['en', 'pt', 'ipa', 'pos', 'def']) assert.ok(w[k], `${w.id} missing ${k}`);
+    assert.ok(w.ex.length >= 2, `${w.id} needs 2+ examples`);
+    assert.ok(w.col.length >= 1, `${w.id} needs collocations`);
+    for (const [en, pt] of w.ex) { assert.ok(en && pt, w.id + ' example'); assert.match(en, /[.!?]$/, `${w.id}: "${en}" ends with punctuation`); }
+  }
+});
+
+test('every word has at least one example where the word can be blanked (cloze)', () => {
+  const missing = vocab.filter(w => !w.ex.some(([en]) => sc.cloze(en, w)));
+  assert.deepEqual(missing.map(w => w.id), []);
+});
+
+test('checkWord: exact, alternative, article, typo, plural, confusion, wrong', () => {
+  const fridge = vocab.find(w => w.id === 'refrigerator');
+  assert.equal(sc.checkWord('refrigerator', fridge).ok, true);
+  assert.equal(sc.checkWord('the fridge', fridge).ok, true);
+  assert.equal(sc.checkWord('Fridge!', fridge).alt, 'fridge');
+  const t = sc.checkWord('refrigirator', fridge);
+  assert.equal(t.ok, true); assert.equal(t.typo, true);
+  const oven = vocab.find(w => w.id === 'oven');
+  const c = sc.checkWord('stove', oven, vocab);
+  assert.equal(c.ok, false); assert.equal(c.confusedWith, 'stove');
+  assert.equal(sc.checkWord('banana', oven, vocab).ok, false);
+  assert.equal(sc.checkWord('', oven).empty, true);
+  const egg = vocab.find(w => w.id === 'eggs');
+  assert.equal(sc.checkWord('egg', egg).ok, true);
+});
+
+test('normalize handles contractions, punctuation and numbers', () => {
+  assert.equal(sc.normalize("I'm going to bed!"), 'i am going to bed');
+  assert.equal(sc.normalize('Don’t touch the stove.'), 'do not touch the stove');
+  assert.equal(sc.normalize('Set it for 7'), 'set it for seven');
+});
+
+test('scoreSpeech: perfect, partial, alternatives, clarity and pace', () => {
+  const p = sc.scoreSpeech('Put the milk in the fridge.', { text: 'put the milk in the fridge', confidence: 0.92, durationMs: 2300 });
+  assert.equal(p.intelligibility, 100); assert.equal(p.clarity, 92); assert.equal(p.pace.label, 'natural'); assert.equal(p.verdict, 'great');
+  const q = sc.scoreSpeech('Put the milk in the fridge.', { text: 'put the mill in the bridge', confidence: 0 });
+  assert.ok(q.intelligibility < 85 && q.intelligibility >= 50, String(q.intelligibility));
+  assert.equal(q.clarity, null);
+  assert.ok(q.missed.includes('fridge'));
+  const r = sc.scoreSpeech('sheets', { text: 'shits', alternatives: ['sheets'] });
+  assert.equal(r.intelligibility, 100);
+  assert.equal(sc.scoreSpeech('bowl', { text: '' }).verdict, 'none');
+});
+
+test('checkSentence: exact, close, own sentence, missing word', () => {
+  const w = vocab.find(x => x.id === 'refrigerator');
+  const models = w.ex.map(e => e[0]);
+  assert.equal(sc.checkSentence('Put the milk in the refrigerator', w, models).verdict, 'exact');
+  assert.equal(sc.checkSentence('Please put the milk in the fridge', w, models).ok, true);
+  assert.equal(sc.checkSentence('My fridge is very old and noisy', w, models).verdict, 'own');
+  assert.equal(sc.checkSentence('Put the milk on the table', w, models).verdict, 'missing-word');
+});
+
+test('pronunciation tips pick relevant rules', () => {
+  const tips = sc.pronunciationTips(['three', 'spoon'], 'pt', 3);
+  assert.ok(tips.some(t => t.word === 'three')); assert.ok(tips.some(t => t.word === 'spoon'));
+});
+
+test('SRS: grades from correctness, hints, typos and time', () => {
+  assert.equal(srs.gradeAttempt({ correct: false }), 1);
+  assert.equal(srs.gradeAttempt({ correct: true, hints: 1 }), 2);
+  assert.equal(srs.gradeAttempt({ correct: true, typo: true }), 2);
+  assert.equal(srs.gradeAttempt({ correct: true, ms: 60000, stage: 'rec' }), 2);
+  assert.equal(srs.gradeAttempt({ correct: true, ms: 1000, stage: 'rec' }), 4);
+  assert.equal(srs.gradeAttempt({ correct: true, ms: 4000, stage: 'rec' }), 3);
+});
+
+test('SRS: intervals grow on success, shrink on failure; difficult words come back sooner', () => {
+  const now = Date.UTC(2026, 0, 1);
+  let r = srs.newRecord(now);
+  r = srs.review(r, { grade: 3, stage: 'rec' }, now);
+  assert.equal(r.s, 1); assert.equal(r.due, now + DAY);
+  const r2 = srs.review(r, { grade: 3, stage: 'rec' }, now + DAY);
+  assert.ok(r2.s > 1.5, 'interval grows: ' + r2.s);
+  const fail = srs.review(r2, { grade: 1, stage: 'rec' }, now + 3 * DAY);
+  assert.ok(fail.due - (now + 3 * DAY) <= 10 * 60e3 + 1, 'failed word due within 10 min');
+  assert.equal(fail.lapses, 1); assert.ok(fail.d > r2.d);
+  // a hard word (many failures) grows its interval more slowly than an easy one
+  let easy = srs.newRecord(now), hard = srs.newRecord(now);
+  for (let i = 0; i < 4; i++) easy = srs.review(easy, { grade: 4 }, now + i * DAY);
+  for (let i = 0; i < 4; i++) { hard = srs.review(hard, { grade: 1 }, now); hard = srs.review(hard, { grade: 2 }, now + i * DAY); }
+  assert.ok(easy.s > hard.s * 3, `easy ${easy.s} vs hard ${hard.s}`);
+  assert.ok(hard.d > easy.d);
+  // input not mutated
+  assert.equal(r.reps, 1);
+});
+
+test('SRS: confusions, latency, hints and skills are recorded', () => {
+  const now = Date.now();
+  let r = srs.review(srs.newRecord(now), { grade: 1, stage: 'rec', confusedWith: 'stove', ms: 5000 }, now);
+  r = srs.review(r, { grade: 2, stage: 'comp', hints: 1, ms: 3000 }, now);
+  assert.equal(r.conf.stove, 1); assert.equal(r.hints, 1); assert.ok(r.ms > 3000 && r.ms < 5000);
+  assert.equal(r.sk.rec, 0); assert.equal(r.sk.comp, 12);
+});
+
+test('SRS: nextStage walks rec → comp → prod → speak', () => {
+  const r = srs.newRecord();
+  assert.equal(srs.nextStage(r), 'rec');
+  r.sk.rec = 70; assert.equal(srs.nextStage(r), 'comp');
+  r.sk.comp = 70; assert.equal(srs.nextStage(r), 'prod');
+  r.sk.prod = 70; assert.equal(srs.nextStage(r), 'speak');
+  r.sk.speak = 70; assert.ok(srs.STAGES.includes(srs.nextStage(r, () => 0.5)));
+  // one clean success unlocks the next stage; weak skills are picked more often afterwards
+  const q = srs.review(srs.newRecord(), { grade: 3, stage: 'rec' });
+  assert.equal(srs.nextStage(q), 'comp');
+  const all = { ...srs.newRecord(), sk: { rec: 90, comp: 90, prod: 90, speak: 25 } };
+  const picks = Array.from({ length: 200 }, (_, i) => srs.nextStage(all, () => (i + 0.5) / 200));
+  assert.ok(picks.filter(s => s === 'speak').length > 100);
+});
+
+test('SRS: queue puts overdue and difficult words first, limits new words, revisits known words', () => {
+  const now = Date.UTC(2026, 5, 1);
+  const words = vocab.filter(w => w.room === 'kitchen');
+  const recs = {};
+  recs.oven = { ...srs.newRecord(now), ok: 3, reps: 3, s: 5, d: 3, due: now - DAY };
+  recs.stove = { ...srs.newRecord(now), ok: 3, bad: 3, reps: 1, s: 1, d: 9, due: now - DAY, conf: { oven: 2 } };
+  recs.sink = { ...srs.newRecord(now), ok: 9, reps: 6, s: 40, d: 2, due: now + 20 * DAY, last: now - 10 * DAY, sk: { rec: 90, comp: 90, prod: 80, speak: 70 } };
+  const q = srs.buildQueue(words, recs, { now, size: 10, newLimit: 4 });
+  assert.equal(q[0].id, 'stove');
+  assert.equal(q[1].id, 'oven');
+  const newOnes = q.filter(w => !recs[w.id]);
+  assert.equal(newOnes.length, 4);
+  assert.ok(q.some(w => w.id === 'sink'), 'known word revisited');
+  assert.equal(srs.status(recs.sink, now), 'known');
+  assert.equal(srs.status(recs.oven, now), 'due');
+  assert.equal(srs.status(undefined, now), 'new');
+});
+
+test('missions reference words-bearing rooms and have steps', () => {
+  for (const r of ROOMS) {
+    assert.ok(MISSIONS[r.id] && MISSIONS[r.id].length >= 2, 'missions for ' + r.id);
+    for (const m of MISSIONS[r.id]) for (const s of m.steps) {
+      assert.ok(s.say && s.pt && s.obj && s.act, `${m.id} step incomplete`);
+      assert.ok(s.obj.split('_')[0].length <= 2, 'object id prefix');
+    }
+  }
+});
