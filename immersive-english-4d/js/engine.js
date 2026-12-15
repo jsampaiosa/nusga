@@ -88,6 +88,7 @@ export class Engine {
     return room;
   }
   unload() {
+    clearTimeout(this.floorTap);
     this.tweens = [];
     this.selected = null; this.highlight = null;
     if (!this.scene) return;
@@ -178,12 +179,15 @@ export class Engine {
   }
   objCenter(id) {
     const o = this.obj(id); if (!o) return null;
+    if (o.labelAt) return o.labelAt.clone();
     const box = new THREE.Box3().setFromObject(o.focus || o.g);
     if (box.isEmpty()) return o.g.getWorldPosition(new THREE.Vector3());
     return box.getCenter(new THREE.Vector3());
   }
   focusOn(id, { walk = true, ms = 800 } = {}) {
     const o = this.obj(id); if (!o) return;
+    // big surfaces (floor, walls, ceiling): just look at the part in front of you
+    if (o.aim) { this.lookAtPoint(o.aim(this), ms); return; }
     const box = new THREE.Box3().setFromObject(o.focus || o.g);
     const center = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()).length();
     const c = this.camera.position;
@@ -261,12 +265,12 @@ export class Engine {
   project(id) {
     const p = this.objCenter(id); if (!p) return null;
     const o = this.obj(id);
-    if (o?.labelY != null) p.y = o.labelY; else { const box = new THREE.Box3().setFromObject(o.focus || o.g); p.y = box.max.y + 0.08; }
+    if (o?.labelAt) { /* fixed label point */ } else if (o?.labelY != null) p.y = o.labelY; else { const box = new THREE.Box3().setFromObject(o.focus || o.g); p.y = box.max.y + 0.08; }
     const v = p.clone().project(this.camera);
     const w = this.el.clientWidth, h = this.el.clientHeight;
     const camDir = new THREE.Vector3(); this.camera.getWorldDirection(camDir);
     const toP = p.clone().sub(this.camera.position);
-    return { x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h, visible: toP.dot(camDir) > 0 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1, dist: toP.length() };
+    return { x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h, visible: (!o || isVisible(o.g)) && toP.dot(camDir) > 0 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1, dist: toP.length() };
   }
 
   // ---------- input ----------
@@ -343,9 +347,12 @@ export class Engine {
   }
   tap(cx, cy, dbl) {
     if (!this.scene) return;
+    clearTimeout(this.floorTap);
     const p = this.pickAt(cx, cy);
     if (dbl && p.point && (p.floor || !p.id)) { this.walkTo(p.point.x, p.point.z); this.emit('walk', p.point); return; }
-    if (p.floor) { this.emit('pick', { id: null }); return; }
+    // A single tap on the floor names the floor, but only once we know it was not the first half of a
+    // double tap (double tap = walk there).
+    if (p.floor) { this.floorTap = setTimeout(() => this.emit('pick', { id: p.id || null }), 330); return; }
     this.emit('pick', { id: p.id });
   }
 

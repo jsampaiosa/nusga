@@ -9,8 +9,8 @@ import { ROOMS, MISSIONS } from '../js/rooms.js';
 const vocab = JSON.parse(readFileSync(new URL('../data/vocab.json', import.meta.url)));
 const DAY = 864e5;
 
-test('vocabulary: 253 words, 8 rooms, 4 levels, complete fields', () => {
-  assert.equal(vocab.length, 253);
+test('vocabulary: 460 words, 8 rooms, 4 levels, complete fields', () => {
+  assert.equal(vocab.length, 460);
   const rooms = new Set(vocab.map(w => w.room));
   assert.deepEqual([...rooms].sort(), ROOMS.map(r => r.id).sort());
   for (const lv of [1, 2, 3, 4]) assert.ok(vocab.some(w => w.lv === lv), 'level ' + lv);
@@ -22,6 +22,20 @@ test('vocabulary: 253 words, 8 rooms, 4 levels, complete fields', () => {
     assert.ok(w.col.length >= 1, `${w.id} needs collocations`);
     for (const [en, pt] of w.ex) { assert.ok(en && pt, w.id + ' example'); assert.match(en, /[.!?]$/, `${w.id}: "${en}" ends with punctuation`); }
   }
+});
+
+test('every room has 50+ tappable objects and every object has a word with a matching home object', () => {
+  const objects = JSON.parse(readFileSync(new URL('../data/objects.json', import.meta.url)));
+  const byId = Object.fromEntries(vocab.map(w => [w.id, w]));
+  const allObj = new Set();
+  for (const r of ROOMS) {
+    const list = objects[r.id] || [];
+    assert.ok(list.length >= 50, `${r.id}: ${list.length} objects`);
+    for (const [oid, wid] of list) { assert.ok(byId[wid], `${oid} -> ${wid} has no vocab entry`); allObj.add(oid); }
+  }
+  for (const w of vocab) if (w.obj) assert.ok(allObj.has(w.obj), `${w.id}: home object ${w.obj} not in any room`);
+  // big surfaces never get a picture exercise
+  for (const id of ['floor', 'wall', 'ceiling', 'sky']) assert.equal(byId[id].pic, false, id);
 });
 
 test('every word has at least one example where the word can be blanked (cloze)', () => {

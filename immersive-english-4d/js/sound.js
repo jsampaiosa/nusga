@@ -42,6 +42,8 @@ const LOOP_DEFS = {
   },
   fridge(out) { const o = osc('sawtooth', 58), f = filt('lowpass', 180, 1), g = gain(0.025); o.connect(f); f.connect(g); g.connect(out); o.start(); const n = noise(), nf = filt('lowpass', 400), ng = gain(0.012); n.connect(nf); nf.connect(ng); ng.connect(out); n.start(); return [o, n]; },
   hum(out) { const o = osc('sine', 120), g = gain(0.02); o.connect(g); g.connect(out); o.start(); return [o]; },
+  aircon(out) { const n = noise(), f = filt('lowpass', 420, 0.4), g = gain(0.07); n.connect(f); f.connect(g); g.connect(out); n.start(); const o = osc('sine', 98), og = gain(0.01); o.connect(og); og.connect(out); o.start(); return [n, o]; },
+  coffee(out) { const n = noise(), f = filt('bandpass', 650, 2.5), g = gain(0); n.connect(f); f.connect(g); g.connect(out); lfo(g.gain, 5.5, 0.07, 'square'); n.start(); const n2 = noise(), f2 = filt('lowpass', 300), g2 = gain(0.03); n2.connect(f2); f2.connect(g2); g2.connect(out); n2.start(); return [n, n2]; },
   fan(out) { const n = noise(), f = filt('lowpass', 700, 0.5), g = gain(0.09); n.connect(f); f.connect(g); g.connect(out); lfo(g.gain, 4.5, 0.03); n.start(); return [n]; },
   fire(out) {
     const n = noise(), f = filt('lowpass', 500), g = gain(0.08); n.connect(f); f.connect(g); g.connect(out); n.start();
@@ -52,6 +54,8 @@ const LOOP_DEFS = {
   washer(out) { const o = osc('triangle', 45), g = gain(0.05); o.connect(g); g.connect(out); o.start(); const n = noise(), f = filt('bandpass', 600, 1.5), ng = gain(0.06); n.connect(f); f.connect(ng); ng.connect(out); lfo(ng.gain, 0.8, 0.05); n.start(); return [o, n]; },
   spin(out) { const o = osc('sawtooth', 90), f = filt('lowpass', 500), g = gain(0.05); o.connect(f); f.connect(g); g.connect(out); o.start(); return [o]; },
   dryer(out) { const n = noise(), f = filt('lowpass', 350), g = gain(0.08); n.connect(f); f.connect(g); g.connect(out); lfo(g.gain, 1.1, 0.05, 'square'); n.start(); return [n]; },
+  blender(out) { const o = osc('sawtooth', 160), f = filt('bandpass', 1100, 1.5), g = gain(0.05); o.connect(f); f.connect(g); g.connect(out); lfo(o.frequency, 9, 12); const n = noise(), nf = filt('bandpass', 2500, 1), ng = gain(0.05); n.connect(nf); nf.connect(ng); ng.connect(out); o.start(); n.start(); return [o, n]; },
+  vacuum(out) { const n = noise(), f = filt('bandpass', 1300, 0.8), g = gain(0.1); n.connect(f); f.connect(g); g.connect(out); const o = osc('sine', 820), og = gain(0.015); o.connect(og); og.connect(out); n.start(); o.start(); return [n, o]; },
   drill(out) { const o = osc('sawtooth', 210), f = filt('bandpass', 900, 2), g = gain(0.06); o.connect(f); f.connect(g); g.connect(out); lfo(o.frequency, 30, 8); o.start(); return [o]; },
   mower(out) { const o = osc('sawtooth', 62), f = filt('lowpass', 900), g = gain(0.08); o.connect(f); f.connect(g); g.connect(out); lfo(o.frequency, 11, 4); o.start(); const n = noise(), nf = filt('bandpass', 1200), ng = gain(0.03); n.connect(nf); nf.connect(ng); ng.connect(out); n.start(); return [o, n]; },
   sprinkler(out) { const n = noise(), f = filt('highpass', 3000), g = gain(0); n.connect(f); f.connect(g); g.connect(out); lfo(g.gain, 9, 0.05, 'square'); n.start(); return [n]; },
@@ -142,5 +146,16 @@ const ONE = {
   key: () => { for (let i = 0; i < 6; i++) burst('highpass', 3500, 2, 0.12, 0.02, i * 90 + Math.random() * 40); },
   ring: () => { for (let i = 0; i < 2; i++) { tone('sine', 880, 0, 0.06, 0.4, i * 600); tone('sine', 1100, 0, 0.05, 0.4, i * 600); } },
   splash: () => burst('bandpass', 1100, 0.6, 0.25, 0.5),
+  squeak: () => { tone('sine', 1100, 1700, 0.12, 0.12); tone('sine', 1300, 1900, 0.1, 0.1, 160); },
+  spray: () => { burst('highpass', 4000, 0.7, 0.18, 0.18); burst('highpass', 4000, 0.7, 0.12, 0.12, 220); },
+  coin: () => { tone('square', 988, 0, 0.05, 0.08); tone('square', 1319, 0, 0.05, 0.3, 80); },
+  zip: () => { tone('sawtooth', 300, 1200, 0.03, 0.25); burst('highpass', 3000, 2, 0.06, 0.25); },
+  chime: () => { [784, 988, 1175].forEach((f, i) => tone('sine', f, 0, 0.07, 0.6, i * 150)); },
+  sizzle: () => { burst('highpass', 3500, 0.5, 0.12, 1.4); },
+  meow: () => { tone('triangle', 560, 820, 0.07, 0.22); tone('triangle', 820, 470, 0.07, 0.38, 210); },
+  buzz: () => { tone('sawtooth', 205, 232, 0.025, 0.8); tone('sawtooth', 210, 222, 0.02, 0.8, 60); },
+  bark: () => { tone('sawtooth', 420, 260, 0.12, 0.12); tone('sawtooth', 440, 250, 0.12, 0.12, 220); },
+  strum: () => { [196, 247, 294, 392, 494].forEach((f, i) => tone('triangle', f, 0, 0.06, 1.2, i * 35)); },
+  kick: () => { tone('sine', 140, 60, 0.3, 0.15); burst('lowpass', 400, 1, 0.2, 0.08); },
 };
 export function one(name) { if (!ctx || !ONE[name]) return; try { ONE[name](); } catch (e) { /* ignore */ } }

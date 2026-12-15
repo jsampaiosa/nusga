@@ -164,17 +164,17 @@ export const MISSIONS = {
   ],
   garage: [
     { id: 'g-bike', en: 'Fix the bike', pt: 'Conserte a bicicleta',
-      setup: { g_light: { on: false }, g_toolbox: { open: false }, g_wrench: { take: false }, g_helmet: { take: false }, g_door: { open: false } },
+      setup: { g_light: { on: false }, g_toolbox: { open: false }, g_wrench: { take: false }, g_helmet: { take: false }, g_garagedoor: { open: false } },
       steps: [
         { say: 'Turn on the light.', pt: 'Acenda a luz.', obj: 'g_light', act: 'on', val: true },
         { say: 'Open the toolbox.', pt: 'Abra a caixa de ferramentas.', obj: 'g_toolbox', act: 'open', val: true },
         { say: 'Take the wrench.', pt: 'Pegue a chave inglesa.', obj: 'g_wrench', act: 'take', val: true },
         { say: 'Pump up the tire.', pt: 'Encha o pneu.', obj: 'g_pump', act: 'pump' },
         { say: 'Put on your helmet.', pt: 'Coloque o capacete.', obj: 'g_helmet', act: 'take', val: true },
-        { say: 'Open the garage door.', pt: 'Abra o portão da garagem.', obj: 'g_door', act: 'open', val: true },
+        { say: 'Open the garage door.', pt: 'Abra o portão da garagem.', obj: 'g_garagedoor', act: 'open', val: true },
       ] },
     { id: 'g-clean', en: 'Clean the garage', pt: 'Limpe a garagem',
-      setup: { g_light: { on: true }, g_box: { take: false }, g_flashlight: { on: false }, g_door: { open: true }, g_headlights: { on: false } },
+      setup: { g_light: { on: true }, g_box: { take: false }, g_flashlight: { on: false }, g_garagedoor: { open: true }, g_headlights: { on: false } },
       steps: [
         { say: 'Sweep the floor with the broom.', pt: 'Varra o chão com a vassoura.', obj: 'g_broom', act: 'sweep' },
         { say: 'Put the box on the shelf.', pt: 'Coloque a caixa na prateleira.', obj: 'g_box', act: 'take', val: true },
@@ -182,7 +182,7 @@ export const MISSIONS = {
         { say: 'Turn on the drill.', pt: 'Ligue a furadeira.', obj: 'g_drill', act: 'on', val: true },
         { say: 'Turn it off.', pt: 'Desligue-a.', obj: 'g_drill', act: 'on', val: false },
         { say: 'Turn on the headlights.', pt: 'Ligue os faróis.', obj: 'g_headlights', act: 'on', val: true },
-        { say: 'Close the garage door.', pt: 'Feche o portão da garagem.', obj: 'g_door', act: 'open', val: false },
+        { say: 'Close the garage door.', pt: 'Feche o portão da garagem.', obj: 'g_garagedoor', act: 'open', val: false },
       ] },
   ],
   garden: [

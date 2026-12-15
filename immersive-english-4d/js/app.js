@@ -523,7 +523,7 @@ function bindEngine() {
   });
   engine.on('act', ev => onAct(ev));
   engine.on('blocked', ({ reason }) => {
-    const m = { closed: L('Está fechado. Abra primeiro.', "It's closed. Open it first."), off: L('Ligue primeiro.', 'Turn it on first.'), 'not-ringing': L('O alarme não está tocando.', "The alarm isn't ringing.") }[reason] || L('Ainda não dá.', "You can't do that yet.");
+    const m = { closed: L('Está fechado. Abra primeiro.', "It's closed. Open it first."), off: L('Ligue primeiro.', 'Turn it on first.'), 'not-ringing': L('O alarme não está tocando.', "The alarm isn't ringing."), locked: L('Está trancada. Destranque primeiro.', "It's locked. Unlock it first."), 'open-door': L('Feche a porta primeiro.', 'Close the door first.'), 'no-water': L('Não tem água. Abra a torneira primeiro.', 'There is no water. Turn on the faucet first.') }[reason] || L('Ainda não dá.', "You can't do that yet.");
     notify(m, 'bad'); sound.one('error');
   });
   engine.on('interact', () => $('#hint')?.classList.add('gone'));

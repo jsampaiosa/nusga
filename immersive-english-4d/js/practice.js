@@ -24,7 +24,10 @@ export class Practice {
   }
   get recs() { return this.ctx.store.s.words; }
   inRoom(w) { const e = this.ctx.engine; return !!(e && w.obj && this.ctx.roomId && e.obj(w.obj)); }
-  nameable(w) { return !!(w.obj && this.ctx.objW[w.obj] === w.id); }
+  // a picture of the object only helps for things a thumbnail can show; big surfaces (floor, wall, sky…)
+  // have pic:false in the vocab and are only "nameable" inside their room, where you can tap them
+  hasPic(w) { return !!w.obj && w.pic !== false; }
+  nameable(w) { return !!(w.obj && this.ctx.objW[w.obj] === w.id) && (this.hasPic(w) || this.inRoom(w)); }
 
   start(words) {
     const out = [], delayed = [];
@@ -138,7 +141,7 @@ export class Practice {
     const w = it.w, imm = this.ctx.imm();
     let vis = null;
     if (this.inRoom(w)) { this.ctx.engine.focusOn(w.obj); setTimeout(() => this.ctx.engine?.select(w.obj), 400); }
-    else if (w.obj) vis = this.picture(w, 'pic small');
+    else if (this.hasPic(w)) vis = this.picture(w, 'pic small');
     const ex = w.ex[0];
     const body = h('div', { class: 'intro' },
       vis ? h('div', { class: 'pic-slot' }) : null,
@@ -265,7 +268,7 @@ export class Practice {
   compPics(it) {
     const w = it.w; let hints = 0;
     const phrase = this.describe(w);
-    const pool = shuffle(this.ctx.words.filter(x => x.room === w.room && this.nameable(x) && x.obj !== w.obj && x.id !== w.id)).slice(0, 3);
+    const pool = shuffle(this.ctx.words.filter(x => x.room === w.room && this.nameable(x) && this.hasPic(x) && x.obj !== w.obj && x.id !== w.id)).slice(0, 3);
     const opts = shuffle([w, ...pool]);
     const grid = h('div', { class: 'pics' });
     const textBox = h('p', { class: 'hintbox', lang: 'en' });
@@ -328,7 +331,7 @@ export class Practice {
     let vis = null;
     if (imm) {
       if (this.inRoom(w)) { this.ctx.engine.focusOn(w.obj); setTimeout(() => this.ctx.engine?.select(w.obj), 450); }
-      else if (w.obj) vis = h('div', { class: 'pic-slot' });
+      else if (this.hasPic(w)) vis = h('div', { class: 'pic-slot' });
     }
     const body = h('div', null,
       h('p', { class: 'q' }, imm ? t('q_prod_imm') : t('q_prod')),

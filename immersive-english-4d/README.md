@@ -1,6 +1,6 @@
 # Immersive English 4D
 
-App de inglês por imersão: uma casa em 3D com 8 ambientes, 253 palavras em 4 níveis, repetição
+App de inglês por imersão: uma casa em 3D com 8 ambientes, 473 objetos tocáveis, 460 palavras em 4 níveis, repetição
 espaçada em 4 etapas (reconhecer, compreender, produzir, falar), missões em inglês, tutor com IA,
 modo assistido (com português) e imersão total (só inglês). Feito para celular (iPhone primeiro).
 
@@ -16,7 +16,7 @@ modo assistido (com português) e imersão total (só inglês). Feito para celul
 
 | Recurso | Situação |
 |---|---|
-| 8 ambientes 3D, 213 objetos tocáveis, portas, gavetas, armários, aparelhos, luzes, animações | Funciona em qualquer navegador com WebGL. Qualidade gráfica automática (leve/equilibrada/máxima). |
+| 8 ambientes 3D, 473 objetos tocáveis (de 52 a 66 por ambiente, incluindo chão, parede, teto, rodapé, tomada, maçaneta e batente), portas, gavetas, armários, aparelhos, luzes, animações | Funciona em qualquer navegador com WebGL. Qualidade gráfica automática (leve/equilibrada/máxima). |
 | Pronúncia americana (normal e lenta) | Usa as vozes en-US instaladas no aparelho (iPhone tem várias) ou as vozes do Claude. Sem voz en-US instalada, não há áudio. |
 | Exercícios das 4 etapas, dicas, revisão automática de erros, SRS | Funciona offline depois de carregado. |
 | Falar com avaliação automática | **Depende do aparelho.** Navegador direto (Chrome, Safari): reconhecimento de fala do navegador mede compreensibilidade, clareza (confiança do reconhecedor) e ritmo. Dentro do Claude: o ditado do Claude só existe no Chrome/desktop e mede só compreensibilidade. **No app do Claude no iPhone não há microfone para páginas**: o app pede para usar a tecla de ditado do teclado, e a nota vem do texto ditado. |
@@ -45,7 +45,7 @@ js/sound.js           sons procedurais
 js/store.js           progresso: aparelho + nuvem do Claude
 js/game.js            XP, níveis, sequência, medalhas, desafios diários e metas semanais
 js/i18n.js            textos da interface (pt / en)
-data/vocab.json       as 253 palavras (gerado de tools/vocab_source.txt)
+data/vocab.json       as 460 palavras (gerado de tools/vocab_source.txt)
 data/objects.json     objeto 3D → palavra (usado fora dos ambientes)
 vendor/anthropic.min.js  SDK oficial da Anthropic (@anthropic-ai/sdk 1.21.0, empacotado com esbuild), só para o tutor fora do Claude
 ```
@@ -61,8 +61,10 @@ revisão sorteia a etapa, puxando para a habilidade mais fraca. Revisões giram 
 ### Adicionar palavras ou ambientes
 
 1. Palavras: edite `tools/vocab_source.txt` (formato descrito no topo do arquivo) e rode
-   `python3 tools/build_vocab.py`. Para usar uma lista própria de 253 palavras, basta substituir o
-   conteúdo mantendo o formato; o resto do app se adapta.
+   `python3 tools/build_vocab.py`. Para usar uma lista própria, basta substituir o
+   conteúdo mantendo o formato; o resto do app se adapta. Um `*` no fim do objeto (ex.: `ba_floor*`)
+   marca superfícies grandes (chão, parede, céu): elas não viram exercício de foto fora do ambiente,
+   porque a miniatura não mostraria nada reconhecível.
 2. Ambiente novo: entrada em `js/rooms.js`, função construtora em `js/models.js` e palavras com
    `@ <id>` no arquivo de vocabulário. Depois, regenere `data/objects.json` (o teste e2e confere).
 
