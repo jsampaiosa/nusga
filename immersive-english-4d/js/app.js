@@ -425,7 +425,7 @@ function viewPrefs(v) {
     row(L('Tutor fala as respostas', 'Tutor reads replies aloud'), toggle('tutorVoice')),
     h('h2', null, L('Ambientes 3D', '3D rooms')),
     row(t('quality'), h('select', { onchange: e => { setting('quality', e.target.value); dropEngine(); } },
-      ['auto', 'low', 'med', 'high'].map(q => h('option', { value: q, selected: st.quality === q }, q === 'auto' ? L('Automática', 'Automatic') : t('q_' + q))))),
+      ['auto', 'low', 'med', 'high', 'cinema'].map(q => h('option', { value: q, selected: st.quality === q }, q === 'auto' ? L('Automática', 'Automatic') : t('q_' + q))))),
     row(t('labels'), toggle('labels'), L('Nomes em inglês sobre os objetos', 'English names over things')),
     lastStats ? h('p', { class: 'muted small' }, `${L('Último ambiente', 'Last room')}: ${lastStats.fps} fps · ${lastStats.calls} draw calls · ${lastStats.triangles} ${L('triângulos', 'triangles')} · ${L('montado em', 'built in')} ${lastStats.buildMs} ms · ${lastStats.quality}`) : null,
     h('h2', null, t('tutorTitle')),

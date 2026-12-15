@@ -7,20 +7,23 @@ import * as sound from './sound.js';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ease = t => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
+// Start sharp everywhere (phones included): the frame-rate guard in adapt() steps the resolution
+// down on a device that struggles. iOS Safari under-reports CPU cores, so they are not a good signal.
 export function autoQuality() {
   const coarse = matchMedia('(pointer: coarse)').matches;
-  const cores = navigator.hardwareConcurrency || 4;
-  if (coarse && cores <= 4) return 'low';
-  return coarse ? 'med' : 'high';
+  return coarse && (navigator.hardwareConcurrency || 4) <= 2 ? 'med' : 'cinema';
 }
+// cinema = high + screen-space ambient occlusion (soft contact shadows in corners and under objects)
+const DPR_CAP = { cinema: 2.5, high: 3, med: 2, low: 1.5 };
 
 export class Engine {
   constructor(container, { quality = 'auto' } = {}) {
     this.el = container;
     this.quality = quality === 'auto' ? autoQuality() : quality;
     const q = this.quality;
-    this.renderer = new THREE.WebGLRenderer({ antialias: q !== 'low', powerPreference: 'high-performance', alpha: false });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'med' ? 1.6 : 1));
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: false });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP[q] || 2));
+    this.slow = 0;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -56,6 +59,7 @@ export class Engine {
   resize() {
     const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
     this.renderer.setSize(w, h, false);
+    if (this.post) { this.post.composer.setPixelRatio(this.renderer.getPixelRatio()); this.post.composer.setSize(w, h); }
     this.camera.aspect = w / h;
     // keep a comfortable horizontal field of view on narrow phones
     this.baseFov = w / h < 0.75 ? 70 : 60;
@@ -63,12 +67,40 @@ export class Engine {
     this.camera.updateProjectionMatrix();
   }
 
+  // Cinema quality: render → ambient occlusion (at half resolution, denoised) → tone mapping.
+  // Loaded only when used, so the other quality levels never download it.
+  async setupPost() {
+    if (this.post || this.postFailed || this.quality !== 'cinema') return;
+    try {
+      const base = 'three/addons/postprocessing/';
+      const [{ EffectComposer }, { RenderPass }, { GTAOPass }, { OutputPass }] = await Promise.all(
+        ['EffectComposer', 'RenderPass', 'GTAOPass', 'OutputPass'].map(n => import(base + n + '.js')));
+      const r = this.renderer, size = r.getDrawingBufferSize(new THREE.Vector2());
+      const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+      const composer = new EffectComposer(r, target);
+      const render = new RenderPass(this.scene || new THREE.Scene(), this.camera);
+      const ao = new GTAOPass(this.scene || new THREE.Scene(), this.camera, size.x, size.y);
+      const setAO = ao.setSize.bind(ao); ao.setSize = (w, h) => setAO(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
+      ao.updateGtaoMaterial({ radius: 0.3, distanceExponent: 1.2, thickness: 1.5, scale: 1.1, samples: 12 });
+      ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      ao.blendIntensity = 0.85;
+      composer.addPass(render); composer.addPass(ao); composer.addPass(new OutputPass());
+      this.post = { composer, render, ao };
+      this.resize();
+    } catch (e) { console.warn('cinema effects unavailable', e); this.postFailed = true; }
+  }
+  dropPost() {
+    if (!this.post) return;
+    this.post.composer.dispose(); this.post.ao.dispose?.(); this.post = null; this.postDropped = true; this.renderer.info.autoReset = true;
+  }
+
   async load(roomId) {
+    if (this.quality === 'cinema' && !this.postDropped) await this.setupPost();
     this.unload();
     const scene = new THREE.Scene();
     this.scene = scene;
     const t0 = performance.now();
-    const room = buildRoom(roomId, { THREE, scene, engine: this, quality: this.quality });
+    const room = buildRoom(roomId, { THREE, scene, engine: this, quality: this.quality === 'cinema' ? 'high' : this.quality, aniso: this.renderer.capabilities.getMaxAnisotropy() });
     this.room = room;
     if (this.quality !== 'low') {
       if (!this.envTex) this.envTex = this.pmrem.fromScene(room.envScene || new THREE.Scene(), 0.04).texture;
@@ -118,12 +150,21 @@ export class Engine {
     if (!this.scene) return;
     // shadows are re-rendered only while something moves (plus a slow refresh for ambient animation)
     if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = this.tweens.length > 0 || this.shadowDirty-- > 0 || (++this.shadowTick % 8 === 0);
-    this.renderer.render(this.scene, this.camera);
+    // with post-processing several passes render per frame: count them all in renderer.info
+    if (this.post) { const inf = this.renderer.info; inf.autoReset = false; inf.reset(); this.post.render.scene = this.post.ao.scene = this.scene; this.post.composer.render(dt); }
+    else this.renderer.render(this.scene, this.camera);
     this.emit('frame', t);
   }
   adapt() {
-    // performance guard: if a phone struggles, lower the resolution once
-    if (this.fps < 26 && !this.lowered && this.renderer.getPixelRatio() > 1) { this.lowered = true; this.renderer.setPixelRatio(1); this.resize(); }
+    // performance guard: after 2 slow seconds in a row, first drop the cinema effect,
+    // then lower the resolution one step at a time (3 → 2 → 1.5 → 1)
+    this.slow = this.fps < 40 ? this.slow + 1 : 0;
+    const pr = this.renderer.getPixelRatio();
+    if (this.slow >= 2 && this.post) { this.slow = 0; this.lowered = true; this.dropPost(); return; }
+    if (this.slow >= 2 && pr > 1) {
+      this.slow = 0; this.lowered = true;
+      this.renderer.setPixelRatio(pr > 2 ? 2 : pr > 1.5 ? 1.5 : 1); this.resize();
+    }
   }
 
   // ---------- tweens ----------
@@ -360,10 +401,10 @@ export class Engine {
   static async thumbs(roomId, ids, size = 256) {
     const canvas = document.createElement('canvas');
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
-    r.setPixelRatio(1); r.setSize(size, size, false);
+    r.setPixelRatio(2); r.setSize(size, size, false);
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
     const scene = new THREE.Scene();
-    const room = buildRoom(roomId, { THREE, scene, engine: null, quality: 'med', thumbs: true });
+    const room = buildRoom(roomId, { THREE, scene, engine: null, quality: 'med', thumbs: true, aniso: r.capabilities.getMaxAnisotropy() });
     const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(room.envScene || new THREE.Scene(), 0.04).texture; scene.environmentIntensity = 0.8;
     scene.background = null;
     const cam = new THREE.PerspectiveCamera(35, 1, 0.01, 50);
@@ -396,7 +437,7 @@ export class Engine {
     pm.dispose(); r.dispose(); r.forceContextLoss?.();
     return out;
   }
-  destroy() { this.stop(); this.unload(); this.ro.disconnect(); window.removeEventListener('keydown', this.keys); this.renderer.dispose(); this.canvas.remove(); }
+  destroy() { this.stop(); this.unload(); this.dropPost(); this.ro.disconnect(); window.removeEventListener('keydown', this.keys); this.renderer.dispose(); this.canvas.remove(); }
 }
 
 function isVisible(m) { let p = m; while (p) { if (!p.visible) return false; p = p.parent; } return true; }

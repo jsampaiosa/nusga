@@ -64,7 +64,7 @@ const S = {
   badges: ['Medalhas', 'Badges'], recurring: ['Erros recorrentes', 'Recurring mistakes'], confusions: ['Palavras que você confunde', 'Words you mix up'],
   listeningSkill: ['Compreensão auditiva', 'Listening'], speakingSkill: ['Produção oral', 'Speaking'],
   sounds: ['Sons ambientes', 'Ambient sounds'], voice: ['Voz em inglês', 'English voice'], speed: ['Velocidade normal', 'Normal speed'],
-  quality: ['Qualidade gráfica', 'Graphics quality'], q_low: ['Leve', 'Light'], q_med: ['Equilibrada', 'Balanced'], q_high: ['Máxima', 'High'],
+  quality: ['Qualidade gráfica', 'Graphics quality'], q_low: ['Leve', 'Light'], q_med: ['Equilibrada', 'Balanced'], q_high: ['Alta', 'High'], q_cinema: ['Cinema (mais realista, gasta mais bateria)', 'Cinema (most realistic, uses more battery)'],
   dailyGoal: ['Meta diária (exercícios)', 'Daily goal (exercises)'], newPerDay: ['Palavras novas por sessão', 'New words per session'],
   showPtDefault: ['Mostrar português automaticamente', 'Show Portuguese automatically'],
   apiKey: ['Chave da API Anthropic (opcional)', 'Anthropic API key (optional)'],

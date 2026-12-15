@@ -38,12 +38,12 @@ function kit(env) {
   const merge = (group, keep = [], opt = {}) => {
     if (!THREE.mergeGeometries) return group;
     const by = new Map();
-    for (const c of [...group.children]) if (c.isMesh && !keep.includes(c) && !c.userData.keep && c.visible && c.geometry.index) { if (!by.has(c.material)) by.set(c.material, []); by.get(c.material).push(c); }
+    for (const c of [...group.children]) if (c.isMesh && !keep.includes(c) && !c.userData.keep && c.visible) { if (!by.has(c.material)) by.set(c.material, []); by.get(c.material).push(c); }
     for (const [mat, list] of by) {
       if (list.length < 2) continue;
       const geos = list.map(m => { m.updateMatrix(); const g = m.geometry.clone(); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); g.morphAttributes = {}; g.clearGroups(); g.applyMatrix4(m.matrix); return g; });
       if (!geos.every(g => g.attributes.uv && g.attributes.normal)) { geos.forEach(g => g.dispose()); continue; }
-      const merged = THREE.mergeGeometries(geos, false); geos.forEach(g => g.dispose());
+      const merged = THREE.mergeGeometries(sameIndexing(geos), false); geos.forEach(g => g.dispose());
       if (!merged) continue;
       const mesh = new THREE.Mesh(merged, mat);
       mesh.castShadow = list.some(m => m.castShadow); mesh.receiveShadow = list.some(m => m.receiveShadow);
@@ -53,9 +53,11 @@ function kit(env) {
     if (opt.vc) mergeVC(group, keep);
     return group;
   };
+  // mergeGeometries needs all-indexed or all-non-indexed input; rounded boxes are non-indexed
+  const sameIndexing = geos => geos.every(g => g.index) ? geos : geos.map(g => (g.index ? g.toNonIndexed() : g));
   const mergeVC = (group, keep) => {
     const by = new Map();
-    for (const c of [...group.children]) if (c.isMesh && !keep.includes(c) && !c.userData.keep && c.visible && c.geometry.index && vcOK.has(c.material)) {
+    for (const c of [...group.children]) if (c.isMesh && !keep.includes(c) && !c.userData.keep && c.visible && vcOK.has(c.material)) {
       const mm = c.material, k = mm.type + '|' + (mm.roughness ?? '') + '|' + (mm.metalness ?? '');
       if (!by.has(k)) by.set(k, []); by.get(k).push(c);
     }
@@ -70,7 +72,7 @@ function kit(env) {
         g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
       });
       if (!geos.every(g => g.attributes.uv && g.attributes.normal)) { geos.forEach(g => g.dispose()); continue; }
-      const merged = THREE.mergeGeometries(geos, false); geos.forEach(g => g.dispose());
+      const merged = THREE.mergeGeometries(sameIndexing(geos), false); geos.forEach(g => g.dispose());
       if (!merged) continue;
       const m0 = list[0].material;
       const mesh = new THREE.Mesh(merged, m('#ffffff', { vc: true, r: m0.roughness ?? 0.75, mt: m0.metalness ?? 0 }));
@@ -80,7 +82,16 @@ function kit(env) {
     }
   };
   const G = (p, x = 0, y = 0, z = 0, ry = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; if (p) p.add(g); return g; };
-  const B = (p, w, h, d, mat, x = 0, y = 0, z = 0) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); me.position.set(x, y + h / 2, z); return prep(me, p); };
+  const box = (w, h, d) => {
+    if (low || !THREE.RoundedBoxGeometry) return new THREE.BoxGeometry(w, h, d);
+    const mn = Math.min(w, h, d), mx = Math.max(w, h, d);
+    const r = Math.min(0.014, mn * 0.3, mx * 0.06);
+    if (r < 0.0012) return new THREE.BoxGeometry(w, h, d);
+    return new THREE.RoundedBoxGeometry(w, h, d, mx > 0.4 ? 2 : 1, r);
+  };
+  const B = (p, w, h, d, mat, x = 0, y = 0, z = 0) => { const me = new THREE.Mesh(box(w, h, d), mat); me.position.set(x, y + h / 2, z); return prep(me, p); };
+  // sharp box, for pieces that must meet without a seam (wall segments)
+  const Bs = (p, w, h, d, mat, x = 0, y = 0, z = 0) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); me.position.set(x, y + h / 2, z); return prep(me, p); };
   const RB = (p, w, h, d, r, mat, x = 0, y = 0, z = 0) => {
     if (low) return B(p, w, h, d, mat, x, y, z);
     const me = new THREE.Mesh(new THREE.RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2, h / 2, d / 2)), mat); me.position.set(x, y + h / 2, z); return prep(me, p);
@@ -91,10 +102,11 @@ function kit(env) {
   const P = (p, w, h, mat, x = 0, y = 0, z = 0, ry = 0, rx = 0) => { const me = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); me.position.set(x, y, z); me.rotation.set(rx, ry, 0); me.receiveShadow = shadows; if (p) p.add(me); return me; };
   const canvasTex = (key, w, h, draw, rep = [1, 1]) => {
     if (texs.has(key)) return texs.get(key);
-    const c = document.createElement('canvas'); c.width = w; c.height = h;
-    const g = c.getContext('2d'); draw(g, w, h);
+    const sc = low ? 1 : 2;
+    const c = document.createElement('canvas'); c.width = w * sc; c.height = h * sc;
+    const g = c.getContext('2d'); g.scale(sc, sc); draw(g, w, h);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); t.anisotropy = 4;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); t.anisotropy = env.aniso || 8;
     texs.set(key, t); return t;
   };
   const rnd = mulberry(7);
@@ -135,7 +147,7 @@ function kit(env) {
     }),
   };
   const dispose = () => { for (const t of texs.values()) t.dispose(); };
-  return { THREE, m, G, B, RB, C, S, T, P, tex, canvasTex, low, shadows, rnd, dispose, merge };
+  return { THREE, m, G, B, Bs, RB, C, S, T, P, tex, canvasTex, low, shadows, rnd, dispose, merge };
 }
 
 function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -226,7 +238,7 @@ class Room {
     const sun = new THREE.DirectionalLight(P.sun, P.si); sun.position.set(...sunDir); s.add(sun); s.add(sun.target);
     if (this.K.shadows) {
       sun.castShadow = true; const q = this.env.quality === 'high' ? 2048 : 1024; sun.shadow.mapSize.set(q, q);
-      const c = sun.shadow.camera; c.left = -6; c.right = 6; c.top = 6; c.bottom = -6; c.near = 0.5; c.far = 25; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+      const c = sun.shadow.camera; c.left = -6; c.right = 6; c.top = 6; c.bottom = -6; c.near = 0.5; c.far = 25; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02; sun.shadow.radius = 3;
     }
     s.background = new THREE.Color(P.bg);
     this.envIntensity = P.env; this.time = time; this.hemi = hemi; this.sun = sun;
@@ -260,8 +272,17 @@ class Room {
       const seg = (a, b, lo, hi) => {
         if (b - a < 0.001 || hi - lo < 0.001) return;
         const len = b - a, mid = (a + b) / 2, [x, , z] = wd.pos(mid, 0);
-        const box = wd.ax === 'x' ? K.B(r, len, hi - lo, t, wallMat, x, lo, z) : K.B(r, t, hi - lo, len, wallMat, x, lo, z);
+        const box = wd.ax === 'x' ? K.Bs(r, len, hi - lo, t, wallMat, x, lo, z) : K.Bs(r, t, hi - lo, len, wallMat, x, lo, z);
         box.castShadow = false;
+        // texture in wall coordinates (1 unit = wall height), so tiles keep their size and line up
+        // across the pieces around doors and windows instead of stretching with each piece
+        const uv = box.geometry.attributes.uv, hh = hi - lo, along = wd.ax === 'x' ? [4, 5] : [0, 1];
+        for (let i = 0; i < uv.count; i++) {
+          const f = Math.floor(i / 4), u = uv.getX(i), v = uv.getY(i);
+          if (!along.includes(f)) { uv.setXY(i, u * t / h, v * hh / h); continue; }
+          const fwd = (wd.ax === 'x' && f === 4);
+          uv.setXY(i, (fwd ? a + u * len : u * len - b) / h, (lo + v * hh) / h);
+        }
       };
       for (const op of list) { seg(cur, op.a, 0, h); seg(op.a, op.b, 0, op.lo); seg(op.a, op.b, op.hi, h); cur = op.b; }
       seg(cur, wd.L / 2, 0, h);
@@ -1100,7 +1121,7 @@ function bathroom(K, R) {
   const { THREE } = K;
   R.lights('morning', [3, 5, -4]);
   R.shell({ w: 4, d: 4.4, h: 2.6, yaw: -0.55, door: -0.9, floor: K.m('#ffffff', { map: K.tex.tiles('#9fb8c4', '#e8eef0', 3, [5, 5]), r: 0.35 }),
-    wall: K.m('#ffffff', { map: K.tex.tiles('#eef4f6', '#cbd9df', 6, [6, 4]), r: 0.3 }),
+    wall: K.m('#ffffff', { map: K.tex.tiles('#eef4f6', '#cbd9df', 6, [4, 4]), r: 0.3 }),
     windows: [{ side: 'back', c: 1.0, y: 1.75, w: 0.7, h: 0.55, view: 'day', id: 'ba_window' }] });
   R.ambient = ['drip'];
   const r = R.root, white = K.m('#fbfbfb', { r: 0.18 }), chrome = K.m('#d9dee3', { mt: 1, r: 0.15 });
