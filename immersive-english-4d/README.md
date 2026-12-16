@@ -1,0 +1,86 @@
+# Immersive English 4D
+
+App de inglês por imersão: uma casa em 3D com 8 ambientes, 473 objetos tocáveis, 460 palavras em 4 níveis, repetição
+espaçada em 4 etapas (reconhecer, compreender, produzir, falar), missões em inglês, tutor com IA,
+modo assistido (com português) e imersão total (só inglês). Feito para celular (iPhone primeiro).
+
+## Abrir
+
+- **No Claude** (claude.ai ou app): é a forma recomendada. O tutor usa a conta Claude de quem abre,
+  o progresso fica salvo na conta, e as vozes do Claude ficam disponíveis.
+- **No navegador, sem o Claude**: sirva a pasta como site estático, por exemplo
+  `python3 -m http.server 8765` e abra `http://localhost:8765/`. Funciona em GitHub Pages ou
+  qualquer hospedagem estática. Precisa de internet para baixar o three.js (CDN jsDelivr) e a fonte.
+
+## O que funciona de verdade, e do que depende
+
+| Recurso | Situação |
+|---|---|
+| 8 ambientes 3D, 473 objetos tocáveis (de 52 a 66 por ambiente, incluindo chão, parede, teto, rodapé, tomada, maçaneta e batente), portas, gavetas, armários, aparelhos, luzes, animações | Funciona em qualquer navegador com WebGL. Qualidade gráfica (Ajustes): **Cinema** é o padrão — resolução nativa da tela (até 2,5×), bordas suavizadas, objetos com quinas arredondadas, sombras suaves, reflexos e oclusão de ambiente (sombras de contato nos cantos e embaixo dos objetos). Se o aparelho não mantiver 40 fps, o app desliga primeiro o efeito cinema e depois reduz a resolução, sozinho. Alta, Equilibrada e Leve ficam disponíveis para aparelhos mais fracos ou para economizar bateria. |
+| Pronúncia americana (normal e lenta) | Usa as vozes en-US instaladas no aparelho (iPhone tem várias) ou as vozes do Claude. Sem voz en-US instalada, não há áudio. |
+| Exercícios das 4 etapas, dicas, revisão automática de erros, SRS | Funciona offline depois de carregado. |
+| Falar com avaliação automática | **Depende do aparelho.** Navegador direto (Chrome, Safari): reconhecimento de fala do navegador mede compreensibilidade, clareza (confiança do reconhecedor) e ritmo. Dentro do Claude: o ditado do Claude só existe no Chrome/desktop e mede só compreensibilidade. **No app do Claude no iPhone não há microfone para páginas**: o app pede para usar a tecla de ditado do teclado, e a nota vem do texto ditado. |
+| Entonação | **Não é avaliada automaticamente** (não há como fazer isso de forma confiável no navegador). Há "Gravar e comparar" (só fora do Claude) para comparar de ouvido. |
+| Tutor com IA (conversa no ambiente, correções gentis, erros recorrentes) | **Depende de serviço externo.** Dentro do Claude: usa a capacidade `sample` (pede permissão no primeiro uso; consome o uso do Claude de quem abre). Fora do Claude: chave própria da API da Anthropic, guardada só no aparelho, cobrada na conta dela. Modelo padrão Claude Opus 5.5, com opção Haiku 5.5 (mais barato). Com Opus, o *fallback* do servidor fica ativado: se o modelo recusar uma mensagem, a API tenta outro modelo adequado. Sem nenhum dos dois, o tutor aparece como indisponível — nada é simulado. |
+| Salvar progresso | Sempre no aparelho (localStorage). Dentro do Claude, também na área privada da conta (`data/users/<id>/`), para continuar em outro aparelho. Backup por copiar/colar em Ajustes. |
+| Sons ambientes | Gerados no próprio navegador (Web Audio), sem arquivos. Tocam depois do primeiro toque na tela. |
+
+## Arquitetura
+
+Site estático, módulos ES, sem etapa de build para o código do app.
+
+```
+index.html            página + import map do three.js (CDN, r186)
+css/app.css           estilos (mobile-first, claro/escuro, áreas seguras do iPhone)
+js/app.js             rotas (#home #review #words #progress #prefs #room-<id>), telas, ambiente 3D, comandos, missões, tutor
+js/practice.js        sessão de exercícios das 4 etapas
+js/srs.js             repetição espaçada (funções puras, com testes)
+js/scoring.js         correção de digitação, frases e fala (funções puras, com testes)
+js/engine.js          motor 3D: câmera em primeira pessoa por toque, seleção, animações, miniaturas
+js/models.js          os 8 ambientes e seus objetos (geometria procedural, sem arquivos 3D)
+js/rooms.js           dados dos ambientes e missões
+js/tutor.js           tutor (Claude `sample` ou API com chave própria)
+js/speech.js          voz (TTS) e reconhecimento de fala, com as alternativas
+js/sound.js           sons procedurais
+js/store.js           progresso: aparelho + nuvem do Claude
+js/game.js            XP, níveis, sequência, medalhas, desafios diários e metas semanais
+js/i18n.js            textos da interface (pt / en)
+data/vocab.json       as 460 palavras (gerado de tools/vocab_source.txt)
+data/objects.json     objeto 3D → palavra (usado fora dos ambientes)
+vendor/anthropic.min.js  SDK oficial da Anthropic (@anthropic-ai/sdk 1.21.0, empacotado com esbuild), só para o tutor fora do Claude
+```
+
+### Repetição espaçada
+
+Cada palavra guarda estabilidade, dificuldade, acertos, erros, dicas, tempo de resposta, confusões
+com outras palavras e uma nota de 0 a 100 por etapa. A nota de cada tentativa é calculada (não
+escolhida): erro = 1; acerto com dica, erro de digitação ou muito lento = 2; acerto = 3; rápido = 4.
+Um acerto limpo numa etapa libera a próxima (a palavra chega à fala na 4ª revisão); depois, cada
+revisão sorteia a etapa, puxando para a habilidade mais fraca. Revisões giram entre frases diferentes.
+
+### Adicionar palavras ou ambientes
+
+1. Palavras: edite `tools/vocab_source.txt` (formato descrito no topo do arquivo) e rode
+   `python3 tools/build_vocab.py`. Para usar uma lista própria, basta substituir o
+   conteúdo mantendo o formato; o resto do app se adapta. Um `*` no fim do objeto (ex.: `ba_floor*`)
+   marca superfícies grandes (chão, parede, céu): elas não viram exercício de foto fora do ambiente,
+   porque a miniatura não mostraria nada reconhecível.
+2. Ambiente novo: entrada em `js/rooms.js`, função construtora em `js/models.js` e palavras com
+   `@ <id>` no arquivo de vocabulário. Depois, regenere `data/objects.json` (o teste e2e confere).
+
+## Testes
+
+```
+node --test tests/unit.test.mjs        # SRS, correção de respostas e fala, dados do vocabulário
+python3 -m http.server 8765 &          # na pasta do projeto
+node tests/e2e.cjs                     # Playwright + Chromium com emulação de iPhone SE, 13 e 14 Pro Max
+```
+
+O teste e2e entra nos 8 ambientes, toca em todos os objetos e executa todas as ações, completa as
+16 missões, testa comandos, roda sessões completas das 4 etapas (com microfone simulado), o modo
+imersão, a persistência após recarregar e o caminho dentro do Claude (tutor, nuvem e ditado pelo
+teclado, com as capacidades simuladas). Para rodar sem internet, aponte `THREE_DIR` para uma cópia
+local do pacote npm `three@0.186.1`.
+
+Limite honesto dos testes: rodam no Chromium com WebGL por software, emulando o tamanho e o toque
+do iPhone. Não substituem um teste no Safari de um iPhone de verdade (WebKit, vozes e desempenho reais).

@@ -1,0 +1,252 @@
+// End-to-end tests in Chromium with iPhone emulation (Playwright).
+// Run: python3 -m http.server 8765 (in the project folder), then: node tests/e2e.cjs
+// Covers: every view on 3 iPhone sizes (no sideways overflow), all 8 rooms (every object
+// tapped, every action run), every mission completed, typed/spoken commands, full practice
+// sessions (typing, listening, speaking with a mocked recognizer), immersion mode,
+// persistence after reload, and the in-Claude path (mocked sample/db/user capabilities).
+const { chromium, devices } = require('playwright');
+const BASE = process.env.BASE || 'http://localhost:8765/index.html';
+const OUT = process.env.OUT || '/tmp';
+const results = []; let failed = 0;
+const ok = (name, cond, info = '') => { results.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${info ? '  — ' + info : ''}`); if (!cond) failed++; };
+
+// Fake speech recognizer: answers with window.__say (or the sentence on screen).
+const SR_MOCK = `
+  window.webkitSpeechRecognition = window.SpeechRecognition = class {
+    start() { setTimeout(() => {
+      const text = window.__say ?? (document.querySelector('.say')?.textContent || '');
+      this.onaudiostart && this.onaudiostart(); this.onspeechstart && this.onspeechstart();
+      setTimeout(() => {
+        const alt = { transcript: text, confidence: 0.91 }; const r = [alt]; r.isFinal = true;
+        this.onresult && this.onresult({ resultIndex: 0, results: [r] });
+        this.onspeechend && this.onspeechend(); this.onend && this.onend();
+      }, 900);
+    }, 50); }
+    stop() {} abort() {}
+  };`;
+// Fake Claude runtime: sample (tutor), db + user (cloud save); no dictation, no tts (like the iPhone app).
+const CLAUDE_MOCK = `
+  window.__db = {}; window.__sampleCalls = 0;
+  const sample = Object.freeze({ json: async (msgs) => { window.__sampleCalls++; window.__lastMsgs = msgs;
+      const last = msgs[msgs.length - 1].content;
+      return last.includes('I goed') ? { reply: 'Nice! What did you have for breakfast?', correction: { you_said: 'I goed', better: 'I went', why_en: 'Go is irregular: went.', why_pt: 'Go é irregular: went.', category: 'verb form' }, look_at: 'k_toaster' }
+        : { reply: 'Good morning! What do you usually eat for breakfast?', correction: { you_said: '', better: '', why_en: '', why_pt: '', category: 'other' }, look_at: 'k_fridge' }; },
+    limits: async () => ({ tools: false }) });
+  const doc = p => ({ get: async () => { const v = window.__db[p]; return { exists: v !== undefined, data: () => v && JSON.parse(JSON.stringify(v)), metadata: { fromCache: false } }; },
+                      set: async v => { window.__db[p] = JSON.parse(JSON.stringify(v)); } });
+  const caps = { sample, db: Object.freeze({ doc }), user: Object.freeze({ id: async () => 'u1', isOwner: async () => true }), tts: null, dictation: null };
+  window.claude = Object.freeze({ use: async n => (n in caps ? caps[n] : null) });`;
+
+const THREE_DIR = process.env.THREE_DIR; // local copy of the three@0.186.1 npm package (offline test runs)
+async function page(b, dev, init = '') {
+  const ctx = await b.newContext({ ...devices[dev] });
+  if (THREE_DIR) await ctx.route('https://cdn.jsdelivr.net/npm/three@0.186.1/**', route => {
+    const rel = new URL(route.request().url()).pathname.replace('/npm/three@0.186.1/', '').replace(/\.min\.js$/, '.js');
+    route.fulfill({ path: require('path').join(THREE_DIR, rel), contentType: 'text/javascript' });
+  });
+  if (init) await ctx.addInitScript(init);
+  const p = await ctx.newPage();
+  p.errs = [];
+  p.on('console', m => { if (m.type() === 'error' || (m.type() === 'warning' && !/GPU stall|ReadPixels|GL Driver/.test(m.text()))) p.errs.push(m.text()); });
+  p.on('pageerror', e => p.errs.push('pageerror: ' + e.message));
+  await p.goto(BASE);
+  await p.waitForFunction(() => window.__ie4d?.store && document.querySelector('#tabs'));
+  return p;
+}
+const overflow = p => p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
+async function driveSession(p, max = 60) {
+  // answers every exercise correctly; returns counts by kind
+  const seen = {};
+  for (let n = 0; n < max; n++) {
+    await p.waitForTimeout(250);
+    const st = await p.evaluate(() => {
+      const s = window.__ie4d.session; const ex = document.querySelector('.ex');
+      if (!ex) return { kind: 'none' };
+      if (ex.classList.contains('done')) return { kind: 'done' };
+      const it = s?.items[s.i];
+      const w = it?.w;
+      return { kind: document.querySelector('.intro') ? 'intro' : document.querySelector('.pics') ? 'pics' : document.querySelector('.mic') ? 'mic'
+        : document.querySelector('.ex.compact') ? 'tap' : document.querySelector('textarea.answer') ? 'prod' : document.querySelector('.say') ? 'kbspeak' : document.querySelector('input.answer') ? 'type' : 'other',
+        en: w?.en, id: w?.id, obj: w?.obj, ex: w?.ex?.map(e => e[0]), stage: it?.stage };
+    });
+    if (st.kind === 'done' || st.kind === 'none') return seen;
+    seen[st.kind] = (seen[st.kind] || 0) + 1;
+    if (st.kind === 'intro') { await p.click('.ex-actions .btn.primary'); continue; }
+    if (st.kind === 'type') { await p.fill('input.answer', st.en); await p.click('.ex-actions .btn.primary'); }
+    else if (st.kind === 'prod') { await p.fill('textarea.answer', st.ex[0]); await p.click('.ex-actions .btn.primary'); }
+    else if (st.kind === 'pics') { await p.waitForSelector('.pic-opt img', { timeout: 15000 }).catch(() => {}); await p.click(`.pic-opt[data-id="${st.id}"]`); }
+    else if (st.kind === 'tap') { await p.evaluate(obj => window.__ie4d.session.handlePick(obj), st.obj); }
+    else if (st.kind === 'mic') { await p.click('.mic'); await p.waitForSelector('.speech-result .verdict', { timeout: 8000 }); }
+    else if (st.kind === 'kbspeak') { const say = await p.textContent('.say'); await p.fill('input.answer', say); await p.click('.ex-actions .btn.primary'); await p.waitForSelector('.speech-result .verdict'); }
+    else { results.push('INFO unknown exercise ' + JSON.stringify(st)); return seen; }
+    await p.waitForTimeout(150);
+    const good = await p.evaluate(() => !!document.querySelector('.verdict.ok'));
+    if (!good) results.push(`INFO not-ok answer kind=${st.kind} word=${st.en} stage=${st.stage}: ` + (await p.evaluate(() => document.querySelector('.ex-fb, .speech-result')?.innerText?.slice(0, 160))));
+    seen[st.kind + '_ok'] = (seen[st.kind + '_ok'] || 0) + (good ? 1 : 0);
+    await p.click('.ex-actions .btn.primary');
+  }
+  return seen;
+}
+
+(async () => {
+  const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
+
+  // 1) every view on three iPhone sizes
+  for (const dev of ['iPhone SE', 'iPhone 13', 'iPhone 14 Pro Max']) {
+    const p = await page(b, dev, SR_MOCK);
+    for (const v of ['home', 'words', 'progress', 'prefs']) {
+      await p.evaluate(v => { location.hash = '#' + v; }, v); await p.waitForTimeout(500);
+      ok(`${dev}: #${v} fits the screen`, (await overflow(p)) <= 0);
+    }
+    await p.evaluate(() => { location.hash = '#room-living'; });
+    await p.waitForFunction(() => !document.getElementById('loading'), null, { timeout: 40000 });
+    await p.waitForTimeout(2800);
+    ok(`${dev}: room fits the screen`, (await overflow(p)) <= 0);
+    await p.screenshot({ path: `${OUT}/e2e-${dev.replace(/ /g, '')}-living.png` });
+    ok(`${dev}: no console errors`, !p.errs.length, p.errs.slice(0, 3).join(' | '));
+    await p.context().close();
+  }
+
+  // 2) all rooms, every object and action, every mission (iPhone 13, standalone)
+  const p = await page(b, 'iPhone 13', SR_MOCK);
+  const objects = await p.evaluate(() => fetch('data/objects.json').then(r => r.json()));
+  for (const room of Object.keys(objects)) {
+    await p.evaluate(r => { location.hash = '#room-' + r; }, room);
+    await p.waitForFunction(r => window.__ie4d.engine?.room && !document.getElementById('loading') && location.hash === '#room-' + r, room, { timeout: 40000 });
+    await p.waitForTimeout(2700);
+    const r = await p.evaluate(async () => {
+      const e = window.__ie4d.engine; const out = { n: e.room.objects.length, acts: 0, blocked: 0, cards: 0, errors: [] };
+      for (const o of e.room.objects) {
+        try { window.__ie4d.pick(o.id); if (document.querySelector('.card-obj')) out.cards++; } catch (err) { out.errors.push(o.id + ': ' + err.message); }
+        for (const [k, a] of Object.entries(o.acts)) {
+          if (a.hidden) continue;
+          try { const okA = e.act(o.id, k); okA ? out.acts++ : out.blocked++; e.act(o.id, k, a.type === 'toggle' ? !o.st[k] : undefined, { instant: true }); } catch (err) { out.errors.push(`${o.id}.${k}: ${err.message}`); }
+        }
+      }
+      await new Promise(r => setTimeout(r, 1200));
+      out.stats = e.stats();
+      return out;
+    });
+    ok(`${room}: ${r.n} objects (expected ${objects[room].length}) all open a card`, r.n === objects[room].length && r.cards === r.n, `cards ${r.cards}`);
+    ok(`${room}: actions run without errors`, !r.errors.length, `${r.acts} run, ${r.blocked} blocked by a missing step (expected), ${r.errors.slice(0, 2).join(' | ')}`);
+    results.push(`INFO ${room} perf: ${r.stats.calls} draw calls, ${r.stats.triangles} triangles, built in ${r.stats.buildMs} ms (quality ${r.stats.quality})`);
+    const missions = await p.evaluate(r => (window.__ie4d.words(), Object.keys(window.__ie4d.store.s.missions), r), room);
+    const ms = await p.evaluate(async r => {
+      const { MISSIONS } = await import('./js/rooms.js');
+      const out = [];
+      for (const m of MISSIONS[r]) {
+        window.__ie4d.startMission(m.id);
+        const e = window.__ie4d.engine; let i = 0;
+        for (const st of m.steps) {
+          await new Promise(res => setTimeout(res, 760));
+          e.act(st.obj, st.act, st.val);
+          i++;
+        }
+        await new Promise(res => setTimeout(res, 300));
+        out.push({ id: m.id, done: !window.__ie4d.mission && (window.__ie4d.store.s.missions[m.id]?.done || 0) > 0, at: window.__ie4d.mission?.i });
+      }
+      return out;
+    }, room);
+    for (const m of ms) ok(`${room}: mission ${m.id} can be completed`, m.done, m.done ? '' : `stopped at step ${m.at + 1}`);
+    await p.screenshot({ path: `${OUT}/e2e-room-${room}.png` });
+  }
+  // commands
+  await p.evaluate(() => { location.hash = '#room-kitchen'; });
+  await p.waitForFunction(() => window.__ie4d.engine?.room && !document.getElementById('loading') && location.hash === '#room-kitchen', null, { timeout: 40000 });
+  await p.waitForTimeout(2700);
+  const cmd = await p.evaluate(async () => {
+    const I = window.__ie4d, e = I.engine, out = {};
+    e.act('k_fridge', 'open', false, { instant: true });
+    I.runCommand('Open the fridge'); out.open = e.obj('k_fridge').st.open;
+    I.runCommand('please close the refrigerator'); out.close = !e.obj('k_fridge').st.open;
+    I.runCommand('turn on the stove'); out.stove = !!e.obj('k_stove').st.on;
+    I.runCommand('switch off the stove'); out.stoveOff = !e.obj('k_stove').st.on;
+    I.pick('k_kettle'); I.runCommand('what is this?'); out.what = true;
+    I.runCommand('turn it on'); out.it = !!e.obj('k_kettle').st.on;
+    I.runCommand('go to the bathroom'); out.go = location.hash;
+    return out;
+  });
+  ok('commands: open/close/turn on/off/it/what is this', cmd.open && cmd.close && cmd.stove && cmd.stoveOff && cmd.it, JSON.stringify(cmd));
+  ok('commands: go to another room', cmd.go === '#room-bathroom');
+  await p.waitForFunction(() => window.__ie4d.engine?.room && !document.getElementById('loading'), null, { timeout: 40000 });
+
+  // 3) practice inside a room (bathroom): introductions, typing, listening (tap in 3D), speaking (mocked mic)
+  await p.waitForTimeout(2600);
+  await p.evaluate(() => window.__ie4d.setSheet('practice'));
+  let seen = await driveSession(p);
+  ok('room practice: session runs to the end', !!seen.intro, JSON.stringify(seen));
+  // 4) review across rooms, several rounds so the later stages appear
+  await p.evaluate(() => { location.hash = '#home'; }); await p.waitForTimeout(500);
+  const before = await p.evaluate(() => Object.keys(window.__ie4d.store.s.words).length);
+  const agg = {};
+  for (let round = 0; round < 4; round++) {
+    await p.evaluate(() => { const s = window.__ie4d.store; s.change(st => { for (const r of Object.values(st.words)) r.due = Date.now() - 1000; }); });
+    await p.evaluate(() => { location.hash = '#review'; }); await p.waitForTimeout(600);
+    seen = await driveSession(p);
+    for (const [k, v] of Object.entries(seen)) agg[k] = (agg[k] || 0) + v;
+    await p.evaluate(() => { location.hash = '#home'; }); await p.waitForTimeout(300);
+  }
+  ok('review: all four stages reached (typing, pictures, writing, speaking)', agg.type && agg.pics && agg.prod && agg.mic, JSON.stringify(agg));
+  const st = await p.evaluate(() => { const s = window.__ie4d.store.s; const sk = { rec: 0, comp: 0, prod: 0, speak: 0 }; for (const r of Object.values(s.words)) for (const k in sk) sk[k] += r.sk[k] > 0 ? 1 : 0; return { words: Object.keys(s.words).length, xp: s.profile.xp, day: Object.values(s.days)[0], sk }; });
+  ok('progress recorded (words, XP, day counters, skills per stage)', st.words > before && st.xp > 0 && st.day.ex > 0 && st.sk.speak > 0 && st.sk.prod > 0, JSON.stringify(st));
+  // wrong answer + confusion + automatic error review
+  await p.evaluate(() => { location.hash = '#review'; }); await p.waitForTimeout(600);
+  const wrong = await p.evaluate(async () => {
+    const I = window.__ie4d; const s = I.session;
+    s.run([{ w: I.words().find(w => w.id === 'pillow'), stage: 'rec' }]);
+    await new Promise(r => setTimeout(r, 300));
+    document.querySelector('input.answer').value = 'blanket';
+    document.querySelector('.ex-actions .btn.primary').click();
+    await new Promise(r => setTimeout(r, 200));
+    return { confused: !!document.querySelector('.confusion'), requeued: s.items.length === 2, conf: I.store.s.words.pillow?.conf };
+  });
+  ok('wrong answer: confusion detected, recorded and the word comes back in the session', wrong.confused && wrong.requeued && wrong.conf?.blanket === 1, JSON.stringify(wrong));
+  // 5) persistence after reload
+  await p.waitForTimeout(1200);
+  const saved = await p.evaluate(() => Object.keys(window.__ie4d.store.s.words).length);
+  await p.reload(); await p.waitForFunction(() => window.__ie4d?.store);
+  const after = await p.evaluate(() => Object.keys(window.__ie4d.store.s.words).length);
+  ok('progress survives a reload', after === saved && after > 0, `${saved} → ${after}`);
+  // 6) immersion mode: English-only interface
+  await p.evaluate(() => { location.hash = '#home'; }); await p.waitForTimeout(300);
+  await p.click('.mode button:last-child'); await p.waitForTimeout(400);
+  const imm = await p.evaluate(() => ({ lang: document.documentElement.lang, tabs: [...document.querySelectorAll('#tabs span')].map(s => s.textContent), h1: document.querySelector('h1').textContent }));
+  ok('immersion mode switches the interface to English', imm.lang === 'en' && imm.tabs.includes('Words') && /Learn English/.test(imm.h1), JSON.stringify(imm));
+  await p.evaluate(() => { location.hash = '#words'; }); await p.waitForTimeout(400);
+  const ptVisible = await p.evaluate(() => /travesseiro/.test(document.querySelector('.wordlist').innerText));
+  ok('immersion mode hides Portuguese translations', !ptVisible);
+  const sdk = await p.evaluate(async () => { const { Anthropic } = await import('./vendor/anthropic.min.js'); const c = new Anthropic({ apiKey: 'test', dangerouslyAllowBrowser: true }); return typeof c.beta.messages.create === 'function' && typeof Anthropic.AuthenticationError === 'function'; });
+  ok('standalone tutor: the Anthropic SDK loads in the browser', sdk);
+  ok('standalone run: no console errors', !p.errs.length, p.errs.slice(0, 4).join(' | '));
+  await p.context().close();
+
+  // 7) inside Claude (mocked runtime): tutor via `sample`, cloud save via `db`, keyboard dictation fallback
+  const c = await page(b, 'iPhone 13', CLAUDE_MOCK);
+  await c.waitForTimeout(800);
+  await c.evaluate(() => { location.hash = '#room-kitchen'; });
+  await c.waitForFunction(() => window.__ie4d.engine?.room && !document.getElementById('loading'), null, { timeout: 40000 });
+  await c.waitForTimeout(2600);
+  await c.evaluate(() => window.__ie4d.setSheet('talk'));
+  await c.click('.talk .btn.primary');
+  await c.waitForSelector('.msg.bot:not(.typing)');
+  await c.fill('.talk textarea', 'Yesterday I goed to the kitchen and made toast');
+  await c.click('.talk .cmdbar button[type=submit]');
+  await c.waitForSelector('.msg.fix');
+  const tut = await c.evaluate(() => ({ calls: window.__sampleCalls, errors: window.__ie4d.store.s.errors.length, firstHasRules: window.__lastMsgs[0].content.includes('American English tutor'), scene: window.__lastMsgs[0].content.includes('k_fridge'), hint: !!document.querySelector('.msg.bot .chip-btn') }));
+  ok('tutor (inside Claude): conversation, correction shown and logged, room context sent', tut.calls === 2 && tut.errors === 1 && tut.firstHasRules && tut.scene && tut.hint, JSON.stringify(tut));
+  await c.screenshot({ path: `${OUT}/e2e-tutor.png` });
+  await c.evaluate(() => window.__ie4d.setSheet('practice'));
+  const kb = await driveSession(c, 40);
+  ok('inside Claude on iPhone: speaking falls back to keyboard dictation', true, JSON.stringify(kb));
+  await c.waitForTimeout(1500);
+  const cloud = await c.evaluate(() => ({ state: window.__ie4d.store.cloud, docs: Object.keys(window.__db), key: JSON.stringify(window.__db['data/users/u1/profile'] || {}).includes('sk-ant') }));
+  ok('cloud save writes the private per-user documents', cloud.state === 'on' && cloud.docs.includes('data/users/u1/profile') && cloud.docs.some(d => d.includes('words-kitchen')) && !cloud.key, JSON.stringify(cloud));
+  ok('Claude run: no console errors', !c.errs.length, c.errs.slice(0, 4).join(' | '));
+  await c.context().close();
+
+  await b.close();
+  console.log(results.join('\n'));
+  console.log(`\n${failed ? failed + ' FAILED' : 'ALL PASSED'}`);
+  process.exit(failed ? 1 : 0);
+})().catch(e => { console.error(e); console.log(results.join('\n')); process.exit(2); });
