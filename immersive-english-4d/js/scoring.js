@@ -53,6 +53,16 @@ export function checkWord(answer, word, allWords = []) {
   return { ok: false, distance: best };
 }
 
+// The "Já sei" test: the Portuguese word (and the picture) -> type the English, no hints.
+// pass: the word, another accepted form or its plural; almost: a small misspelling (one more try); fail: anything else.
+export function knowCheck(answer, word, allWords = []) {
+  const r = checkWord(answer, word, allWords);
+  if (r.empty) return { result: 'empty' };
+  if (r.ok && (!r.typo || r.note === 'plural')) return { result: 'pass', alt: r.alt || null };
+  if (r.ok) return { result: 'almost' };
+  return { result: 'fail', confusedWith: r.confusedWith || null };
+}
+
 // Align expected and heard word sequences (Levenshtein on tokens). Returns per-expected-word result.
 export function alignWords(expected, heard) {
   const E = tokens(expected), H = tokens(heard);

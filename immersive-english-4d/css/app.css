@@ -417,3 +417,29 @@ body.in-room #toast{top:calc(var(--safe-t) + 64px);bottom:auto}
 .room-tabs button.on .tab-n.extra{color:#5b626d}
 .ex-actions .btn.next-step{flex:1 1 100%}
 .linkbtn{border:0;background:none;padding:4px 0;margin:0;font:inherit;font-weight:800;color:var(--sun);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+
+/* ---------- "Já sei": status, test, select mode ---------- */
+.st-pre{background:color-mix(in srgb,#5b8def 22%,transparent);color:#3d6fd6}
+:root[data-theme=dark] .st-pre{color:#8fb0ff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .st-pre{color:#8fb0ff}}
+.ex-top .chip.st-pre{color:#fff;background:#4a74d9}
+.know .know-cue{font-size:clamp(24px,7vw,32px);font-weight:900;line-height:1.15;margin:6px 0 2px}
+.know .pic{max-width:220px}
+.know-note{background:color-mix(in srgb,var(--sun) 22%,transparent);border-radius:10px;padding:8px 12px;font-size:15px;margin:0 0 8px}
+.knowbox{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 12px;margin:2px 0 10px;border-radius:12px;background:var(--card)}
+.knowbox p{margin:0;flex:1 1 100%}
+.knowbox small{flex:1 1 12em}
+.words-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.words-head h1{margin-bottom:0}
+.whead.picking{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"box en st" "box sub lv" "m m m"}
+.whead:disabled{opacity:.45;cursor:default}
+.pickbox{grid-area:box;display:grid;place-items:center;width:26px;height:26px;border-radius:8px;border:2px solid var(--line);font-style:normal;font-weight:900;color:#fff}
+.whead.picked .pickbox{background:var(--coral);border-color:var(--coral)}
+.selbar{position:sticky;bottom:calc(var(--safe-b) + 64px);z-index:15;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:8px -4px 0;padding:10px 12px;border-radius:14px;background:var(--field);color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.selbar[hidden]{display:none}
+.selbar>span{flex:1 1 10em;font-weight:800;font-size:14px}
+.selbar .chip-btn{color:#fff;border-color:rgba(255,255,255,.35);background:transparent}
+.ktest{position:fixed;inset:0;z-index:190;overflow:auto;background:var(--bg);color:var(--ink);padding-top:var(--safe-t);padding-bottom:var(--safe-b)}
+.ktest .practice-page .ex-actions .btn,.ktest .practice-page .ex-fb{scroll-margin-bottom:24px}
+.viewer-q{margin:0;font-weight:900;font-size:18px}
+.pre-line{margin:8px 0 0}

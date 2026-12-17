@@ -115,7 +115,7 @@ function afterProgress(lv0 = game.levelFromXp(S().profile.xp).level) {
       msgs.push([`${L('Desafio concluído', 'Challenge done')}: ${game.challengeText(c, getLang())} +${game.XP.challenge} XP`, 'gold']);
     }
     const sum = srs.summarize(W, s.words);
-    const roomMastered = ROOMS.some(r => W.filter(w => w.room === r.id).every(w => srs.status(s.words[w.id]) === 'known'));
+    const roomMastered = ROOMS.some(r => W.filter(w => w.room === r.id).every(w => ['known', 'pre'].includes(srs.status(s.words[w.id]))));
     const expertOk = W.filter(w => w.lv === 4 && s.words[w.id]?.ok).length;
     for (const id of game.checkBadges(s, { missionCount: allMissions().length, known: sum.known, roomMastered, expertOk })) {
       const b = game.BADGES.find(x => x.id === id); msgs.push([`${t('badgeNew')}: ${imm() ? b.en : b.pt}`, 'gold']);
@@ -156,7 +156,8 @@ function thumbs(room, ids) {
 // A review picture opened in 3D, full screen: the thing is drawn live, so it can be turned and zoomed
 // at the screen's own resolution instead of enlarging a small image.
 let viewer = null;
-function openViewer(w) {
+// named: false while the word's name is the answer (exercises, the "Já sei" test): the top bar then hides it.
+function openViewer(w, { named = true } = {}) {
   if (viewer || !w?.obj) return;
   const back = document.activeElement;
   const stage = h('div', { class: 'viewer-stage' }, h('p', { class: 'viewer-msg' }, t('viewerLoading')));
@@ -164,8 +165,9 @@ function openViewer(w) {
   const btn = (label, txt, fn, cls = '') => h('button', { class: 'btn ' + cls, 'aria-label': label, disabled: true, onclick: () => ctl && fn(ctl) }, txt);
   const tools = [btn(t('zoomOut'), '−', c => c.zoom(1.35), 'zoom-step'), btn(t('recenter'), t('recenter'), c => c.reset()), btn(t('zoomIn'), '+', c => c.zoom(1 / 1.35), 'zoom-step')];
   const closeBtn = h('button', { class: 'icon-btn', 'aria-label': t('close'), onclick: () => close() }, icon('close'));
-  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': w.en },
-    h('div', { class: 'viewer-top' }, h('div', { class: 'wordline' }, h('b', { lang: 'en' }, w.en), h('span', { class: 'ipa' }, `/${w.ipa}/`)), closeBtn),
+  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': named ? w.en : t('zoomPic') },
+    h('div', { class: 'viewer-top' }, named ? h('div', { class: 'wordline' }, h('b', { lang: 'en' }, w.en), h('span', { class: 'ipa' }, `/${w.ipa}/`))
+      : h('p', { class: 'viewer-q' }, L('Que objeto é este?', 'What is this?')), closeBtn),
     stage,
     h('div', { class: 'viewer-bar' }, tools),
     h('p', { class: 'viewer-tip' }, t('viewerTip')));
@@ -412,7 +414,8 @@ function floorPlan(todayId) {
 // ---------------- review (all rooms) ----------------
 function practiceCtx(extra) {
   return {
-    store, words: W, wordsById: byId, objW, imm, thumbs, view3d: openViewer, tutor, commit, logError,
+    store, words: W, wordsById: byId, objW, imm, thumbs, view3d: openViewer, tutor, commit, logError, markKnown,
+    pretest: () => S().settings.pretest !== false,
     tutorError: e => tutorError(e, getLang()), engine: null, roomId: null, ...extra,
   };
 }
@@ -435,36 +438,65 @@ function viewReview(v) {
 }
 
 // ---------------- words ----------------
-const wf = { q: '', room: '', lv: [], st: '' };
+// wf.sel: words picked in "select" mode, to be tested together ("Já sei").
+const wf = { q: '', room: '', lv: [], st: '', sel: null };
+let wordsRedraw = null;
 function viewWords(v) {
   const list = h('ul', { class: 'wordlist' });
   const count = h('p', { class: 'muted small' });
+  const bar = h('div', { class: 'selbar', hidden: true });
+  let rows = [];
   const draw = () => {
     const q = normalize(wf.q);
-    const rows = W.filter(w => (!wf.room || w.room === wf.room) && (!wf.lv.length || wf.lv.includes(w.lv))
+    rows = W.filter(w => (!wf.room || w.room === wf.room) && (!wf.lv.length || wf.lv.includes(w.lv))
       && (!wf.st || srs.status(S().words[w.id]) === wf.st)
       && (!q || normalize(w.en).includes(q) || normalize(w.pt).includes(q) || (w.alt || []).some(a => normalize(a).includes(q))));
     count.textContent = `${rows.length} ${t('ofTotal')} ${W.length}`;
-    fill(list, ...rows.map(wordRow));
+    fill(list, ...rows.map(w => wordRow(w, draw)));
+    drawBar();
   };
+  wordsRedraw = draw;
+  // select mode: tap words to pick them, then test them all at once; only words not marked yet can be picked
+  const canPick = w => srs.status(S().words[w.id]) !== 'pre';
+  const drawBar = () => {
+    bar.hidden = !wf.sel;
+    selBtn.textContent = wf.sel ? L('Cancelar', 'Cancel') : L('Selecionar várias', 'Select several');
+    selBtn.setAttribute('aria-pressed', String(!!wf.sel));
+    if (!wf.sel) return;
+    const n = wf.sel.size, avail = rows.filter(canPick);
+    fill(bar,
+      h('span', null, n ? L(`${n} selecionada${n > 1 ? 's' : ''}`, `${n} selected`) : L('Toque nas palavras que você já sabe', 'Tap the words you already know')),
+      h('button', { class: 'chip-btn', onclick: () => { const all = avail.every(w => wf.sel.has(w.id)); for (const w of avail) all ? wf.sel.delete(w.id) : wf.sel.add(w.id); draw(); } },
+        avail.length && avail.every(w => wf.sel.has(w.id)) ? L('Limpar', 'Clear') : L(`Todas da lista (${avail.length})`, `All in the list (${avail.length})`)),
+      h('button', { class: 'btn primary', id: 'sel-test', disabled: !n, onclick: () => { const ws = W.filter(w => wf.sel.has(w.id)); wf.sel = null; knowTest(ws); } }, L(`Testar (${n})`, `Test (${n})`)));
+  };
+  const selBtn = h('button', { class: 'chip-btn', id: 'sel-mode', onclick: () => { wf.sel = wf.sel ? null : new Set(); draw(); } });
   const search = h('input', { type: 'search', class: 'search', placeholder: t('search'), 'aria-label': t('search'), value: wf.q, autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', oninput: e => { wf.q = e.target.value; draw(); } });
   const roomSel = h('select', { 'aria-label': 'Room', onchange: e => { wf.room = e.target.value; draw(); } },
     h('option', { value: '' }, t('all')), ...ROOMS.map(r => h('option', { value: r.id, selected: wf.room === r.id }, imm() ? r.en : `${r.pt} · ${r.en}`)));
   const stSel = h('select', { 'aria-label': 'Status', onchange: e => { wf.st = e.target.value; draw(); } },
-    h('option', { value: '' }, t('all')), ...['new', 'learning', 'due', 'known'].map(k => h('option', { value: k, selected: wf.st === k }, t('st_' + k))));
+    h('option', { value: '' }, t('all')), ...['new', 'learning', 'due', 'known', 'pre'].map(k => h('option', { value: k, selected: wf.st === k }, t('st_' + k))));
   const lvChips = h('div', { class: 'chips' }, [1, 2, 3, 4].map(n => h('button', { class: 'chip-btn' + (wf.lv.includes(n) ? ' on' : ''), 'aria-pressed': String(wf.lv.includes(n)), onclick: e => {
     wf.lv = wf.lv.includes(n) ? wf.lv.filter(x => x !== n) : [...wf.lv, n]; e.currentTarget.classList.toggle('on'); e.currentTarget.setAttribute('aria-pressed', String(wf.lv.includes(n))); draw();
   } }, t('lv' + n))));
-  fill(v, h('section', { class: 'page' }, h('h1', null, t('words')), search, h('div', { class: 'filters' }, roomSel, stSel), lvChips, count, list));
+  fill(v, h('section', { class: 'page words' },
+    h('div', { class: 'words-head' }, h('h1', null, t('words')), selBtn),
+    h('p', { class: 'muted small' }, L('Já conhece alguma? Abra a palavra e toque em "Já sei", ou use "Selecionar várias". Um teste rápido confirma: você vê a palavra em português e escreve em inglês.',
+      'Know some already? Open the word and tap "I know it", or use "Select several". A quick test confirms it: you see the Portuguese word and type the English.')),
+    search, h('div', { class: 'filters' }, roomSel, stSel), lvChips, count, list, bar));
   draw();
 }
-function wordRow(w) {
+function wordRow(w, redraw) {
   const rec = S().words[w.id], st = srs.status(rec), m = srs.mastery(rec);
   const li = h('li', { class: 'wrow' });
-  const head = h('button', { class: 'whead', 'aria-expanded': 'false', onclick: () => {
-    const open = li.classList.toggle('open'); head.setAttribute('aria-expanded', String(open));
-    if (open && !li.querySelector('.wdetail')) li.append(wordDetail(w));
-  } },
+  const picking = !!wf.sel, pickable = st !== 'pre', picked = picking && wf.sel.has(w.id);
+  const head = h('button', { class: 'whead' + (picking ? ' picking' : '') + (picked ? ' picked' : ''), 'aria-expanded': picking ? null : 'false', 'aria-pressed': picking ? String(picked) : null,
+    disabled: picking && !pickable, onclick: () => {
+      if (picking) { picked ? wf.sel.delete(w.id) : wf.sel.add(w.id); redraw?.(); return; }
+      const open = li.classList.toggle('open'); head.setAttribute('aria-expanded', String(open));
+      if (open && !li.querySelector('.wdetail')) li.append(wordDetail(w, { redraw }));
+    } },
+    picking ? h('i', { class: 'pickbox', 'aria-hidden': 'true' }, picked ? '✓' : '') : null,
     h('span', { class: 'wen', lang: 'en' }, w.en),
     h('span', { class: 'wsub' }, `/${w.ipa}/`, imm() ? '' : ` · ${w.pt}`),
     h('span', { class: `st st-${st}` }, t('st_' + st)),
@@ -473,20 +505,59 @@ function wordRow(w) {
   li.append(head);
   return li;
 }
+// "Já sei" for one word or several: a short test (Portuguese + picture -> type the English). Only the words
+// typed right are marked; the rest stay as they were.
+let knowOverlay = null;
+function knowTest(words) {
+  const ws = words.filter(w => srs.status(S().words[w.id]) !== 'pre');
+  if (!ws.length) return;
+  knowOverlay?.close();
+  const back = document.activeElement;
+  const host = h('section', { class: 'practice-page' });
+  const el = h('div', { class: 'ktest', role: 'dialog', 'aria-modal': 'true', 'aria-label': L('Teste: já sei', 'Test: I know it') }, host);
+  let p = null;
+  const close = () => {
+    if (knowOverlay?.close !== close) return;
+    knowOverlay = null; p?.destroy(); el.remove();
+    window.removeEventListener('hashchange', close); document.removeEventListener('keydown', onKey, true);
+    wordsRedraw?.();
+    if (back?.isConnected) back.focus?.({ preventScroll: true });
+  };
+  const onKey = e => { if (e.key === 'Escape' && !viewer) { e.preventDefault(); close(); } };
+  knowOverlay = { close };
+  window.addEventListener('hashchange', close); document.addEventListener('keydown', onKey, true);
+  document.body.append(el);
+  p = new Practice(host, practiceCtx({ knowOnly: true, onExit: close }));
+  p.run(ws.map(w => ({ w, kind: 'know' })));
+}
+function markKnown(w) {
+  store.change(s => { s.words[w.id] = srs.markKnown(s.words[w.id]); });
+  afterProgress();
+}
+function unmarkKnown(w) {
+  store.change(s => { s.words[w.id] = srs.unmarkKnown(s.words[w.id]); });
+}
 function audioPair(text) {
   return h('span', { class: 'audio' },
     h('button', { class: 'icon-btn', 'aria-label': t('listen'), onclick: () => speech.speak(text) }, icon('speaker')),
     h('button', { class: 'icon-btn', 'aria-label': t('slow'), onclick: () => speech.speak(text, { slow: true }) }, icon('slow')));
 }
-function wordDetail(w, { inRoomView = false } = {}) {
+function wordDetail(w, { inRoomView = false, redraw = null } = {}) {
   const showPt = !imm();
   const related = W.filter(x => x.obj && x.obj === w.obj && x.id !== w.id);
+  const rec = S().words[w.id], pre = srs.status(rec) === 'pre';
+  const knowBox = inRoomView ? null : pre
+    ? h('div', { class: 'knowbox' }, h('p', { class: 'small' }, '✓ ', L(`Você já sabia esta palavra (teste feito em ${new Date(rec.pre).toLocaleDateString('pt-BR')}). Ela volta uma vez para você falar.`, `You already knew this word (tested on ${new Date(rec.pre).toLocaleDateString('en-US')}). It comes back once for you to say it.`)),
+      h('button', { class: 'btn', onclick: () => { unmarkKnown(w); redraw?.(); } }, L('Voltar a estudar', 'Study it again')))
+    : h('div', { class: 'knowbox' }, h('button', { class: 'btn', onclick: () => knowTest([w]) }, icon('check'), L('Já sei · fazer o teste', 'I know it · take the test')),
+      h('small', { class: 'muted' }, L('Você vê o português e escreve em inglês. Acertou: sai do treino.', 'You see the Portuguese and type the English. Right: out of practice.')));
   return h('div', { class: 'wdetail' },
     h('div', { class: 'wordline big' }, h('b', { lang: 'en' }, w.en), h('span', { class: 'ipa' }, `/${w.ipa}/`), audioPair(w.en)),
     h('p', { class: 'muted small' }, w.pos),
     h('p', { class: 'def', lang: 'en' }, w.def),
     showPt ? h('p', { class: 'pt' }, w.pt) : null,
     (w.alt || []).length ? h('p', { class: 'small' }, imm() ? 'Also: ' : 'Também: ', h('span', { lang: 'en' }, w.alt.join(', '))) : null,
+    knowBox,
     h('h3', null, t('examples')),
     h('ul', { class: 'sents' }, w.ex.map(([en, pt]) => h('li', null, h('span', { lang: 'en' }, en), ' ', audioPair(en), showPt ? h('small', { class: 'pt' }, pt) : null))),
     w.col?.length ? [h('h3', null, t('collocations')), h('div', { class: 'chips' }, w.col.map(c => h('button', { class: 'chip-btn', lang: 'en', onclick: () => speech.speak(c) }, c)))] : null,
@@ -511,6 +582,7 @@ function viewProgress(v) {
     h('h1', null, t('progress')),
     h('p', { class: 'lead' }, `${t('level')} ${lv.level} · ${s.profile.xp} XP · ${t('streak')}: ${game.currentStreak(s)} (${L('recorde', 'best')} ${s.profile.bestStreak || 0}) · ${T.ex} ${t('exercises')}, ${pct(T.ok, T.ex)}% ${L('de acerto', 'right')}`),
     h('div', { class: 'tiles' }, tiles.map(([k, n]) => h('div', { class: 'tile t-' + k }, h('b', null, String(n)), h('span', null, t(k))))),
+    sum.pre ? h('p', { class: 'muted small pre-line' }, L(`+ ${sum.pre} palavra${sum.pre > 1 ? 's' : ''} que você já sabia (confirmadas no teste "Já sei"; ficam fora das habilidades abaixo).`, `+ ${sum.pre} word${sum.pre > 1 ? 's' : ''} you already knew (confirmed in the "I know it" test; left out of the skills below).`)) : null,
     h('h2', null, t('skills')),
     h('div', { class: 'skills' },
       skillBar(t('listeningSkill'), sum.skills.comp, 'big'), skillBar(t('speakingSkill'), sum.skills.speak, 'big'),
@@ -537,7 +609,7 @@ function roomLevelTable() {
     h('tbody', null, ROOMS.map(r => h('tr', null, h('th', null, imm() ? r.en : r.pt), [1, 2, 3, 4].map(n => {
       const ws = W.filter(w => w.room === r.id && w.lv === n);
       if (!ws.length) return h('td', null, '–');
-      const known = ws.filter(w => srs.status(s.words[w.id]) === 'known').length;
+      const known = ws.filter(w => ['known', 'pre'].includes(srs.status(s.words[w.id]))).length;
       const m = Math.round(ws.reduce((a, w) => a + srs.mastery(s.words[w.id]), 0) / ws.length);
       return h('td', { style: { '--m': m / 100 }, title: `${m}%` }, `${known}/${ws.length}`);
     }))))));
@@ -571,6 +643,7 @@ function viewPrefs(v) {
     row(t('immersion'), h('input', { type: 'checkbox', role: 'switch', checked: imm(), onchange: e => switchMode(e.target.checked ? 'immersion' : 'assisted') }), L('Tudo em inglês, sem tradução', 'Everything in English')),
     row(t('showPtDefault'), toggle('showPt')),
     row(t('dailyGoal'), h('input', { type: 'number', min: 5, max: 200, step: 5, value: st.dailyGoal, inputmode: 'numeric', onchange: e => setting('dailyGoal', Math.max(5, Math.min(200, +e.target.value || 20))) })),
+    row(L('Perguntar se já sei', 'Ask if I already know'), toggle('pretest'), L('Antes de mostrar uma palavra nova: escreva em inglês e, se acertar, ela já sai do treino', 'Before showing a new word: type it in English and, if right, it leaves practice')),
     row(t('newPerDay'), h('input', { type: 'number', min: 0, max: 20, value: st.newPerSession, inputmode: 'numeric', onchange: e => setting('newPerSession', Math.max(0, Math.min(20, +e.target.value || 0))) })),
     h('h2', null, L('Voz e som', 'Voice and sound')),
     voices.length ? row(t('voice'), h('select', { onchange: e => { setting('voice', e.target.value); speech.speak('This is my American English voice.'); } },

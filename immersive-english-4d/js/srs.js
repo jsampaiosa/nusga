@@ -11,6 +11,8 @@
 //   conf   { otherWordId: times confused }
 //   hist   last 12 grades (1..4)
 //   ctx    index of the last example sentence used (so reviews rotate contexts)
+//   pre    set when the learner proved they already knew the word (the "Já sei" test): timestamp
+//   prev   the record as it was before that, so "study it again" can undo it (dropped at the next review)
 //
 // A grade is computed from the attempt, not chosen by the learner:
 //   1 = wrong / gave up, 2 = right but with a hint, a typo or very slow, 3 = right, 4 = right and fast
@@ -43,6 +45,8 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export function review(rec, { grade, stage = 'rec', ms = 0, hints = 0, confusedWith = null }, now = Date.now()) {
   const r = structuredCloneSafe(rec || newRecord(now));
   r.last = now;
+  delete r.prev;                       // after a real review there is nothing to undo
+  if (grade === 1) delete r.pre;       // missed: no longer counts as "already knew it"
   r.hist = [...(r.hist || []), grade].slice(-12);
   if (ms > 0) r.ms = r.ms ? Math.round(r.ms * 0.7 + ms * 0.3) : ms;
   r.hints += hints;
@@ -77,6 +81,7 @@ function structuredCloneSafe(o) { return JSON.parse(JSON.stringify(o)); }
 export function status(rec, now = Date.now()) {
   if (!rec || (!rec.ok && !rec.bad)) return 'new';
   if (rec.due <= now) return 'due';
+  if (rec.pre) return 'pre';
   const avg = STAGES.reduce((a, k) => a + (rec.sk[k] || 0), 0) / 4;
   if (rec.s >= 14 && avg >= 60) return 'known';
   return 'learning';
@@ -138,13 +143,37 @@ export function buildQueue(words, recs, { now = Date.now(), size = 15, newLimit 
 }
 
 export function summarize(words, recs, now = Date.now()) {
-  const out = { total: words.length, new: 0, learning: 0, due: 0, known: 0, skills: { rec: 0, comp: 0, prod: 0, speak: 0 } };
+  const out = { total: words.length, new: 0, learning: 0, due: 0, known: 0, pre: 0, skills: { rec: 0, comp: 0, prod: 0, speak: 0 } };
   let touched = 0;
   for (const w of words) {
     const r = recs[w.id];
     out[status(r, now)]++;
-    if (r && (r.ok || r.bad)) { touched++; for (const k of STAGES) out.skills[k] += r.sk[k] || 0; }
+    // words the learner already knew are left out of the skill averages: the app did not teach them
+    if (r && (r.ok || r.bad) && !r.pre) { touched++; for (const k of STAGES) out.skills[k] += r.sk[k] || 0; }
   }
   for (const k of STAGES) out.skills[k] = touched ? Math.round(out.skills[k] / touched) : 0;
   return out;
+}
+
+// "Já sei": the learner typed the English for the Portuguese word (and its picture) without help.
+// The word leaves daily practice and comes back once, KNOWN_CHECK_DAYS later, to be said out loud
+// (the Speak stage is the one left below UNLOCK). A miss then sends it back to normal practice.
+export const KNOWN_CHECK_DAYS = 30;
+export function markKnown(rec, now = Date.now()) {
+  const had = rec && (rec.ok || rec.bad);
+  const r = structuredCloneSafe(rec || newRecord(now));
+  const prev = had ? structuredCloneSafe(rec) : null;
+  if (prev) { delete prev.prev; delete prev.pre; }
+  const sk = r.sk || {};
+  return { ...r, pre: now, prev, last: now, due: now + KNOWN_CHECK_DAYS * DAY,
+    s: Math.max(r.s || 0, KNOWN_CHECK_DAYS), d: Math.min(r.d ?? 5, 3), reps: Math.max(1, r.reps || 0), ok: (r.ok || 0) + 1,
+    sk: { rec: Math.max(80, sk.rec || 0), comp: Math.max(80, sk.comp || 0), prod: Math.max(80, sk.prod || 0), speak: Math.min(sk.speak || 0, UNLOCK - 1) } };
+}
+// "Voltar a estudar": back to the record before the test (or a new word). `last` is now, so this
+// change wins when two devices merge their records.
+export function unmarkKnown(rec, now = Date.now()) {
+  const r = rec?.prev ? structuredCloneSafe(rec.prev) : { ...newRecord(now), seen: 0 };
+  delete r.pre; delete r.prev;
+  r.last = now;
+  return r;
 }

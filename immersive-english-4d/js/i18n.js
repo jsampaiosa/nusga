@@ -67,7 +67,7 @@ const S = {
   commandPh: ['Ex.: "open the fridge"', 'Try: "open the fridge"'], commandShort: ['Comando em inglês…', 'Command in English…'],
   cmdUnknown: ['Não entendi o comando.', "Sorry, I didn't get that command."],
   search: ['Buscar palavra em inglês ou português', 'Search a word'], all: ['Todos', 'All'],
-  st_new: ['Nova', 'New'], st_learning: ['Aprendendo', 'Learning'], st_due: ['Revisar', 'Review'], st_known: ['Dominada', 'Known'],
+  st_new: ['Nova', 'New'], st_learning: ['Aprendendo', 'Learning'], st_due: ['Revisar', 'Review'], st_known: ['Dominada', 'Known'], st_pre: ['Já sabia', 'Already knew'],
   lv1: ['Essencial', 'Essential'], lv2: ['Cotidiano', 'Everyday'], lv3: ['Avançado', 'Advanced'], lv4: ['Expert', 'Expert'],
   seeInRoom: ['Ver no ambiente', 'See it in the room'],
   known: ['Dominadas', 'Known'], learning: ['Aprendendo', 'Learning'], due: ['Para revisar', 'Due'], newW: ['Novas', 'New'],

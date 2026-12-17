@@ -244,3 +244,54 @@ test('daily plan: the four steps and when each one counts as done', async () => 
   assert.ok(s.list[3].done && s.list[3].empty);
   assert.equal(s.current.id, 'mission');
 });
+
+test('"Já sei": the typed check from Portuguese', () => {
+  const bed = vocab.find(w => w.id === 'bed'), pillow = vocab.find(w => w.id === 'pillow');
+  assert.equal(sc.knowCheck('bed', bed, vocab).result, 'pass');
+  assert.equal(sc.knowCheck('  The Bed ', bed, vocab).result, 'pass', 'article and case ignored');
+  assert.equal(sc.knowCheck('beds', bed, vocab).result, 'pass', 'plural is fine');
+  assert.equal(sc.knowCheck('bad', bed, vocab).result, 'fail', 'short word: no typo allowance');
+  assert.equal(sc.knowCheck('pilow', pillow, vocab).result, 'almost', 'one letter off: one more try');
+  assert.equal(sc.knowCheck('cushion', pillow, vocab).result, 'fail');
+  assert.equal(sc.knowCheck('', bed, vocab).result, 'empty');
+  const withAlt = vocab.find(w => (w.alt || []).length);
+  assert.equal(sc.knowCheck(withAlt.alt[0], withAlt, vocab).result, 'pass', 'another accepted form');
+});
+
+test('"Já sei": marked words leave practice, come back once to be spoken, and can be undone', () => {
+  const now = Date.UTC(2026, 0, 1), DAYMS = 864e5;
+  const words = vocab.filter(w => w.room === 'bedroom');
+  const bed = words.find(w => w.id === 'bed');
+  // a new word, marked
+  const r = srs.markKnown(undefined, now);
+  assert.equal(srs.status(r, now), 'pre');
+  assert.equal(srs.status(r, now + 29 * DAYMS), 'pre');
+  assert.equal(srs.status(r, now + 31 * DAYMS), 'due', 'back after ~30 days');
+  assert.equal(srs.nextStage(r), 'speak', 'the check is the Speak stage');
+  assert.ok(r.ok > 0, 'counts as practised (for the room in the daily plan)');
+  // it is neither a new word nor an occasional "known" extra in practice
+  const recs = { bed: r };
+  const q = srs.buildQueue(words, recs, { now: now + DAYMS, size: 15, newLimit: 6, room: 'bedroom' });
+  assert.ok(!q.includes(bed));
+  const q2 = srs.buildQueue(words, recs, { now: now + 31 * DAYMS, size: 15, newLimit: 6, room: 'bedroom' });
+  assert.equal(q2[0], bed, 'due again: first in the queue');
+  // summary: its own bucket, out of the skill averages
+  const sum = srs.summarize(words, recs, now);
+  assert.equal(sum.pre, 1); assert.equal(sum.known, 0); assert.equal(sum.skills.rec, 0);
+  // the check: right keeps the label and pushes it months away; wrong sends it back to practice
+  const okR = srs.review(r, { grade: 3, stage: 'speak' }, now + 31 * DAYMS);
+  assert.equal(srs.status(okR, now + 32 * DAYMS), 'pre');
+  assert.ok(okR.due - (now + 31 * DAYMS) > 60 * DAYMS);
+  assert.equal(okR.prev, undefined, 'nothing to undo after a real review');
+  const badR = srs.review(r, { grade: 1, stage: 'speak' }, now + 31 * DAYMS);
+  assert.equal(badR.pre, undefined);
+  assert.notEqual(srs.status(badR, now + 32 * DAYMS), 'pre');
+  // undo: a new word again (newer `last`, so it wins a cloud merge), or the record from before the test
+  const u = srs.unmarkKnown(r, now + 5);
+  assert.equal(srs.status(u, now + 5), 'new'); assert.equal(u.last, now + 5);
+  const learning = srs.review(undefined, { grade: 3, stage: 'rec' }, now);
+  const m = srs.markKnown(learning, now + 10);
+  assert.ok(m.sk.rec >= 80 && m.sk.speak < srs.UNLOCK);
+  const back = srs.unmarkKnown(m, now + 20);
+  assert.deepEqual(back.sk, learning.sk); assert.equal(back.ok, learning.ok); assert.equal(back.last, now + 20); assert.equal(back.pre, undefined);
+});

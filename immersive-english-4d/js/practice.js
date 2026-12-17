@@ -7,7 +7,7 @@
 // Mistakes come back at the end of the same session (automatic error review).
 import { h, clear, fill, icon } from './ui.js';
 import { t } from './i18n.js';
-import { checkWord, checkSentence, scoreSpeech, pronunciationTips, cloze, normalize } from './scoring.js';
+import { checkWord, checkSentence, scoreSpeech, pronunciationTips, cloze, normalize, knowCheck } from './scoring.js';
 import { nextStage, nextContext, gradeAttempt, STAGES } from './srs.js';
 import { speak, stopSpeaking, listen, stopListening, sttMode, canRecord, recordClip } from './speech.js';
 import * as sound from './sound.js';
@@ -23,7 +23,7 @@ export class Practice {
   // ctx: { store, words, wordsById, objW, imm(), showPt(), engine, roomId, thumbs(room, ids), tutor, commit(r), logError(c), onExit(sum), onCompact(bool) }
   constructor(host, ctx) {
     this.host = host; this.ctx = ctx;
-    this.items = []; this.i = 0; this.results = []; this.retried = new Set();
+    this.items = []; this.i = 0; this.results = []; this.retried = new Set(); this.knew = [];
     this.pickHandler = null; this.cleanup = [];
   }
   get recs() { return this.ctx.store.s.words; }
@@ -47,7 +47,7 @@ export class Practice {
     this.run(out);
   }
   run(items) {
-    this.items = items; this.i = 0; this.results = []; this.retried.clear(); this.xp0 = this.ctx.store.s.profile.xp;
+    this.items = items; this.i = 0; this.results = []; this.retried.clear(); this.knew = []; this.xp0 = this.ctx.store.s.profile.xp;
     this.prefetch(items);
     this.show();
   }
@@ -71,12 +71,13 @@ export class Practice {
   handlePick(id) { return this.pickHandler ? (this.pickHandler(id), true) : false; }
 
   // ---------- frame ----------
-  frame(stage, body, actions, { compact = false } = {}) {
+  frame(stage, body, actions, { compact = false, chip: chipKind = null } = {}) {
     this.pickHandler = null; stopListening();
     this.ctx.engine?.select(null);
     this.ctx.onCompact?.(compact);
     const total = this.items.length;
-    const chip = stage ? h('span', { class: `chip st-${stage}` }, t(STAGE_KEY[stage])) : h('span', { class: 'chip st-new' }, t('newWordsIntro'));
+    const chip = stage ? h('span', { class: `chip st-${stage}` }, t(STAGE_KEY[stage]))
+      : chipKind === 'know' ? h('span', { class: 'chip st-pre' }, this.ctx.imm() ? 'I know it' : 'Já sei') : h('span', { class: 'chip st-new' }, t('newWordsIntro'));
     const top = h('div', { class: 'ex-top' }, chip,
       h('span', { class: 'count' }, `${Math.min(this.i + 1, total)} ${t('ofTotal')} ${total}`),
       h('button', { class: 'icon-btn', 'aria-label': t('close'), onclick: () => this.exit() }, icon('close')));
@@ -140,7 +141,8 @@ export class Practice {
     setTimeout(() => el.focus({ preventScroll: true }), 60);
     return el;
   }
-  async picture(w, cls = 'pic', onNone) {
+  // named: the 3D viewer shows the word's name (only where the word is already on screen, like the introduction)
+  async picture(w, cls = 'pic', onNone, { named = false } = {}) {
     const box = h('div', { class: cls + ' loading' });
     const none = () => { box.classList.remove('loading'); box.classList.add('none'); onNone?.(); };
     this.ctx.thumbs(w.room, [w.obj]).then(m => {
@@ -152,7 +154,7 @@ export class Practice {
         box.classList.add('zoomable'); box.setAttribute('role', 'button'); box.tabIndex = 0;
         box.setAttribute('aria-label', t('zoomPic'));
         box.append(h('span', { class: 'zoom-badge', 'aria-hidden': 'true' }, icon('zoom')));
-        const open = () => this.ctx.view3d(w);
+        const open = () => this.ctx.view3d(w, { named });
         box.addEventListener('click', open);
         box.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
       }
@@ -176,7 +178,8 @@ export class Practice {
     this.onEnter = null;
     const it = this.items[this.i];
     if (!it) return this.summary();
-    if (it.kind === 'intro') return this.intro(it);
+    if (it.kind === 'know') return this.know(it);
+    if (it.kind === 'intro') return this.ctx.pretest?.() && !it.asked ? this.know(it) : this.intro(it);
     const w = it.w, inRoom = this.inRoom(w), r = this.recs[w.id];
     switch (it.stage) {
       case 'rec': return this.nameable(w) ? this.recName(it, inRoom) : this.recCloze(it);
@@ -200,13 +203,14 @@ export class Practice {
   }
 
   // ---------- intro ----------
-  intro(it) {
+  intro(it, note = null) {
     const w = it.w, imm = this.ctx.imm();
     let vis = null;
     if (this.inRoom(w)) { this.ctx.engine.focusOn(w.obj); setTimeout(() => this.ctx.engine?.select(w.obj), 400); }
-    else if (this.hasPic(w)) vis = this.picture(w, 'pic small');
+    else if (this.hasPic(w)) vis = this.picture(w, 'pic small', null, { named: true });
     const ex = w.ex[0];
     const body = h('div', { class: 'intro' },
+      note,
       vis ? h('div', { class: 'pic-slot' }) : null,
       this.wordLine(w, { big: true }),
       h('p', { class: 'def', lang: 'en' }, w.def),
@@ -215,6 +219,74 @@ export class Practice {
     if (vis) vis.then(v => body.querySelector('.pic-slot')?.replaceWith(v));
     this.frame(null, body, [h('button', { class: 'btn primary', onclick: () => { this.ctx.commitIntro?.(w); this.next(); } }, imm ? 'Got it' : 'Entendi')]);
     speak(w.en);
+  }
+
+  // ---------- "Já sei" test ----------
+  // The Portuguese word (in immersion, the English definition) and the picture, or the thing shown in the
+  // room: type the English, no hints. Passing marks the word as already known (ctx.markKnown): it leaves daily
+  // practice and comes back once, weeks later, to be said out loud. Failing costs nothing.
+  // Before a new word is introduced (kind 'intro') it is offered as a choice: "I know it" or "show me".
+  know(it) {
+    const w = it.w, imm = this.ctx.imm(), first = it.kind === 'intro';
+    const L = (pt, en) => (imm ? en : pt);
+    let tries = 0;
+    const input = this.answerInput(L('Escreva em inglês', 'Type it in English'));
+    const inRoom = this.inRoom(w);
+    // a picture whose label spells the name (pic 'show') would give the answer away
+    const showPic = !inRoom && this.hasPic(w) && w.pic !== 'show';
+    const body = h('div', { class: 'know' },
+      h('p', { class: 'q' }, first ? L('Palavra nova. Você já sabe como se diz em inglês?', 'New word. Do you already know it in English?') : L('Como se diz em inglês?', 'How do you say it in English?')),
+      showPic ? h('div', { class: 'pic-slot' }) : null,
+      h('p', { class: 'know-cue', lang: imm ? 'en' : 'pt' }, imm ? w.def : w.pt),
+      h('p', { class: 'muted small' }, L('Acertando sem ajuda, ela fica marcada como "Já sabia" e não entra no treino.', 'Get it right with no help and it is marked "Already knew" and left out of practice.')),
+      input);
+    if (showPic) this.picture(w, 'pic small').then(v => body.querySelector('.pic-slot')?.replaceWith(v));
+    if (inRoom) { this.ctx.engine.focusOn(w.obj); setTimeout(() => this.ctx.engine?.select(w.obj), 450); }
+    const notYet = (typed, other) => {
+      this.onEnter = null;
+      this.knew.push({ w, ok: false });
+      if (first) {
+        it.asked = true;
+        const note = typed ? h('p', { class: 'know-note' }, L(`Você escreveu "${typed}"`, `You wrote "${typed}"`),
+          other ? (imm ? ` (that is ${other.en})` : ` (isso é ${other.pt})`) : '', L('. Esta ainda é nova: veja e ouça.', '. This one is still new: look and listen.')) : null;
+        return this.intro(it, note);
+      }
+      fill(this.fb, h('p', { class: 'verdict bad' }, L('Ainda não: continua no treino.', 'Not yet: it stays in practice.')),
+        other ? h('p', { class: 'confusion' }, h('b', { lang: 'en' }, other.en), imm ? ` (${other.def})` : ` = ${other.pt}`) : null,
+        this.wordLine(w), w.note ? h('p', { class: 'note' }, imm ? w.note[1] : w.note[0]) : null);
+      this.host.querySelector('.answer')?.setAttribute('disabled', '');
+      this.setActions(this.nextBtn());
+      speak(w.en);
+    };
+    const check = () => {
+      const r = knowCheck(input.value, w, this.ctx.words);
+      if (r.result === 'empty') return this.needAnswer(input, 'typeFirst');
+      if (r.result === 'almost' && !tries) {
+        tries++;
+        let n = this.host.querySelector('.nudge');
+        if (!n) { n = h('p', { class: 'nudge', role: 'status' }); input.closest('.answer-row')?.before(n); }
+        n.textContent = L('Quase! Confira a grafia e tente mais uma vez.', 'Almost! Check the spelling and try once more.');
+        input.focus(); return;
+      }
+      if (r.result !== 'pass') return notYet(input.value.trim(), r.confusedWith ? this.ctx.wordsById[r.confusedWith] : null);
+      this.onEnter = null;
+      this.ctx.markKnown?.(w);
+      this.knew.push({ w, ok: true });
+      // its first exercise, a few items later in this round, is no longer needed
+      if (first) this.items = this.items.filter((x, k) => k <= this.i || x.w?.id !== w.id);
+      sound.one('success');
+      fill(this.fb, h('p', { class: 'verdict ok' }, L('Certo! Marcada como "Já sabia" ✓', 'Right! Marked "Already knew" ✓')),
+        this.wordLine(w),
+        r.alt ? h('p', { class: 'note' }, imm ? `Also right. The most common word is "${w.en}".` : `Também está certo. A palavra mais comum é "${w.en}".`) : null,
+        h('p', { class: 'muted small' }, L('Ela volta uma vez, daqui a uns 30 dias, para você falar em voz alta.', 'It comes back once, in about 30 days, for you to say it out loud.')));
+      this.host.querySelector('.answer')?.setAttribute('disabled', '');
+      this.setActions(this.nextBtn());
+      speak(w.en);
+    };
+    this.onEnter = check;
+    this.frame(null, body, [
+      h('button', { class: first ? 'btn' : 'btn ghost', onclick: () => notYet('', null) }, first ? L('Não sei · mostrar', "I don't know · show me") : t('dontKnow')),
+      h('button', { class: 'btn primary', onclick: check }, t('check'))], { chip: first ? null : 'know' });
   }
 
   // ---------- recognize ----------
@@ -549,15 +621,31 @@ export class Practice {
   summary() {
     this.destroy();
     const s = this.sum();
+    const imm = this.ctx.imm();
+    const L = (pt, en) => (imm ? en : pt);
+    const list = ws => h('ul', { class: 'missed' }, ws.map(w => h('li', null, h('b', { lang: 'en' }, w.en), ' ', this.audio(w.en), imm ? null : h('span', { class: 'ptw' }, w.pt))));
+    const knew = this.knew.filter(k => k.ok).map(k => k.w);
+    // a "Já sei" test on its own (Words tab): how many were marked, which stay in practice
+    if (this.ctx.knowOnly) {
+      const not = this.knew.filter(k => !k.ok).map(k => k.w);
+      fill(this.host, h('div', { class: 'ex done' },
+        h('div', { class: 'ex-top' }, h('span', { class: 'chip st-pre' }, L('Teste concluído', 'Test done')),
+          h('button', { class: 'icon-btn', 'aria-label': t('close'), onclick: () => this.ctx.onExit?.(s) }, icon('close'))),
+        h('div', { class: 'big-score' }, h('b', null, `${knew.length}/${this.knew.length}`), h('span', null, L('marcadas como "Já sabia"', 'marked "Already knew"'))),
+        knew.length ? [h('p', { class: 'q' }, L('Já sabia (saem do treino; voltam uma vez em ~30 dias para falar):', 'Already knew (out of practice; back once in ~30 days to say them):')), list(knew)] : null,
+        not.length ? [h('p', { class: 'q' }, L('Continuam no treino:', 'Stay in practice:')), list(not)] : null,
+        h('div', { class: 'ex-actions' }, h('button', { class: 'btn primary', onclick: () => this.ctx.onExit?.(s) }, t('close')))));
+      sound.one('fanfare');
+      return;
+    }
     // the app counts the finished round for today's plan and may offer the next step
     const nx = this.ctx.onDone?.(s);
-    const imm = this.ctx.imm();
-    const missed = s.missed.map(w => h('li', null, h('b', { lang: 'en' }, w.en), ' ', this.audio(w.en), imm ? null : h('span', { class: 'ptw' }, w.pt)));
     fill(this.host, h('div', { class: 'ex done' },
       h('div', { class: 'ex-top' }, h('span', { class: 'chip st-done' }, t('sessionDone')),
         h('button', { class: 'icon-btn', 'aria-label': t('close'), onclick: () => this.ctx.onExit?.(s) }, icon('close'))),
       h('div', { class: 'big-score' }, h('b', null, `${s.ok}/${s.total}`), h('span', null, `+${s.xp} XP`)),
-      missed.length ? [h('p', { class: 'q' }, imm ? 'Review these again soon:' : 'Revise estas de novo em breve:'), h('ul', { class: 'missed' }, missed)] : null,
+      knew.length ? [h('p', { class: 'q' }, L('Você já sabia (saem do treino):', 'You already knew (out of practice):')), list(knew)] : null,
+      s.missed.length ? [h('p', { class: 'q' }, imm ? 'Review these again soon:' : 'Revise estas de novo em breve:'), list(s.missed)] : null,
       h('div', { class: 'ex-actions' + (nx ? ' wrap' : '') },
         h('button', { class: 'btn ghost', onclick: () => this.ctx.onExit?.(s) }, t('close')),
         h('button', { class: 'btn ' + (nx ? '' : 'primary'), onclick: () => this.ctx.onAgain?.() }, t('again')),
