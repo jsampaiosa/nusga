@@ -113,7 +113,20 @@ export class Practice {
     input.classList.remove('shake'); void input.offsetWidth; input.classList.add('shake');
     input.focus();
   }
-  nextBtn() { const b = h('button', { class: 'btn primary', onclick: () => this.next() }, t('next')); setTimeout(() => b.focus({ preventScroll: true }), 30); return b; }
+  // The answer is shown: close the phone keyboard (it would hide the answer and this button) and bring the
+  // answer and the Next button into view; below the field they can start out of sight.
+  nextBtn() {
+    const b = h('button', { class: 'btn primary', onclick: () => this.next() }, t('next'));
+    const f = document.activeElement;
+    if (f && /^(input|textarea)$/i.test(f.tagName) && this.host.contains(f)) f.blur();
+    setTimeout(() => {
+      if (!b.isConnected) return;
+      b.focus({ preventScroll: true });
+      const inSheet = !!this.host.closest('.sheet-practice') || this.host.classList.contains('sheet-practice');
+      (inSheet ? this.fb : b).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, 60);
+    return b;
+  }
   audio(text, opts = {}) {
     return h('span', { class: 'audio' },
       h('button', { class: 'icon-btn', 'aria-label': t('listen'), onclick: () => speak(text, opts) }, icon('speaker')),
@@ -214,10 +227,13 @@ export class Practice {
     if (inRoom) { this.ctx.engine.focusOn(w.obj); }
     else this.picture(w, 'pic', () => { if (this.frameNo === fno && !this.fb.childElementCount) this.recCloze(it); })
       .then(v => body.querySelector('.pic-slot')?.replaceWith(v));
+    // A picture made of simple shapes can be hard to place, so the first hint says what the thing is
+    // (in Portuguese, or in English in full immersion); the second gives the letters; the third says the word.
+    const meaning = this.ctx.imm() ? w.def : w.pt;
     const hint = () => {
       hints++;
-      if (hints === 1) hintBox.textContent = mask(w.en);
-      else if (hints === 2) { hintBox.textContent += '   ·   ' + (this.ctx.imm() ? w.def : w.pt); }
+      if (hints === 1) hintBox.textContent = meaning;
+      else if (hints === 2) hintBox.textContent = meaning + '\n' + mask(w.en);
       else speak(w.en);
     };
     const check = () => this.checkTyped(it, input.value, { hints, onEmpty: () => this.needAnswer(input, 'typeFirst') });

@@ -11,6 +11,7 @@ import * as sound from './sound.js';
 import { normalize } from './scoring.js';
 import { Tutor, MODELS, tutorError, CATEGORIES } from './tutor.js';
 import { Practice } from './practice.js';
+import { openHelp, helpOpen } from './help.js';
 import { h, clear, fill, icon, toast, pct } from './ui.js';
 
 const $ = s => document.querySelector(s);
@@ -215,7 +216,16 @@ function renderTop() {
       h('button', { class: imm() ? 'on' : '', 'aria-pressed': String(imm()), onclick: () => switchMode('immersion') }, t('mImm'))),
     h('div', { class: 'stats' },
       h('span', { class: 'streak', title: t('streak') }, icon('flame'), String(streak)),
-      h('span', { class: 'lvl', title: `${t('level')} ${lv.level}` }, `${t('level')[0]}${lv.level}`, h('i', { class: 'meter' }, h('i', { style: { width: lv.pct + '%' } })))));
+      h('span', { class: 'lvl', title: `${t('level')} ${lv.level}` }, `${t('level')[0]}${lv.level}`, h('i', { class: 'meter' }, h('i', { style: { width: lv.pct + '%' } })))),
+    h('button', { class: 'icon-btn help-btn', id: 'help-btn', 'aria-label': t('help'), title: t('help'), onclick: () => showHelp() }, icon('help')));
+}
+// Help for the screen in view; the "How it works" tab is the same everywhere.
+function showHelp(tab) {
+  const s = S();
+  store.change(x => { (x.seen ||= {}).guide = x.seen.guide || Date.now(); });
+  const r = inRoom && roomById(inRoom);
+  return openHelp(inRoom ? 'room' : current, { tab, place: r ? (imm() ? r.en : r.pt) : null, goal: s.settings.dailyGoal, newPer: s.settings.newPerSession, inMission: !!mission,
+    onClose: () => { if (!inRoom && current === 'home') render(); } });
 }
 function switchMode(m) {
   if (S().settings.mode === m) return;
@@ -225,6 +235,7 @@ function switchMode(m) {
 }
 // Redraw everything that shows UI text (after a language change).
 function relayout() {
+  if (helpOpen()) helpOpen().close();
   renderTop(); renderTabs();
   if (inRoom) {
     renderRoomChrome();
@@ -264,6 +275,9 @@ function viewHome(v) {
   const ch = challenges(s);
   const ring = goalRing(done, goal);
   fill(v, 
+    s.seen?.guide ? null : h('section', { class: 'guide-card' }, icon('help'),
+      h('div', null, h('b', null, t('guideTitle')), h('p', null, t('guideText'))),
+      h('button', { class: 'btn primary', onclick: () => showHelp('guide') }, t('guideOpen'))),
     h('section', { class: 'hero' },
       h('div', { class: 'hero-text' },
         h('h1', null, t('appSub')),
@@ -537,7 +551,8 @@ async function openRoom(id) {
     h('div', { class: 'stage', id: 'stage' }, h('div', { class: 'labels', id: 'labels', 'aria-hidden': 'true' }), h('div', { class: 'loading', id: 'loading' }, h('span', { class: 'spinner' }), t('loading3d'))),
     h('div', { class: 'hud', id: 'hud' }),
     h('div', { class: 'mission-banner', id: 'mbanner', hidden: true }),
-    h('div', { class: 'bottom', id: 'bottom' }, h('div', { class: 'sheet', id: 'sheet' }), h('nav', { class: 'room-tabs', id: 'rtabs' })));
+    h('div', { class: 'bottom', id: 'bottom' }, h('button', { class: 'grip', id: 'grip', type: 'button', onclick: () => panelMin(!$('#bottom').classList.contains('min')) }), h('div', { class: 'sheet', id: 'sheet' }), h('nav', { class: 'room-tabs', id: 'rtabs' })));
+  panelMin(false);
   renderRoomChrome();
   setSheet('explore');
   sound.setAmbience(r.ambient);
@@ -556,6 +571,7 @@ async function openRoom(id) {
     buildLabels(room);
     if (pendingFocus && engine.obj(pendingFocus)) { const f = pendingFocus; pendingFocus = null; setTimeout(() => { engine.focusOn(f); pick(f); }, 300); }
     else engine.enter();
+    if (!S().seen?.roomHelp) { store.change(x => { (x.seen ||= {}).roomHelp = Date.now(); }); setTimeout(() => { if (inRoom === id && !helpOpen()) showHelp(); }, 600); }
     setTimeout(() => { if (engine && inRoom === id) lastStats = engine.stats(); }, 4000);
   } catch (e) {
     console.error(e);
@@ -619,11 +635,21 @@ function renderRoomChrome() {
     h('div', { class: 'rtitle' }, h('b', null, r.en), imm() ? null : h('span', null, r.pt)),
     h('button', { class: 'icon-btn dark' + (S().settings.labels ? ' on' : ''), 'aria-label': t('labels'), 'aria-pressed': String(!!S().settings.labels), onclick: () => { setting('labels', !S().settings.labels); renderRoomChrome(); placeLabels(); if (S().settings.labels && labelsPaused()) notify(t('labelsPaused')); } }, icon('eye')),
     h('button', { class: 'icon-btn dark', 'aria-label': t('sound'), 'aria-pressed': String(!!S().settings.sound), onclick: () => { sound.initAudio(); setting('sound', !S().settings.sound); renderRoomChrome(); } }, icon(S().settings.sound ? 'sound' : 'mute')),
-    h('button', { class: 'chip-btn dark', onclick: () => switchMode(imm() ? 'assisted' : 'immersion') }, imm() ? 'EN' : 'PT'));
+    h('button', { class: 'chip-btn dark', 'aria-label': imm() ? 'English only (tap for Portuguese support)' : 'Português como apoio (toque para só inglês)', onclick: () => switchMode(imm() ? 'assisted' : 'immersion') }, imm() ? 'EN' : 'PT'),
+    h('button', { class: 'icon-btn dark', id: 'room-help', 'aria-label': t('help'), title: t('help'), onclick: () => showHelp() }, icon('help')));
   const tabs = [['explore', 'hand'], ['practice', 'review'], ['missions', 'target'], ['talk', 'chat']];
   fill($('#rtabs'), ...tabs.map(([k, ic]) => h('button', { class: (sheetMode === k || (k === 'explore' && sheetMode === 'card')) ? 'on' : '', 'aria-pressed': String(sheetMode === k), onclick: () => setSheet(k) }, icon(ic), h('span', null, t(k)))));
 }
+// The panel over the bottom of the room can be folded away to see the whole scene; the tabs stay.
+function panelMin(min) {
+  const bt = $('#bottom'), g = $('#grip'); if (!bt || !g) return;
+  bt.classList.toggle('min', min);
+  g.setAttribute('aria-expanded', String(!min));
+  g.setAttribute('aria-label', min ? t('panelShow') : t('panelHide'));
+  fill(g, icon('chev', min ? 'up' : ''), min ? h('span', null, t('panelShow')) : null);
+}
 function setSheet(mode) {
+  panelMin(false);
   if (session) { session.destroy(); session = null; }
   cardRefresh = null;
   if (mode !== 'talk') talkOpen = false;
@@ -641,13 +667,14 @@ function setSheet(mode) {
 function renderExplore(sh) {
   const r = roomById(inRoom);
   const seen = (S().explored[inRoom] || []).length, total = (OBJ[inRoom] || []).length;
+  if (mission) { fill(sh, h('div', { class: 'explore' }, h('p', { class: 'muted howto' }, t('missionHow')), commandBar(t('commandShort')))); return; }
   fill(sh, h('div', { class: 'explore' },
     h('p', { class: 'blurb' }, imm() ? r.blurb[1] : r.blurb[0], h('small', null, ` · ${seen}/${total} ${L('objetos descobertos', 'things found')}`)),
-    seen < 3 ? h('p', { class: 'muted small', id: 'hint' }, t('exploreHint')) : null,
+    seen < 3 ? h('p', { class: 'muted howto', id: 'hint' }, t('exploreHint')) : null,
     commandBar()));
 }
-function commandBar() {
-  const input = h('input', { type: 'text', class: 'cmd', placeholder: t('commandPh'), 'aria-label': t('commandPh'), lang: 'en', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'go',
+function commandBar(ph = t('commandPh')) {
+  const input = h('input', { type: 'text', class: 'cmd', placeholder: ph, 'aria-label': t('commandShort'), lang: 'en', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'go',
     onkeydown: e => { if (e.key === 'Enter' && input.value.trim()) { runCommand(input.value); input.value = ''; } } });
   const mic = h('button', { class: 'icon-btn', 'aria-label': t('tapMic'), onclick: () => {
     if (speech.sttMode() === 'keyboard') { input.focus(); notify(t('kbDictation')); return; }
@@ -683,7 +710,7 @@ function pick(id) {
 }
 function showCard(o, w) {
   if (session) { session.destroy(); session = null; }
-  sheetMode = 'card';
+  sheetMode = 'card'; panelMin(false);
   const sh = $('#sheet'); sh.className = 'sheet sheet-card';
   renderRoomChrome();
   const acts = Object.entries(o.acts || {}).filter(([, a]) => !a.hidden);
@@ -798,13 +825,16 @@ function showStep() {
   const o = engine?.obj(st.obj);
   if (o && st.val !== undefined && o.st[st.act] === st.val) engine.act(st.obj, st.act, !st.val, { quiet: true, instant: true, force: true });
   b.hidden = false;
-  fill(b, 
-    h('div', { class: 'mtop' }, h('span', { class: 'chip st-mission' }, `${t('step')} ${i + 1}/${m.steps.length}`), h('b', { lang: 'en' }, m.en),
-      h('button', { class: 'icon-btn', 'aria-label': t('close'), onclick: () => endMission(false) }, icon('close'))),
-    h('p', { class: 'say', lang: 'en' }, st.say), imm() ? null : h('p', { class: 'pt small' }, st.pt),
-    h('div', { class: 'row' },
-      h('button', { class: 'btn small', onclick: () => speech.speak(st.say) }, icon('speaker'), t('replay')),
-      h('button', { class: 'btn small ghost', onclick: () => { mission.hints++; engine.focusOn(st.obj); engine.select(st.obj); } }, icon('hint'), t('hint'))));
+  // one compact strip: the instruction, its translation, and icon buttons (names in the help and on long-press)
+  fill(b,
+    h('div', { class: 'mrow' },
+      h('span', { class: 'chip st-mission', title: `${t('step')} ${i + 1}/${m.steps.length}`, 'aria-label': `${t('step')} ${i + 1}/${m.steps.length}` }, `${i + 1}/${m.steps.length}`),
+      h('div', { class: 'mtext' },
+        h('p', { class: 'say', lang: 'en' }, st.say),
+        h('p', { class: 'msub' }, imm() ? null : h('span', null, st.pt), h('span', { lang: 'en' }, m.en))),
+      h('button', { class: 'icon-btn', 'aria-label': t('replay'), title: t('replay'), onclick: () => speech.speak(st.say) }, icon('speaker')),
+      h('button', { class: 'icon-btn', 'aria-label': t('hintShow'), title: t('hintShow'), onclick: () => { mission.hints++; engine.focusOn(st.obj); engine.select(st.obj); } }, icon('hint')),
+      h('button', { class: 'icon-btn', 'aria-label': t('missionQuit'), title: t('missionQuit'), onclick: () => endMission(false) }, icon('close'))));
   speech.speak(st.say);
 }
 function onAct(ev) {
@@ -833,6 +863,7 @@ function endMission(done) {
   mission = null;
   engine?.select(null);
   if (sheetMode === 'missions') renderMissions($('#sheet'));
+  else if (sheetMode === 'explore') renderExplore($('#sheet'));
 }
 
 // ---------- practice in the room ----------

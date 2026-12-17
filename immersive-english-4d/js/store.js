@@ -23,6 +23,7 @@ export function blankState() {
     explored: {},        // roomId -> [objectIds tapped]
     errors: [],          // tutor corrections [{t, you, better, why}]
     challenges: { day: '', list: [] },
+    seen: {},            // one-time things already shown: guide, roomHelp
   };
 }
 
@@ -39,6 +40,7 @@ function merge(base, saved) {
   for (const k of ['words', 'days', 'missions', 'badges', 'explored']) out[k] = { ...(saved[k] || {}) };
   out.errors = Array.isArray(saved.errors) ? saved.errors.slice(-60) : [];
   out.challenges = saved.challenges || base.challenges;
+  out.seen = { ...(saved.seen || {}) };
   return out;
 }
 
@@ -80,7 +82,7 @@ export class Store {
       const room = this.wordsById[wid]?.room; if (room) byRoom[room][wid] = rec;
     }
     const profile = { v: s.v, updated: s.updated, profile: s.profile, settings: { ...s.settings, apiKey: '' }, days: pruneDays(s.days),
-      missions: s.missions, badges: s.badges, explored: s.explored, errors: s.errors.slice(-40), challenges: s.challenges };
+      missions: s.missions, badges: s.badges, explored: s.explored, errors: s.errors.slice(-40), challenges: s.challenges, seen: s.seen };
     const out = { profile };
     for (const id of this.roomIds) out['words-' + id] = { updated: s.updated, words: byRoom[id] };
     return out;
@@ -140,7 +142,7 @@ export class Store {
       s.profile = { ...s.profile, ...p.profile, xp: Math.max(s.profile.xp, p.profile?.xp || 0) };
       s.settings = { ...s.settings, ...p.settings, ...local };
       s.missions = { ...s.missions, ...p.missions }; s.badges = { ...s.badges, ...p.badges };
-      s.explored = { ...p.explored, ...s.explored }; s.errors = p.errors || s.errors; s.challenges = p.challenges || s.challenges;
+      s.explored = { ...p.explored, ...s.explored }; s.errors = p.errors || s.errors; s.challenges = p.challenges || s.challenges; s.seen = { ...(p.seen || {}), ...(s.seen || {}) };
       s.days = { ...p.days, ...s.days };
     } else if (p) {
       s.profile.xp = Math.max(s.profile.xp, p.profile?.xp || 0);

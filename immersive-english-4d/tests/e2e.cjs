@@ -38,7 +38,7 @@ const CLAUDE_MOCK = `
   window.claude = Object.freeze({ use: async n => (n in caps ? caps[n] : null) });`;
 
 const THREE_DIR = process.env.THREE_DIR; // local copy of the three@0.186.1 npm package (offline test runs)
-async function page(b, dev, init = '') {
+async function page(b, dev, init = '', { fresh = false } = {}) {
   const ctx = await b.newContext({ ...devices[dev] });
   if (THREE_DIR) await ctx.route('https://cdn.jsdelivr.net/npm/three@0.186.1/**', route => {
     const rel = new URL(route.request().url()).pathname.replace('/npm/three@0.186.1/', '').replace(/\.min\.js$/, '.js');
@@ -51,6 +51,8 @@ async function page(b, dev, init = '') {
   p.on('pageerror', e => p.errs.push('pageerror: ' + e.message));
   await p.goto(BASE);
   await p.waitForFunction(() => window.__ie4d?.store && document.querySelector('#tabs'));
+  // the one-time guide and first-room help are tested on their own (fresh: true); elsewhere they would cover the screen
+  if (!fresh) await p.evaluate(() => { window.__ie4d.store.change(s => { s.seen = { guide: 1, roomHelp: 1 }; }); });
   return p;
 }
 const overflow = p => p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -105,6 +107,58 @@ async function driveSession(p, max = 60) {
     ok(`${dev}: room fits the screen`, (await overflow(p)) <= 0);
     await p.screenshot({ path: `${OUT}/e2e-${dev.replace(/ /g, '')}-living.png` });
     ok(`${dev}: no console errors`, !p.errs.length, p.errs.slice(0, 3).join(' | '));
+    await p.context().close();
+  }
+
+  // 1b) help: a ? on every screen explains its buttons, the guide explains stages and levels,
+  //     the first room visit opens the room help once; the mission strip is compact and the panel folds away
+  {
+    const p = await page(b, 'iPhone 13', SR_MOCK, { fresh: true });
+    const card = await p.evaluate(() => !!document.querySelector('.guide-card'));
+    const screens = {};
+    for (const v of ['home', 'review', 'words', 'progress', 'prefs']) {
+      await p.evaluate(v => { location.hash = '#' + v; }, v); await p.waitForTimeout(400);
+      await p.tap('#help-btn'); await p.waitForTimeout(150);
+      screens[v] = await p.evaluate(() => ({ n: document.querySelectorAll('.help .hitem').length, fits: document.documentElement.scrollWidth <= innerWidth }));
+      await p.tap('.help-top .icon-btn'); await p.waitForTimeout(100);
+    }
+    await p.tap('#help-btn'); await p.tap('.help-tabs button:nth-child(2)'); await p.waitForTimeout(100);
+    const guide = await p.evaluate(() => document.querySelector('.help-body').textContent);
+    await p.tap('.help-top .icon-btn');
+    await p.evaluate(() => { location.hash = '#home'; }); await p.waitForTimeout(300);
+    const cardGone = await p.evaluate(() => !document.querySelector('.guide-card'));
+    // the room help opens a moment after the scene is up: wait for it (or long enough to be sure it stays closed)
+    const enter = async r => {
+      await p.evaluate(r => { location.hash = '#room-' + r; }, r);
+      await p.waitForFunction(r => window.__ie4d.engine?.room && !document.getElementById('loading') && location.hash === '#room-' + r, r, { timeout: 40000 });
+      await p.waitForSelector('.help .help-top h1', { timeout: 4000 }).catch(() => {});
+      return p.evaluate(() => document.querySelector('.help .help-top h1')?.textContent || '');
+    };
+    const first = await enter('garden');
+    const roomItems = await p.evaluate(() => document.querySelectorAll('.help .hitem').length);
+    if (first) await p.tap('.help-top .icon-btn');
+    const second = await enter('kitchen');
+    await enter('garden');
+    const strip = await p.evaluate(() => {
+      window.__ie4d.startMission('ga-morning');
+      const b = document.getElementById('mbanner').getBoundingClientRect(), sh = document.getElementById('sheet').getBoundingClientRect();
+      return { h: Math.round(b.height), sheet: Math.round(sh.height), say: document.querySelector('#mbanner .say')?.textContent, btns: [...document.querySelectorAll('#mbanner button')].map(x => x.getAttribute('aria-label')) };
+    });
+    await p.tap('#room-help'); await p.waitForTimeout(150);
+    const missionHelp = await p.evaluate(() => /Sair da missão/.test(document.querySelector('.help-body').textContent) && document.querySelector('.help .hsec h2:nth-of-type(1)') !== null);
+    await p.tap('.help-top .icon-btn');
+    await p.tap('#grip'); await p.waitForTimeout(250);
+    const folded = await p.evaluate(() => ({ min: document.getElementById('bottom').classList.contains('min'), sheet: document.getElementById('sheet').offsetHeight, label: document.getElementById('grip').textContent }));
+    await p.tap('#rtabs button:nth-child(2)'); await p.waitForTimeout(600);
+    const restored = await p.evaluate(() => document.getElementById('sheet').offsetHeight > 0 && !document.getElementById('bottom').classList.contains('min'));
+    ok('help: ? on every screen explains its buttons; the guide explains stages, reviews, XP and levels',
+      card && cardGone && Object.values(screens).every(x => x.n >= 8 && x.fits) && /Reconhecer/.test(guide) && /Compreender/.test(guide) && /N2 = 120 XP/.test(guide) && /10 minutos/.test(guide),
+      JSON.stringify({ card, cardGone, screens }));
+    ok('help: the first room visit opens the room help once, with every button explained', /Ajuda · Jardim/.test(first) && roomItems >= 25 && second === '', JSON.stringify({ first, roomItems, second }));
+    ok('mission strip: one compact row with named buttons; help covers it; the panel folds away and comes back',
+      strip.h <= 64 && strip.sheet <= 130 && strip.say && strip.btns.join() === 'Repetir,Mostrar onde está,Sair da missão' && missionHelp && folded.min && folded.sheet === 0 && /Mostrar painel/.test(folded.label) && restored,
+      JSON.stringify({ strip, missionHelp, folded, restored }));
+    ok('help and mission strip: no console errors', !p.errs.length, p.errs.slice(0, 3).join(' | '));
     await p.context().close();
   }
 
@@ -247,6 +301,21 @@ async function driveSession(p, max = 60) {
   const gone = await p.evaluate(() => !document.querySelector('.viewer') && !window.__ie4d.viewer && !!document.querySelector('.ex .answer'));
   ok('3D picture: opens full screen at the screen\'s resolution, pinch zooms in, closes back to the exercise',
     v0.w === v0.want && Math.abs(v0.d - 1) < 0.01 && shown >= 8 && v1.d < 0.6 && v1.cover > shown && gone, JSON.stringify({ v0, shown, d1: +v1.d.toFixed(2), cover1: v1.cover, gone }));
+  // "I don't know" in the state of IMG_0259 (hint used, Check tapped with nothing typed): the answer shows,
+  // the keyboard is closed and the answer and Next are brought into view above the tab bar
+  await p.evaluate(() => { const I = window.__ie4d; I.session.run([{ w: I.words().find(w => w.id === 'toilet'), stage: 'rec' }]); });
+  await p.waitForSelector('#view .answer-tools .btn', { timeout: 30000 });
+  await p.locator('#view .answer-tools .btn').first().tap();
+  const hint1 = await p.evaluate(() => document.querySelector('#view .hintbox')?.textContent);
+  await p.locator('#view .answer-row .btn.primary').tap();
+  await p.locator('#view .answer-tools .btn').nth(1).tap();
+  await p.waitForTimeout(900);
+  const gaveUp = await p.evaluate(() => {
+    const seen = e => { if (!e) return false; const r = e.getBoundingClientRect(), tabs = document.querySelector('#tabs').getBoundingClientRect().top; const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.top >= 0 && r.bottom <= tabs + 1 && (t === e || e.contains(t)); };
+    return { verdict: document.querySelector('#view .ex-fb .verdict')?.textContent || '', word: document.querySelector('#view .ex-fb .wordline b')?.textContent, nextSeen: seen(document.querySelector('#view .ex-actions .btn.primary')), typing: /input|textarea/i.test(document.activeElement?.tagName) };
+  });
+  ok('"I don\'t know": first hint says what the thing is; the answer and Next show above the tab bar, keyboard closed',
+    hint1 === 'vaso sanitário' && gaveUp.word === 'toilet' && gaveUp.nextSeen && !gaveUp.typing, JSON.stringify({ hint1, ...gaveUp }));
   // 5) persistence after reload
   await p.waitForTimeout(1200);
   const saved = await p.evaluate(() => Object.keys(window.__ie4d.store.s.words).length);

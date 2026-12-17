@@ -170,6 +170,8 @@ input[type=range]{accent-color:var(--coral);min-height:44px}
 
 /* ---------- practice ---------- */
 .practice-page{max-width:640px;margin:0 auto;padding:12px 16px}
+/* brought into view after an answer: stop above the tab bar, not under it */
+.practice-page .ex-actions .btn,.practice-page .ex-fb{scroll-margin-bottom:calc(96px + var(--safe-b))}
 .ex{display:flex;flex-direction:column;gap:6px}
 .ex-main{display:flex;flex-direction:column;gap:6px}
 .ex-top{display:flex;align-items:center;gap:8px}
@@ -274,16 +276,29 @@ body.in-room #app{display:none}
 .rtitle{flex:1;display:flex;flex-direction:column;line-height:1.1;text-shadow:0 1px 6px rgba(0,0,0,.6);padding-left:4px}
 .rtitle b,.rtitle span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rtitle b{font-size:18px;font-weight:900}.rtitle span{font-size:13px;opacity:.85}
 .chip-btn.dark{border:0;min-height:44px;min-width:44px;justify-content:center;font-weight:900}
-.mission-banner{position:absolute;z-index:6;top:calc(var(--safe-t) + 62px);left:calc(var(--safe-l) + 8px);right:calc(var(--safe-r) + 8px);max-width:560px;margin:0 auto;background:rgba(255,255,255,.96);color:#15171c;border-radius:16px;padding:10px 12px;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+/* mission instruction: one compact strip of frosted glass, so the room stays visible under it */
+.mission-banner{position:absolute;z-index:6;top:calc(var(--safe-t) + 58px);left:calc(var(--safe-l) + 8px);right:calc(var(--safe-r) + 8px);max-width:560px;margin:0 auto;background:color-mix(in srgb,var(--bg) 78%,transparent);-webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);color:var(--ink);border:1px solid color-mix(in srgb,var(--ink) 12%,transparent);border-radius:14px;padding:4px 2px 4px 8px;box-shadow:0 4px 18px rgba(0,0,0,.22)}
 .mission-banner[hidden]{display:none}
-.mtop{display:flex;align-items:center;gap:8px}.mtop b{flex:1;font-size:14px}
-.mission-banner .say{font-size:21px;font-weight:900;margin:4px 0}
-.mission-banner .pt{color:#5b626d}
-.mission-banner .btn{background:#fff;border-color:#e3e5e9;color:#15171c}.mission-banner .btn.ghost{background:transparent;border-color:transparent;color:#5b626d}
+.mrow{display:flex;align-items:center;gap:2px}
+.mrow .chip{flex:none;font-size:12px;padding:3px 8px;margin-right:6px}
+.mtext{flex:1;min-width:0}
+.mission-banner .say{font-size:17px;font-weight:900;line-height:1.2;margin:0}
+.msub{margin:1px 0 0;font-size:13px;line-height:1.3;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msub span+span::before{content:' · '}
+.mission-banner .icon-btn{flex:none;width:40px;height:40px;min-width:40px;min-height:40px;background:transparent;color:var(--ink)}
 .bottom{position:absolute;left:0;right:0;bottom:0;z-index:5;display:flex;flex-direction:column;pointer-events:none;padding:0 calc(var(--safe-r) + 8px) calc(var(--safe-b) + 6px) calc(var(--safe-l) + 8px)}
 .bottom>*{pointer-events:auto}
 .sheet{background:var(--bg);color:var(--ink);border-radius:18px;max-height:48dvh;overflow:auto;overscroll-behavior:contain;padding:12px 14px;box-shadow:0 -6px 30px rgba(0,0,0,.25);max-width:640px;width:100%;margin:0 auto 6px;touch-action:pan-y}
 .sheet:empty{display:none}
+/* explore, missions and the object card: frosted glass, the scene shows through a little */
+.sheet.sheet-explore,.sheet.sheet-missions,.sheet.sheet-card{background:color-mix(in srgb,var(--bg) 84%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4)}
+.sheet.sheet-explore{padding:10px 12px}
+/* fold the panel away to see the whole room; the tabs stay */
+.grip{align-self:center;display:inline-flex;align-items:center;gap:4px;height:24px;min-width:56px;justify-content:center;margin:0 auto 4px;padding:0 12px;border:0;border-radius:999px;background:rgba(18,20,24,.62);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff;font:800 13px/1 var(--font);cursor:pointer}
+.grip .ic{width:18px;height:18px}.grip .ic.up{transform:rotate(180deg)}
+.grip:has(+ .sheet:empty){display:none}
+#bottom.min #sheet{display:none}
+.bottom.min .grip{height:34px;padding:0 14px}
 .sheet.sheet-practice{max-height:56dvh}
 /* in the room only the exercise scrolls; its buttons sit in a plain footer under it, always in view.
    Not position:sticky: on iPhone a sticky bar inside a scrolling panel is drawn in one place and tapped in another. */
@@ -297,7 +312,8 @@ body.in-room #app{display:none}
 .room-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:rgba(18,20,24,.72);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-radius:16px;padding:4px;max-width:640px;width:100%;margin:0 auto}
 .room-tabs button{display:flex;flex-direction:column;align-items:center;gap:1px;border:0;background:none;color:#c6ccd5;font-weight:800;font-size:12px;min-height:50px;border-radius:12px;cursor:pointer}
 .room-tabs button.on{background:#fff;color:#15171c}
-.explore .blurb{font-weight:800;margin:0 0 4px}
+.explore .blurb{font-weight:800;font-size:15px;line-height:1.35;margin:0 0 2px}
+.explore .howto{font-size:13px;line-height:1.35;margin:0}
 .explore .blurb small{color:var(--muted);font-weight:700}
 #hint.gone{display:none}
 .cmdbar{display:flex;gap:6px;align-items:center;margin-top:8px}
@@ -329,3 +345,30 @@ body.in-room #app{display:none}
 #toast.bad{background:var(--bad)}
 body.in-room #toast{top:calc(var(--safe-t) + 64px);bottom:auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---------- help: what each button does + how the app works ---------- */
+#top .help-btn{color:#fff;width:40px;height:40px;margin-right:-8px}
+#top .help-btn .ic{width:24px;height:24px}
+.guide-card{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:color-mix(in srgb,var(--coral) 12%,var(--card));border:1.5px solid color-mix(in srgb,var(--coral) 35%,transparent);border-radius:var(--r);padding:12px 14px;margin:12px 16px 0}
+.guide-card>.ic{width:30px;height:30px;color:var(--coral)}
+.guide-card>div{flex:1 1 220px}
+.guide-card p{margin:2px 0 0;font-size:14px;line-height:1.4;color:var(--muted)}
+.help{position:fixed;inset:0;z-index:210;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);padding-top:calc(var(--safe-t) + 10px)}
+.help-top{display:flex;align-items:center;gap:8px;padding:0 8px 0 16px;max-width:720px;width:100%;margin:0 auto;box-sizing:border-box}
+.help-top>.ic{color:var(--coral);width:26px;height:26px}
+.help-top h1{flex:1;font-size:20px;margin:0;line-height:1.2}
+.help-tabs{display:flex;gap:8px;padding:8px 16px 10px;border-bottom:1px solid var(--line);max-width:720px;width:100%;margin:0 auto;box-sizing:border-box}
+.help-body{flex:1;overflow-y:auto;overscroll-behavior:contain;outline:none;padding:0 16px calc(var(--safe-b) + 28px);max-width:720px;width:100%;margin:0 auto;box-sizing:border-box}
+.hsec h2{font-size:17px;margin:18px 0 8px}
+.hintro{margin:0 0 10px;line-height:1.45}
+.hlist{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start}
+.hitem{display:contents}
+.hitem>div{padding-bottom:12px;border-bottom:1px solid var(--line)}
+.hitem b{font-size:15px}
+.hitem p{margin:1px 0 0;font-size:14px;line-height:1.4;color:var(--muted)}
+.hic{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--card);color:var(--ink)}
+.hic.txt{font-weight:900;font-size:14px}
+.hbtn{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:4px 10px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);font-weight:800;font-size:13px;white-space:nowrap;max-width:118px;overflow:hidden;text-overflow:ellipsis}
+.hbtn.primary{background:var(--coral);border-color:var(--coral);color:var(--coral-ink)}
+.hbtn.act{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.hitem>.chip,.hitem>.st,.hitem>.hbtn{justify-self:start;margin-top:4px}
