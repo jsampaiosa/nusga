@@ -33,13 +33,15 @@ def main():
             exs.append([a.strip(), b.strip()])
         w = {
             "id": slug(en), "en": en, "pt": pt, "ipa": ipa, "pos": pos, "lv": level, "room": room,
-            "obj": obj.rstrip("*") or None,
+            "obj": obj.rstrip("*~") or None,
             "alt": [a.strip() for a in alt.split(",") if a.strip()],
             "def": d, "ex": exs,
             "col": [c.strip() for c in col.split(";") if c.strip()],
         }
         if obj.endswith("*"):
             w["pic"] = False
+        elif obj.endswith("~"):
+            w["pic"] = "show"
         if note:
             if " ~ " in note:
                 p, e = note.split(" ~ ", 1); w["note"] = [p.strip(), e.strip()]

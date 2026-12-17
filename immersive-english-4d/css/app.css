@@ -192,7 +192,7 @@ input[type=range]{accent-color:var(--coral);min-height:44px}
 .answer.shake{animation:shake .35s}
 @keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 .ex-actions:empty{display:none}
-.hintbox{font-weight:800;letter-spacing:.06em;color:var(--st-rec);min-height:0;margin:0}
+.hintbox{font-weight:800;letter-spacing:.06em;color:var(--st-rec);min-height:0;margin:0;white-space:pre-wrap}
 .hintbox:empty{display:none}
 .cloze,.say{font-size:20px;font-weight:700;line-height:1.35}
 .gap{display:inline-block;min-width:3.5em;border-bottom:3px solid var(--coral);color:transparent}

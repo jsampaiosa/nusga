@@ -69,6 +69,9 @@ revisão sorteia a etapa, puxando para a habilidade mais fraca. Revisões giram 
    viram exercício de foto fora do ambiente, porque a miniatura não mostraria nada reconhecível.
    O app também descarta sozinho a miniatura de algo muito grande (mais de 7 m) ou que ocupe menos
    de 2,5% do quadro (ímãs, tachinhas, varal de luzes); nesses casos o exercício usa uma frase.
+   Um `~` no fim do objeto (ex.: `ba_shampoo~`) marca o que só se distingue pelo rótulo (frascos, caixas,
+   placas lisas): a figura aparece quando a palavra é ensinada, mas a pergunta "como se chama isto?"
+   fora do ambiente usa uma frase. Hoje são 33 palavras.
    Peças cujo "todo" não é um objeto que as contém no modelo (as partes da cama) recebem
    `{ ctx: grupo }` em `R.add`; um objeto cuja palavra nomeia o conjunto (a cama) recebe `{ whole: grupo }`.
 2. Ambiente novo: entrada em `js/rooms.js`, função construtora em `js/models.js` e palavras com

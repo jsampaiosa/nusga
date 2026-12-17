@@ -12,6 +12,10 @@ import { nextStage, nextContext, gradeAttempt, STAGES } from './srs.js';
 import { speak, stopSpeaking, listen, stopListening, sttMode, canRecord, recordClip } from './speech.js';
 import * as sound from './sound.js';
 
+// "dryer sheet" -> "d _ _ _ _     _ _ _ _ _": first letter, one dash per letter, and a clear gap between words
+// (the hint box keeps spaces as typed, so the gap does not collapse)
+const mask = a => a.split(' ').map((wd, k) => wd.split('').map((c, i) => (k === 0 && i === 0) || c === '-' || c === "'" ? c : '_').join(' ')).join('     ');
+
 const STAGE_KEY = { rec: 'stage_rec', comp: 'stage_comp', prod: 'stage_prod', speak: 'stage_speak' };
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
@@ -27,7 +31,8 @@ export class Practice {
   // a picture of the object only helps for things a thumbnail can show; big surfaces (floor, wall, sky…)
   // have pic:false in the vocab and are only "nameable" inside their room, where you can tap them
   hasPic(w) { return !!w.obj && w.pic !== false; }
-  nameable(w) { return !!(w.obj && this.ctx.objW[w.obj] === w.id) && (this.hasPic(w) || this.inRoom(w)); }
+  // pic 'show': a bottle or a box told apart only by its label is shown while teaching, never asked from its picture
+  nameable(w) { return !!(w.obj && this.ctx.objW[w.obj] === w.id) && ((this.hasPic(w) && w.pic !== 'show') || this.inRoom(w)); }
 
   start(words) {
     const out = [], delayed = [];
@@ -211,7 +216,7 @@ export class Practice {
       .then(v => body.querySelector('.pic-slot')?.replaceWith(v));
     const hint = () => {
       hints++;
-      if (hints === 1) hintBox.textContent = w.en.split('').map((c, i) => (i === 0 || c === ' ' || c === '-' ? c : '_')).join(' ');
+      if (hints === 1) hintBox.textContent = mask(w.en);
       else if (hints === 2) { hintBox.textContent += '   ·   ' + (this.ctx.imm() ? w.def : w.pt); }
       else speak(w.en);
     };
@@ -237,7 +242,7 @@ export class Practice {
     const hint = () => {
       hints++;
       const target = cz ? cz.answer : w.en;
-      if (hints === 1) hintBox.textContent = target.split('').map((c, i) => (i === 0 || c === ' ' || c === '-' ? c : '_')).join(' ');
+      if (hints === 1) hintBox.textContent = mask(target);
       else if (hints === 2) hintBox.textContent += '   ·   ' + (this.ctx.imm() ? w.def : w.pt);
       else speak(target);
     };
@@ -368,7 +373,7 @@ export class Practice {
     const check = () => this.checkTyped(it, input.value, { hints, alsoOk: cz?.answer, ctxIndex: ci, onEmpty: () => this.needAnswer(input, 'typeFirst') });
     this.onEnter = check;
     this.frame('comp', body, [
-      h('button', { class: 'btn ghost', onclick: () => { hints++; const a = cz ? cz.answer : w.en; hintBox.textContent = a[0] + ' ' + a.slice(1).replace(/[^ -]/g, '_ '); } }, icon('hint'), t('hint')),
+      h('button', { class: 'btn ghost', onclick: () => { hints++; const a = cz ? cz.answer : w.en; hintBox.textContent = mask(a); } }, icon('hint'), t('hint')),
       h('button', { class: 'btn ghost', onclick: () => this.checkTyped(it, '', { hints, giveUp: true, ctxIndex: ci }) }, t('dontKnow')),
       h('button', { class: 'btn primary', onclick: check }, t('check'))]);
     // a different voice from the word audio: listening to "different people"
