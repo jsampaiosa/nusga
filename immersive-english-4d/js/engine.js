@@ -65,7 +65,7 @@ export class Engine {
     this.vw = w; this.vh = h;
     // keep a comfortable horizontal field of view on narrow phones
     this.baseFov = w / h < 0.75 ? 70 : 60;
-    this.fov = clamp(this.fov || this.baseFov, 28, 80);
+    this.fov = clamp(this.fov || this.baseFov, 16, 80);
     this.readInset(true);
     this.updateProj();
   }
@@ -587,7 +587,7 @@ export class Engine {
       } else if (pts.size === 2) {
         moved += 20;
         const [a, b] = [...pts.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        if (pinch0 > 0) { this.fov = clamp(fov0 * (pinch0 / d), 28, 80); this.applyCam(); }
+        if (pinch0 > 0) { this.fov = clamp(fov0 * (pinch0 / d), 16, 80); this.applyCam(); }
       }
     });
     const up = e => {
@@ -604,7 +604,7 @@ export class Engine {
       }
     };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
-    c.addEventListener('wheel', e => { e.preventDefault(); this.fov = clamp(this.fov + e.deltaY * 0.03, 28, 80); this.applyCam(); }, { passive: false });
+    c.addEventListener('wheel', e => { e.preventDefault(); this.fov = clamp(this.fov + e.deltaY * 0.03, 16, 80); this.applyCam(); }, { passive: false });
     this.keys = e => {
       if (!this.scene || /input|textarea/i.test(document.activeElement?.tagName || '')) return;
       const k = e.key, s = 0.06;
@@ -644,76 +644,244 @@ export class Engine {
     this.emit('pick', { id: p.id });
   }
 
-  // ---------- thumbnails for review outside rooms ----------
+  // ---------- pictures and the 3D viewer for reviews outside rooms ----------
   static async thumbs(roomId, ids, size = 256) {
     const canvas = document.createElement('canvas');
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
     r.setPixelRatio(2); r.setSize(size, size, false);
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
-    const scene = new THREE.Scene();
-    const room = buildRoom(roomId, { THREE, scene, engine: null, quality: 'med', thumbs: true, aniso: r.capabilities.getMaxAnisotropy() });
-    const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(room.envScene || new THREE.Scene(), 0.04).texture; scene.environmentIntensity = 0.8;
-    scene.background = null;
-    const FOV = 30, tanH = Math.tan((FOV * Math.PI) / 360), FILL = 0.88;
+    const st = stageRoom(r, roomId);
+    const FOV = 30;
     const cam = new THREE.PerspectiveCamera(FOV, 1, 0.01, 100);
     const out = {};
-    for (const o of room.objects) if (o.acts?.take && o.st.take) o.acts.take.apply(false, o, null, { instant: true });
-    // Nothing has been rendered yet, so world matrices are stale: without this the first picture of every
-    // call was framed on the wrong spot and came out empty.
-    scene.updateMatrixWorld(true);
-    const v = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
     // to measure how much of a picture is drawn: scattered little things (fridge magnets, string lights) come out
     // as a few dots that nobody can name, so those get no picture either
     const probe = document.createElement('canvas'); probe.width = probe.height = 48;
     const pg = probe.getContext('2d', { willReadFrequently: true });
     for (const id of ids) {
-      const o = room.objects.find(x => x.id === id); if (!o) continue;
-      const vis = new Map();
-      scene.traverse(n => { if (n !== scene && !n.isLight) vis.set(n, n.visible); });
-      scene.traverse(n => { if (n !== scene && !n.isLight) n.visible = false; });
-      // show the object (even one hidden until something opens, like the engine under the hood),
-      // its ancestors (not their other meshes) and its own parts as they normally are
-      let p = o.g; while (p && p !== scene) { p.visible = true; p = p.parent; }
-      o.g.traverse(n => { n.visible = vis.get(n) ?? true; });
-      o.g.visible = true;
-      const box = new THREE.Box3();
-      o.g.traverse(n => { if (n.isMesh && n.visible && isVisible(n)) box.expandByObject(n); });
-      if (box.isEmpty()) box.setFromObject(o.g);
-      const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
-      // a lawn, the sky or a whole wall makes no picture: leave it out (the exercise then uses a sentence)
-      if (box.isEmpty() || Math.max(s.x, s.y, s.z) > 7) { out[id] = null; for (const [n, vv] of vis) n.visible = vv; continue; }
-      const back = (o.front || new THREE.Vector3(0.45, 0.35, 1)).clone().normalize().applyQuaternion(o.g.getWorldQuaternion(new THREE.Quaternion()));
-      const up0 = Math.abs(back.y) > 0.95 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
-      right.crossVectors(up0, back).normalize(); up.crossVectors(back, right).normalize();
-      // the closest distance at which every corner of the box fits in the frame
-      let D = 0;
-      for (let k = 0; k < 8; k++) {
-        v.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z).sub(c);
-        D = Math.max(D, v.dot(back) + Math.max(Math.abs(v.dot(right)), Math.abs(v.dot(up))) / (tanH * FILL));
-      }
-      const diag = s.length();
-      cam.position.copy(c).addScaledVector(back, D);
-      cam.up.copy(up); cam.lookAt(c);
-      cam.near = Math.max(0.005, D - diag); cam.far = D + diag + 1; cam.updateProjectionMatrix();
-      r.render(scene, cam);
+      const o = st.room.objects.find(x => x.id === id); if (!o) continue;
+      const f = isolate(st.scene, o);
+      if (!f.ok) { out[id] = null; f.restore(); continue; }
+      const D = fitDistance(f, f.back, FOV, 1, 0.88);
+      cam.position.copy(f.c).addScaledVector(f.back, D);
+      cam.up.copy(f.up); cam.lookAt(f.c);
+      cam.near = Math.max(0.005, (D - f.diag) * 0.5); cam.far = D + f.diag + 8; cam.updateProjectionMatrix();
+      shoot(r, st.scene, cam, f);
       let drawn = 1;
       try {
         pg.clearRect(0, 0, 48, 48); pg.drawImage(canvas, 0, 0, 48, 48);
         const px = pg.getImageData(0, 0, 48, 48).data; let n = 0;
-        for (let i = 3; i < px.length; i += 4) if (px[i] > 40) n++;
+        for (let i = 3; i < px.length; i += 4) if (px[i] > 160) n++;
         drawn = n / 2304;
       } catch { /* cannot measure: keep the picture */ }
       out[id] = drawn < 0.025 ? null : canvas.toDataURL('image/webp', 0.85);
-      for (const [n, vv] of vis) n.visible = vv;
+      f.restore();
     }
-    scene.traverse(n => { if (n.geometry) n.geometry.dispose(); if (n.material) [].concat(n.material).forEach(m => m.dispose()); });
-    pm.dispose(); r.dispose(); r.forceContextLoss?.();
+    st.dispose(); r.dispose(); r.forceContextLoss?.();
     return out;
   }
+
+  // One thing of a room, drawn live in `host`: one finger turns it, two fingers zoom and move it,
+  // the wheel / zoom() get closer. Drawn again at the screen's own resolution after every move,
+  // so zooming in never turns it blurry the way an enlarged picture does.
+  static async viewer(host, roomId, objId) {
+    const canvas = document.createElement('canvas'); canvas.className = 'viewer-gl';
+    host.append(canvas);
+    let r;
+    try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); }
+    catch (e) { canvas.remove(); throw e; }
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
+    r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
+    const st = stageRoom(r, roomId);
+    const o = st.room.objects.find(x => x.id === objId);
+    const f = o && isolate(st.scene, o);
+    if (!f?.box || f.box.isEmpty()) { f?.restore(); st.dispose(); r.dispose(); r.forceContextLoss?.(); canvas.remove(); return null; }
+    const FOV = 30, tanV = Math.tan((FOV * Math.PI) / 360), cam = new THREE.PerspectiveCamera(FOV, 1, 0.001, 200);
+    const sph = new THREE.Spherical().setFromVector3(f.back);
+    const home = { theta: sph.theta, phi: clamp(sph.phi, 0.12, Math.PI - 0.12) };
+    let theta = home.theta, phi = home.phi, dist = 0, fitD = 0, aspect = 0, pending = false, alive = true;
+    const target = f.c.clone(), dir = new THREE.Vector3(), tmp = new THREE.Vector3();
+    // the camera stays outside the thing's box, however far in one zooms
+    const minDist = () => {
+      let t = Infinity;
+      for (const k of ['x', 'y', 'z']) if (Math.abs(dir[k]) > 1e-6) t = Math.min(t, ((dir[k] > 0 ? f.box.max[k] : f.box.min[k]) - target[k]) / dir[k]);
+      return Math.max(0, t === Infinity ? 0 : t) + f.diag * 0.03;
+    };
+    const draw = () => {
+      pending = false; if (!alive) return;
+      const w = canvas.clientWidth, hh = canvas.clientHeight; if (!w || !hh) return;
+      r.setSize(w, hh, false);
+      if (w / hh !== aspect) {
+        const first = !aspect; aspect = w / hh;
+        const k = fitD ? dist / fitD : 1;
+        fitD = fitDistance(f, f.back, FOV, aspect, 0.8);
+        dist = first ? fitD : fitD * k;
+      }
+      cam.aspect = aspect;
+      dir.setFromSphericalCoords(1, phi, theta);
+      dist = clamp(dist, minDist(), fitD * 3);
+      cam.position.copy(target).addScaledVector(dir, dist); cam.up.set(0, 1, 0); cam.lookAt(target);
+      cam.near = Math.max(0.001, dist * 0.02); cam.far = dist + f.diag * 6 + 1; cam.updateProjectionMatrix();
+      shoot(r, st.scene, cam, f);
+    };
+    const ask = () => { if (!pending && alive) { pending = true; requestAnimationFrame(draw); } };
+    const right = () => tmp.set(1, 0, 0).applyQuaternion(cam.quaternion);
+    const upv = () => tmp.set(0, 1, 0).applyQuaternion(cam.quaternion);
+    // move what is in view by dx, dy screen pixels, without letting the thing leave the screen
+    const pan = (dx, dy) => {
+      const perPx = (2 * dist * tanV) / Math.max(1, canvas.clientHeight);
+      target.addScaledVector(right(), -dx * perPx).addScaledVector(upv(), dy * perPx);
+      f.box.clampPoint(target, target); ask();
+    };
+    // zoom by k, keeping the spot under (sx, sy) (screen coordinates; the centre when left out) where it is
+    const zoomAt = (k, sx, sy) => {
+      const rc = canvas.getBoundingClientRect();
+      const mx = sx == null ? 0 : sx - (rc.left + rc.width / 2), my = sy == null ? 0 : sy - (rc.top + rc.height / 2);
+      const next = clamp(dist * k, minDist(), fitD * 3);
+      const g = (2 * tanV * (dist - next)) / Math.max(1, rc.height);
+      target.addScaledVector(right(), mx * g).addScaledVector(upv(), -my * g);
+      f.box.clampPoint(target, target);
+      dist = next; ask();
+    };
+    const zoomBy = k => zoomAt(k);
+    const reset = () => { theta = home.theta; phi = home.phi; dist = fitD; target.copy(f.c); ask(); };
+    const turn = (dx, dy) => { theta -= dx * 0.009; phi = clamp(phi - dy * 0.009, 0.12, Math.PI - 0.12); ask(); };
+    // touch: one finger turns; two fingers zoom into the spot between them and move it; double tap goes back.
+    // mouse: drag turns, shift-drag or right-drag moves, the wheel zooms into the pointer
+    const pts = new Map(); let last = null, lastTap = 0, moved = 0, panMouse = false;
+    const mid = () => { const [a, b] = [...pts.values()]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1])]; };
+    canvas.style.touchAction = 'none';
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('pointerdown', e => {
+      canvas.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size === 1) { moved = 0; panMouse = e.pointerType === 'mouse' && (e.shiftKey || e.button === 2); }
+      if (pts.size === 2) last = mid();
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!pts.has(e.pointerId)) return;
+      const [px, py] = pts.get(e.pointerId), dx = e.clientX - px, dy = e.clientY - py;
+      pts.set(e.pointerId, [e.clientX, e.clientY]); moved += Math.abs(dx) + Math.abs(dy);
+      if (pts.size === 1) { if (panMouse) pan(dx, dy); else turn(dx, dy); }
+      else if (pts.size === 2 && last) {
+        const m = mid();
+        pan(m[0] - last[0], m[1] - last[1]);
+        zoomAt(last[2] / Math.max(10, m[2]), m[0], m[1]);
+        last = m;
+      }
+    });
+    const up = e => {
+      if (!pts.delete(e.pointerId)) return;
+      if (pts.size === 0 && moved < 8) { const now = performance.now(); if (now - lastTap < 320) reset(); lastTap = now; }
+      if (pts.size < 2) last = null;
+      // the finger left on the glass carries on turning from where it is, and is no tap
+      if (pts.size === 1) moved = 99;
+    };
+    canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
+    const ro = new ResizeObserver(ask); ro.observe(canvas);
+    ask();
+    return {
+      zoom: zoomBy, reset,
+      state: () => ({ dist, fitD, theta, phi, target: target.toArray(), w: canvas.width, h: canvas.height }),
+      // share of the view the thing itself covers (read right after drawing, while the frame is still there)
+      coverage() {
+        draw(); const t = document.createElement('canvas'); t.width = t.height = 64; const g = t.getContext('2d');
+        g.drawImage(canvas, 0, 0, 64, 64); const d = g.getImageData(0, 0, 64, 64).data; let n = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i] > 160) n++;
+        return n / 4096;
+      },
+      close() { if (!alive) return; alive = false; ro.disconnect(); f.restore(); st.dispose(); r.dispose(); r.forceContextLoss?.(); canvas.remove(); },
+    };
+  }
+
   destroy() { this.stop(); this.unload(); this.dropPost(); this.ro.disconnect(); window.removeEventListener('keydown', this.keys); this.renderer.dispose(); this.canvas.remove(); }
 }
 
 function isVisible(m) { let p = m; while (p) { if (!p.visible) return false; p = p.parent; } return true; }
+
+// A room built off screen for pictures of single things: lit like the room, see-through background,
+// things that can be taken put back in place, world matrices ready (nothing has been rendered yet).
+function stageRoom(r, roomId) {
+  const scene = new THREE.Scene();
+  const room = buildRoom(roomId, { THREE, scene, engine: null, quality: 'med', thumbs: true, aniso: r.capabilities.getMaxAnisotropy() });
+  const pm = new THREE.PMREMGenerator(r);
+  scene.environment = pm.fromScene(room.envScene || new THREE.Scene(), 0.04).texture; scene.environmentIntensity = 0.8;
+  scene.background = null;
+  for (const o of room.objects) if (o.acts?.take && o.st.take) o.acts.take.apply(false, o, null, { instant: true });
+  scene.updateMatrixWorld(true);
+  const dispose = () => {
+    scene.traverse(n => { if (n.geometry) n.geometry.dispose(); if (n.material) [].concat(n.material).forEach(m => m.dispose()); });
+    pm.dispose();
+  };
+  return { scene, room, dispose };
+}
+// Hide everything but this thing (restore() puts the room back) and work out how to look at it.
+// What it belongs to (the car around a hood, the stove under a burner, the bed under a pillow) stays as a faint
+// gray ghost on layer 1, so a part is not shown as a loose slab nobody can place. ok is false when it would make
+// no picture: a lawn, the sky or a whole wall.
+const GHOST = 1;
+let ghostMat = null;
+function isolate(scene, o) {
+  const subj = o.whole || o.g;
+  let ctx = o.ctx || null;
+  if (!ctx) { let p = subj.parent; while (p && p !== scene && !p.userData.isObj) p = p.parent; if (p && p !== scene) ctx = p; }
+  const vis = new Map(), mats = new Map(), masks = new Map();
+  scene.traverse(n => { if (n !== scene && !n.isLight) vis.set(n, n.visible); });
+  scene.traverse(n => { if (n !== scene && !n.isLight) n.visible = false; });
+  const showPath = g => { let p = g; while (p && p !== scene) { p.visible = true; p = p.parent; } };
+  // the thing (even one hidden until something opens, like the engine under the hood), its ancestors
+  // (not their other meshes) and its own parts as they normally are
+  if (ctx) {
+    showPath(ctx);
+    ghostMat ||= new THREE.MeshBasicMaterial({ color: '#7d8794', opacity: 0.32, toneMapped: false,
+      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor });
+    const inSubj = new Set(); subj.traverse(n => inSubj.add(n));
+    ctx.traverse(n => {
+      if (inSubj.has(n)) return;
+      n.visible = vis.get(n) ?? true;
+      if (n.isMesh) { mats.set(n, n.material); masks.set(n, n.layers.mask); n.material = ghostMat; n.layers.set(GHOST); }
+    });
+  }
+  showPath(subj);
+  subj.traverse(n => { n.visible = vis.get(n) ?? true; });
+  subj.visible = true;
+  const restore = () => {
+    for (const [n, v] of vis) n.visible = v;
+    for (const [n, m] of mats) n.material = m;
+    for (const [n, k] of masks) n.layers.mask = k;
+  };
+  const box = new THREE.Box3();
+  subj.traverse(n => { if (n.isMesh && n.visible && isVisible(n)) box.expandByObject(n); });
+  if (box.isEmpty()) box.setFromObject(subj);
+  const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  const back = (o.front || new THREE.Vector3(0.45, 0.35, 1)).clone().normalize().applyQuaternion(o.g.getWorldQuaternion(new THREE.Quaternion()));
+  const up0 = Math.abs(back.y) > 0.95 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
+  const right = new THREE.Vector3().crossVectors(up0, back).normalize(), up = new THREE.Vector3().crossVectors(back, right).normalize();
+  return { ok: !box.isEmpty() && Math.max(s.x, s.y, s.z) <= 7, restore, box, c, s, diag: s.length(), back, right, up, ghosts: mats.size > 0 };
+}
+// Draw the ghost first and the thing over it, so the ghost never hides any of the thing.
+function shoot(r, scene, cam, f) {
+  if (!f.ghosts) { cam.layers.set(0); r.render(scene, cam); return; }
+  r.autoClear = false; r.clear();
+  cam.layers.set(GHOST); r.render(scene, cam);
+  r.clearDepth();
+  cam.layers.set(0); r.render(scene, cam);
+  r.autoClear = true;
+}
+// The closest camera distance (along dir from the centre) at which every corner of the box fits the frame.
+function fitDistance(f, dir, fov, aspect, fill) {
+  const d = dir.clone().normalize();
+  const up0 = Math.abs(d.y) > 0.95 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
+  const right = new THREE.Vector3().crossVectors(up0, d).normalize(), up = new THREE.Vector3().crossVectors(d, right).normalize();
+  const tv = Math.tan((fov * Math.PI) / 360) * fill, th = tv * aspect, v = new THREE.Vector3();
+  let D = 0;
+  for (let k = 0; k < 8; k++) {
+    v.set(k & 1 ? f.box.max.x : f.box.min.x, k & 2 ? f.box.max.y : f.box.min.y, k & 4 ? f.box.max.z : f.box.min.z).sub(f.c);
+    D = Math.max(D, v.dot(d) + Math.max(Math.abs(v.dot(right)) / th, Math.abs(v.dot(up)) / tv));
+  }
+  return D;
+}
 // a visible, not see-through surface (glass, steam and invisible hit areas don't hide what is behind them)
 function solid(m) { const mt = m.material; return isVisible(m) && !(mt && !Array.isArray(mt) && mt.transparent && mt.opacity < 0.9); }
 export { THREE };

@@ -220,11 +220,33 @@ async function driveSession(p, max = 60) {
   // pictures for review: the first picture of a call used to be framed on the wrong spot (blank)
   const pics = await p.evaluate(async () => {
     const { Engine } = await import('./js/engine.js');
-    const drawn = async src => { if (!src) return 0; const img = new Image(); img.src = src; await img.decode(); const c = document.createElement('canvas'); c.width = c.height = 48; const g = c.getContext('2d'); g.drawImage(img, 0, 0, 48, 48); const d = g.getImageData(0, 0, 48, 48).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n++; return Math.round(n / 23.04); };
+    const drawn = async src => { if (!src) return 0; const img = new Image(); img.src = src; await img.decode(); const c = document.createElement('canvas'); c.width = c.height = 48; const g = c.getContext('2d'); g.drawImage(img, 0, 0, 48, 48); const d = g.getImageData(0, 0, 48, 48).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 160) n++; return Math.round(n / 23.04); };
     const a = await Engine.thumbs('bathroom', ['ba_toilet'], 128), b = await Engine.thumbs('garage', ['g_engine', 'g_headlights'], 128), c = await Engine.thumbs('kitchen', ['k_magnet'], 128);
     return { toilet: await drawn(a.ba_toilet), engine: await drawn(b.g_engine), magnet: c.k_magnet === null ? 'none' : await drawn(c.k_magnet) };
   });
   ok('review pictures: first picture drawn, hidden parts shown, unreadable ones left out', pics.toilet >= 15 && pics.engine >= 15 && pics.magnet === 'none', JSON.stringify(pics));
+  // a picture opens in 3D: drawn at the screen's own resolution, zooms toward the fingers, closes cleanly
+  await p.evaluate(() => { const I = window.__ie4d; I.session.run([{ w: I.words().find(w => w.id === 'toilet'), stage: 'rec' }]); });
+  await p.waitForSelector('.pic.zoomable img', { timeout: 30000 });
+  await p.locator('.pic.zoomable').tap();
+  await p.waitForFunction(() => window.__ie4d.viewer?.ctl, null, { timeout: 30000 });
+  await p.waitForTimeout(400);
+  const vbox = await p.locator('.viewer-gl').boundingBox();
+  const v0 = await p.evaluate(() => { const c = document.querySelector('.viewer-gl'), s = window.__ie4d.viewer.ctl.state(); return { w: c.width, want: Math.round(c.clientWidth * Math.min(devicePixelRatio, 3)), d: s.dist / s.fitD }; });
+  const shown = await p.evaluate(() => Math.round(window.__ie4d.viewer.ctl.coverage() * 100));
+  // pinch outward with two fingers left of the centre: closer, and the spot between the fingers moves into view
+  const cdp = await p.context().newCDPSession(p);
+  const tx = vbox.x + vbox.width * 0.3, ty = vbox.y + vbox.height * 0.4;
+  const touch = (type, ps) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: ps.map(([x, y], i) => ({ x, y, id: i + 1 })) });
+  await touch('touchStart', [[tx - 20, ty], [tx + 20, ty]]);
+  for (let k = 1; k <= 8; k++) { await touch('touchMove', [[tx - 20 - k * 10, ty], [tx + 20 + k * 10, ty]]); await p.waitForTimeout(16); }
+  await touch('touchEnd', []);
+  await p.waitForTimeout(300);
+  const v1 = await p.evaluate(() => { const c = window.__ie4d.viewer.ctl, s = c.state(); return { d: s.dist / s.fitD, cover: Math.round(c.coverage() * 100) }; });
+  await p.locator('.viewer-top .icon-btn').tap(); await p.waitForTimeout(300);
+  const gone = await p.evaluate(() => !document.querySelector('.viewer') && !window.__ie4d.viewer && !!document.querySelector('.ex .answer'));
+  ok('3D picture: opens full screen at the screen\'s resolution, pinch zooms in, closes back to the exercise',
+    v0.w === v0.want && Math.abs(v0.d - 1) < 0.01 && shown >= 8 && v1.d < 0.6 && v1.cover > shown && gone, JSON.stringify({ v0, shown, d1: +v1.d.toFixed(2), cover1: v1.cover, gone }));
   // 5) persistence after reload
   await p.waitForTimeout(1200);
   const saved = await p.evaluate(() => Object.keys(window.__ie4d.store.s.words).length);

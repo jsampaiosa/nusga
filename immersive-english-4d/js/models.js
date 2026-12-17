@@ -509,25 +509,25 @@ function bedroom(K, R) {
   const frame = K.G(bed); K.RB(frame, 1.72, 0.32, 2.12, 0.03, frameM, 0, 0.05, 1.06);
   for (const [a, b] of [[-0.8, 0.1], [0.8, 0.1], [-0.8, 2.08], [0.8, 2.08]]) K.B(frame, 0.08, 0.08, 0.08, frameM, a, 0, b);
   K.merge(frame);
-  R.add('b_bed', 'bed', frame, {}, { say: 'the bed' });
+  R.add('b_bed', 'bed', frame, {}, { say: 'the bed', whole: bed });
   const hb = K.G(bed); K.RB(hb, 1.82, 1.15, 0.09, 0.03, K.m('#7a5a8c', { r: 0.9 }), 0, 0.1, 0.05);
-  R.add('b_headboard', 'headboard', hb);
+  R.add('b_headboard', 'headboard', hb, {}, { ctx: bed, front: new K.THREE.Vector3(0.45, 1.15, 1) });
   const mat = K.G(bed); K.RB(mat, 1.62, 0.22, 2.0, 0.06, K.m('#f3f1ea', { r: 0.9 }), 0, 0.37, 1.07);
-  R.add('b_mattress', 'mattress', mat);
+  R.add('b_mattress', 'mattress', mat, {}, { ctx: bed });
   const sheetsG = K.G(bed); const sheetM = K.m('#bcd6f0', { r: 0.95 }).clone(); const sheet = K.B(sheetsG, 1.64, 0.02, 2.02, sheetM, 0, 0.59, 1.07);
   const sheetCols = ['#bcd6f0', '#f2c6c2', '#cfe8c8', '#f3e1b5'];
-  R.add('b_sheets', 'sheets', sheetsG, { change: A.once('Change the sheets', (o, eng) => { o.ci = ((o.ci || 0) + 1) % sheetCols.length; sheetM.color.set(sheetCols[o.ci]); if (eng) { bob(eng, sheetsG, 0.08, 2); } }, { s: 'whoosh' }) });
+  R.add('b_sheets', 'sheets', sheetsG, { change: A.once('Change the sheets', (o, eng) => { o.ci = ((o.ci || 0) + 1) % sheetCols.length; sheetM.color.set(sheetCols[o.ci]); if (eng) { bob(eng, sheetsG, 0.08, 2); } }, { s: 'whoosh' }) }, { ctx: bed });
   const pil = K.G(bed); const pm = K.m('#ffffff', { r: 0.95 });
   const p1 = K.RB(pil, 0.62, 0.15, 0.4, 0.07, pm, -0.4, 0.6, 0.32), p2 = K.RB(pil, 0.62, 0.15, 0.4, 0.07, pm, 0.4, 0.6, 0.32);
-  R.add('b_pillow', 'pillow', pil);
+  R.add('b_pillow', 'pillow', pil, {}, { ctx: bed });
   const com = K.G(bed, 0, 0, 0); const comM = K.m('#8f74c9', { r: 0.95 });
   const comBody = K.RB(com, 1.7, 0.09, 1.45, 0.04, comM, 0, 0.6, 1.33);
   const comLip = K.B(com, 1.72, 0.3, 0.06, comM, 0, 0.33, 2.07);
-  const blanket = K.G(bed); K.RB(blanket, 1.66, 0.09, 0.34, 0.04, K.m('#e5b55a', { r: 1 }), 0, 0.69, 1.82); R.add('b_blanket', 'blanket', blanket);
+  const blanket = K.G(bed); K.RB(blanket, 1.66, 0.09, 0.34, 0.04, K.m('#e5b55a', { r: 1 }), 0, 0.69, 1.82); R.add('b_blanket', 'blanket', blanket, {}, { ctx: bed });
   // "make the bed": messy = comforter twisted and pulled aside
   const messy = { x: 0.32, y: 0, z: 0.25, ry: 0.28 };
   R.add('b_comforter', 'comforter', com, { make: { type: 'toggle', labels: ['Make the bed', 'Mess up the bed'], full: true,
-    apply(v, o, eng, opts) { snd(eng, opts, 'whoosh'); tw(eng, com.position, { x: v ? 0 : messy.x, z: v ? 0 : messy.z }, 600, opts); tw(eng, com.rotation, { y: v ? 0 : messy.ry }, 600, opts); tw(eng, p1.rotation, { z: v ? 0 : 0.3 }, 500, opts); } } }, { say: 'the comforter' });
+    apply(v, o, eng, opts) { snd(eng, opts, 'whoosh'); tw(eng, com.position, { x: v ? 0 : messy.x, z: v ? 0 : messy.z }, 600, opts); tw(eng, com.rotation, { y: v ? 0 : messy.ry }, 600, opts); tw(eng, p1.rotation, { z: v ? 0 : 0.3 }, 500, opts); } } }, { say: 'the comforter', ctx: bed });
   com.position.set(messy.x, 0, messy.z); com.rotation.y = messy.ry; p1.rotation.z = 0.3;
   // nightstand with drawer, lamp and alarm clock
   const ns = K.G(r, 1.25, 0, -2.25);

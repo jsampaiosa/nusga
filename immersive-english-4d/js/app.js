@@ -151,6 +151,49 @@ function thumbs(room, ids) {
   return thumbChain.then(() => Object.fromEntries(ids.map(id => [id, thumbCache[id]])));
 }
 
+// A review picture opened in 3D, full screen: the thing is drawn live, so it can be turned and zoomed
+// at the screen's own resolution instead of enlarging a small image.
+let viewer = null;
+function openViewer(w) {
+  if (viewer || !w?.obj) return;
+  const back = document.activeElement;
+  const stage = h('div', { class: 'viewer-stage' }, h('p', { class: 'viewer-msg' }, t('viewerLoading')));
+  let ctl = null;
+  const btn = (label, txt, fn, cls = '') => h('button', { class: 'btn ' + cls, 'aria-label': label, disabled: true, onclick: () => ctl && fn(ctl) }, txt);
+  const tools = [btn(t('zoomOut'), '−', c => c.zoom(1.35), 'zoom-step'), btn(t('recenter'), t('recenter'), c => c.reset()), btn(t('zoomIn'), '+', c => c.zoom(1 / 1.35), 'zoom-step')];
+  const closeBtn = h('button', { class: 'icon-btn', 'aria-label': t('close'), onclick: () => close() }, icon('close'));
+  const el = h('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': w.en },
+    h('div', { class: 'viewer-top' }, h('div', { class: 'wordline' }, h('b', { lang: 'en' }, w.en), h('span', { class: 'ipa' }, `/${w.ipa}/`)), closeBtn),
+    stage,
+    h('div', { class: 'viewer-bar' }, tools),
+    h('p', { class: 'viewer-tip' }, t('viewerTip')));
+  const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+  const close = () => {
+    if (!viewer) return;
+    viewer = null; ctl?.close(); ctl = null; el.remove();
+    document.removeEventListener('keydown', onKey, true); window.removeEventListener('hashchange', close);
+    if (back?.isConnected && !/input|textarea/i.test(back.tagName)) back.focus?.({ preventScroll: true });
+  };
+  viewer = { close, get ctl() { return ctl; } };
+  document.addEventListener('keydown', onKey, true); window.addEventListener('hashchange', close);
+  document.body.append(el);
+  closeBtn.focus({ preventScroll: true });
+  (async () => {
+    try {
+      const { Engine } = await engineModule();
+      if (viewer?.close !== close) return;
+      const c = await Engine.viewer(stage, w.room, w.obj);
+      if (viewer?.close !== close) { c?.close(); return; }
+      if (!c) throw new Error('nothing to show');
+      ctl = c; stage.querySelector('.viewer-msg')?.remove();
+      for (const b of tools) b.disabled = false;
+    } catch (e) {
+      console.warn('3D viewer unavailable', e);
+      fill(stage, h('p', { class: 'viewer-msg' }, t('viewerFail')));
+    }
+  })();
+}
+
 // ---------------- shell ----------------
 let current = '';
 function buildShell() {
@@ -275,7 +318,7 @@ function floorPlan() {
 // ---------------- review (all rooms) ----------------
 function practiceCtx(extra) {
   return {
-    store, words: W, wordsById: byId, objW, imm, thumbs, tutor, commit, logError,
+    store, words: W, wordsById: byId, objW, imm, thumbs, view3d: openViewer, tutor, commit, logError,
     tutorError: e => tutorError(e, getLang()), engine: null, roomId: null, ...extra,
   };
 }
@@ -1024,7 +1067,7 @@ function placeLabels() {
 }
 
 // test/debug handle (used by the automated tests; harmless for users)
-window.__ie4d = { get engine() { return engine; }, get store() { return store; }, get session() { return session || reviewSession; }, get mission() { return mission; },
+window.__ie4d = { get engine() { return engine; }, get store() { return store; }, get session() { return session || reviewSession; }, get mission() { return mission; }, get viewer() { return viewer; },
   runCommand, pick, startMission: id => startMission(allMissions().find(m => m.id === id)), setSheet, placeLabels, words: () => W, tutor: () => tutor };
 
 boot();

@@ -129,6 +129,15 @@ export class Practice {
       if (!m?.[w.obj]) return none();
       box.classList.remove('loading');
       box.append(h('img', { src: m[w.obj], alt: '' }));
+      // a tap opens the thing in 3D: it can be turned and zoomed without ever turning blurry
+      if (this.ctx.view3d) {
+        box.classList.add('zoomable'); box.setAttribute('role', 'button'); box.tabIndex = 0;
+        box.setAttribute('aria-label', t('zoomPic'));
+        box.append(h('span', { class: 'zoom-badge', 'aria-hidden': 'true' }, icon('zoom')));
+        const open = () => this.ctx.view3d(w);
+        box.addEventListener('click', open);
+        box.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+      }
     }).catch(none);
     return box;
   }
