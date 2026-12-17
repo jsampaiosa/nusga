@@ -43,7 +43,17 @@ export class Practice {
   }
   run(items) {
     this.items = items; this.i = 0; this.results = []; this.retried.clear(); this.xp0 = this.ctx.store.s.profile.xp;
+    this.prefetch(items);
     this.show();
+  }
+  // Pictures for the whole session at once, in session order: one room build per room instead of one per word.
+  prefetch(items) {
+    const byRoom = new Map();
+    for (const { w } of items) if (w?.obj && this.hasPic(w) && !this.inRoom(w)) {
+      if (!byRoom.has(w.room)) byRoom.set(w.room, new Set());
+      byRoom.get(w.room).add(w.obj);
+    }
+    for (const [room, ids] of byRoom) this.ctx.thumbs?.(room, [...ids])?.catch?.(() => {});
   }
 
   destroy() {
@@ -67,11 +77,37 @@ export class Practice {
       h('button', { class: 'icon-btn', 'aria-label': t('close'), onclick: () => this.exit() }, icon('close')));
     const bar = h('div', { class: 'bar' }, h('i', { style: { width: `${(this.i / Math.max(1, total)) * 100}%` } }));
     this.fb = h('div', { class: 'ex-fb', 'aria-live': 'polite' });
-    this.actions = h('div', { class: 'ex-actions' }, actions);
+    this.frameNo = (this.frameNo || 0) + 1;
+    // With an answer field, its buttons go right beside it (Check) and just above it (Hint, I don't know):
+    // on a phone the keyboard covers everything under the field, so buttons at the bottom were out of reach.
+    let foot = actions;
+    const field = body.querySelector?.('.answer');
+    if (field) {
+      const list = [actions].flat(Infinity).filter(Boolean);
+      const go = list.find(b => b.classList?.contains('primary'));
+      const tools = list.filter(b => b !== go);
+      const row = h('div', { class: 'answer-row' });
+      field.replaceWith(row); row.append(field);
+      if (go) { go.classList.add('go'); row.append(go); }
+      if (tools.length) row.before(h('div', { class: 'answer-tools' }, tools));
+      foot = [];
+    }
+    this.actions = h('div', { class: 'ex-actions' }, foot);
     fill(this.host, h('div', { class: 'ex' + (compact ? ' compact' : '') }, h('div', { class: 'ex-main' }, top, bar, h('div', { class: 'ex-body' }, body), this.fb), this.actions));
     this.t0 = performance.now();
   }
-  setActions(...btns) { fill(this.actions, ...btns.flat().filter(Boolean)); }
+  setActions(...btns) {
+    this.host.querySelectorAll('.answer-tools, .answer-row > .btn, .nudge').forEach(n => n.remove());
+    fill(this.actions, ...btns.flat().filter(Boolean));
+  }
+  // Check with an empty field: say so where it can be seen (above the field, never under the keyboard).
+  needAnswer(input, key) {
+    let n = this.host.querySelector('.nudge');
+    if (!n) { n = h('p', { class: 'nudge', role: 'status' }); (input.closest('.answer-row') || input).before(n); }
+    n.textContent = t(key);
+    input.classList.remove('shake'); void input.offsetWidth; input.classList.add('shake');
+    input.focus();
+  }
   nextBtn() { const b = h('button', { class: 'btn primary', onclick: () => this.next() }, t('next')); setTimeout(() => b.focus({ preventScroll: true }), 30); return b; }
   audio(text, opts = {}) {
     return h('span', { class: 'audio' },
@@ -82,18 +118,18 @@ export class Practice {
   answerInput(ph = t('typeHere'), multi = false) {
     const a = { class: 'answer', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', lang: 'en', enterkeyhint: 'done', placeholder: ph, 'aria-label': ph };
     const el = multi ? h('textarea', { ...a, rows: 2 }) : h('input', { ...a, type: 'text' });
-    el.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.onEnter?.(); } });
+    el.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.keyCode === 13) && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.onEnter?.(); } });
     setTimeout(() => el.focus({ preventScroll: true }), 60);
     return el;
   }
-  async picture(w, cls = 'pic') {
+  async picture(w, cls = 'pic', onNone) {
     const box = h('div', { class: cls + ' loading' });
-    const room = w.room;
-    this.ctx.thumbs(room, [w.obj]).then(m => {
+    const none = () => { box.classList.remove('loading'); box.classList.add('none'); onNone?.(); };
+    this.ctx.thumbs(w.room, [w.obj]).then(m => {
+      if (!m?.[w.obj]) return none();
       box.classList.remove('loading');
-      if (m?.[w.obj]) box.append(h('img', { src: m[w.obj], alt: '' }));
-      else box.classList.add('none');
-    }).catch(() => { box.classList.remove('loading'); box.classList.add('none'); });
+      box.append(h('img', { src: m[w.obj], alt: '' }));
+    }).catch(none);
     return box;
   }
   exampleIndex(w) {
@@ -160,20 +196,23 @@ export class Practice {
     const input = this.answerInput();
     const hintBox = h('p', { class: 'hintbox' });
     const body = h('div', null, h('p', { class: 'q' }, t('q_rec')), inRoom ? null : h('div', { class: 'pic-slot' }), hintBox, input);
+    let fno = 0;
     if (inRoom) { this.ctx.engine.focusOn(w.obj); }
-    else this.picture(w).then(v => body.querySelector('.pic-slot')?.replaceWith(v));
+    else this.picture(w, 'pic', () => { if (this.frameNo === fno && !this.fb.childElementCount) this.recCloze(it); })
+      .then(v => body.querySelector('.pic-slot')?.replaceWith(v));
     const hint = () => {
       hints++;
       if (hints === 1) hintBox.textContent = w.en.split('').map((c, i) => (i === 0 || c === ' ' || c === '-' ? c : '_')).join(' ');
       else if (hints === 2) { hintBox.textContent += '   ·   ' + (this.ctx.imm() ? w.def : w.pt); }
       else speak(w.en);
     };
-    const check = () => this.checkTyped(it, input.value, { hints, onEmpty: () => input.focus() });
+    const check = () => this.checkTyped(it, input.value, { hints, onEmpty: () => this.needAnswer(input, 'typeFirst') });
     this.onEnter = check;
     this.frame('rec', body, [
       h('button', { class: 'btn ghost', onclick: hint }, icon('hint'), t('hint')),
       h('button', { class: 'btn ghost', onclick: () => this.checkTyped(it, '', { hints, giveUp: true }) }, t('dontKnow')),
       h('button', { class: 'btn primary', onclick: check }, t('check'))]);
+    fno = this.frameNo;
     if (inRoom) setTimeout(() => this.ctx.engine?.select(w.obj), 450);
   }
   recCloze(it) {
@@ -193,7 +232,7 @@ export class Practice {
       else if (hints === 2) hintBox.textContent += '   ·   ' + (this.ctx.imm() ? w.def : w.pt);
       else speak(target);
     };
-    const check = () => this.checkTyped(it, input.value, { hints, alsoOk: cz?.answer, ctxIndex: ci, onEmpty: () => input.focus() });
+    const check = () => this.checkTyped(it, input.value, { hints, alsoOk: cz?.answer, ctxIndex: ci, onEmpty: () => this.needAnswer(input, 'typeFirst') });
     this.onEnter = check;
     this.frame('rec', body, [
       h('button', { class: 'btn ghost', onclick: hint }, icon('hint'), t('hint')),
@@ -289,10 +328,16 @@ export class Practice {
       const b = h('button', { class: 'pic-opt loading', dataset: { id: x.id }, 'aria-label': 'picture', onclick: () => choose(x, b) });
       grid.append(b);
     }
+    const fno = this.frameNo + 1;   // the frame drawn just below
+    const fallback = () => { if (this.frameNo === fno && !done) this.compCloze(it); };
     this.ctx.thumbs(w.room, opts.map(x => x.obj)).then(m => {
-      grid.querySelectorAll('button').forEach((b, i) => { b.classList.remove('loading'); const src = m?.[opts[i].obj]; if (src) b.append(h('img', { src, alt: '' })); });
-      if (!m || !m[w.obj]) this.compCloze(it);
-    }).catch(() => this.compCloze(it));
+      grid.querySelectorAll('button').forEach((b, i) => {
+        b.classList.remove('loading');
+        const src = m?.[opts[i].obj];
+        if (src) b.append(h('img', { src, alt: '' })); else if (opts[i] !== w) b.remove();
+      });
+      if (!m?.[w.obj] || grid.children.length < 2) fallback();
+    }).catch(fallback);
     const body = h('div', null, h('p', { class: 'q' }, t('q_comp_tap')), h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: () => speak(phrase) }, icon('speaker'), t('replay')),
       h('button', { class: 'btn', onclick: () => speak(phrase, { slow: true }) }, icon('slow'), t('slow'))), textBox, grid);
@@ -311,7 +356,7 @@ export class Practice {
     const body = h('div', null, h('p', { class: 'q' }, t('q_comp_cloze')), h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: () => speak(en, { speaker: 1 }) }, icon('speaker'), t('replay')),
       h('button', { class: 'btn', onclick: () => speak(en, { slow: true, speaker: 1 }) }, icon('slow'), t('slow'))), shown, hintBox, input);
-    const check = () => this.checkTyped(it, input.value, { hints, alsoOk: cz?.answer, ctxIndex: ci, onEmpty: () => input.focus() });
+    const check = () => this.checkTyped(it, input.value, { hints, alsoOk: cz?.answer, ctxIndex: ci, onEmpty: () => this.needAnswer(input, 'typeFirst') });
     this.onEnter = check;
     this.frame('comp', body, [
       h('button', { class: 'btn ghost', onclick: () => { hints++; const a = cz ? cz.answer : w.en; hintBox.textContent = a[0] + ' ' + a.slice(1).replace(/[^ -]/g, '_ '); } }, icon('hint'), t('hint')),
@@ -343,7 +388,7 @@ export class Practice {
     const models = imm ? w.ex.map(e => e[0]) : [en];
     const check = () => {
       const val = input.value.trim();
-      if (!val) { input.focus(); return; }
+      if (!val) { this.needAnswer(input, 'typeFirstProd'); return; }
       this.onEnter = null;
       const r = checkSentence(val, w, models);
       const ms = performance.now() - this.t0;
@@ -459,7 +504,7 @@ export class Practice {
         })
         .finally(() => { micBtn.classList.remove('on'); micBtn.lastChild.textContent = t('tapMic'); });
     };
-    const kbCheck = () => { if (!kbInput.value.trim()) return kbInput.focus(); show({ text: kbInput.value, confidence: null, durationMs: null, alternatives: [] }); };
+    const kbCheck = () => { if (!kbInput.value.trim()) return this.needAnswer(kbInput, 'typeFirstSpeak'); show({ text: kbInput.value, confidence: null, durationMs: null, alternatives: [] }); };
     if (kbInput) this.onEnter = kbCheck;
     const acts = mode === 'keyboard'
       ? [h('button', { class: 'btn ghost', onclick: () => { this.record(it, 1, { ctxIndex: ci, self: true }); this.next(); } }, t('selfRetry')),

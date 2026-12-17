@@ -64,8 +64,10 @@ revisão sorteia a etapa, puxando para a habilidade mais fraca. Revisões giram 
 1. Palavras: edite `tools/vocab_source.txt` (formato descrito no topo do arquivo) e rode
    `python3 tools/build_vocab.py`. Para usar uma lista própria, basta substituir o
    conteúdo mantendo o formato; o resto do app se adapta. Um `*` no fim do objeto (ex.: `ba_floor*`)
-   marca superfícies grandes (chão, parede, céu): elas não viram exercício de foto fora do ambiente,
-   porque a miniatura não mostraria nada reconhecível.
+   marca superfícies grandes (chão, parede, céu) e conjuntos espalhados (faróis, bancada): elas não
+   viram exercício de foto fora do ambiente, porque a miniatura não mostraria nada reconhecível.
+   O app também descarta sozinho a miniatura de algo muito grande (mais de 7 m) ou que ocupe menos
+   de 2,5% do quadro (ímãs, tachinhas, varal de luzes); nesses casos o exercício usa uma frase.
 2. Ambiente novo: entrada em `js/rooms.js`, função construtora em `js/models.js` e palavras com
    `@ <id>` no arquivo de vocabulário. Depois, regenere `data/objects.json` (o teste e2e confere).
 

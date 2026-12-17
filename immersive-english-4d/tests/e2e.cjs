@@ -73,12 +73,12 @@ async function driveSession(p, max = 60) {
     if (st.kind === 'done' || st.kind === 'none') return seen;
     seen[st.kind] = (seen[st.kind] || 0) + 1;
     if (st.kind === 'intro') { await p.click('.ex-actions .btn.primary'); continue; }
-    if (st.kind === 'type') { await p.fill('input.answer', st.en); await p.click('.ex-actions .btn.primary'); }
-    else if (st.kind === 'prod') { await p.fill('textarea.answer', st.ex[0]); await p.click('.ex-actions .btn.primary'); }
+    if (st.kind === 'type') { await p.fill('input.answer', st.en); await p.click('.answer-row .btn.primary'); }
+    else if (st.kind === 'prod') { await p.fill('textarea.answer', st.ex[0]); await p.click('.answer-row .btn.primary'); }
     else if (st.kind === 'pics') { await p.waitForSelector('.pic-opt img', { timeout: 15000 }).catch(() => {}); await p.click(`.pic-opt[data-id="${st.id}"]`); }
     else if (st.kind === 'tap') { await p.evaluate(obj => window.__ie4d.session.handlePick(obj), st.obj); }
     else if (st.kind === 'mic') { await p.click('.mic'); await p.waitForSelector('.speech-result .verdict', { timeout: 8000 }); }
-    else if (st.kind === 'kbspeak') { const say = await p.textContent('.say'); await p.fill('input.answer', say); await p.click('.ex-actions .btn.primary'); await p.waitForSelector('.speech-result .verdict'); }
+    else if (st.kind === 'kbspeak') { const say = await p.textContent('.say'); await p.fill('input.answer', say); await p.click('.answer-row .btn.primary'); await p.waitForSelector('.speech-result .verdict'); }
     else { results.push('INFO unknown exercise ' + JSON.stringify(st)); return seen; }
     await p.waitForTimeout(150);
     const good = await p.evaluate(() => !!document.querySelector('.verdict.ok'));
@@ -197,11 +197,34 @@ async function driveSession(p, max = 60) {
     s.run([{ w: I.words().find(w => w.id === 'pillow'), stage: 'rec' }]);
     await new Promise(r => setTimeout(r, 300));
     document.querySelector('input.answer').value = 'blanket';
-    document.querySelector('.ex-actions .btn.primary').click();
+    document.querySelector('.answer-row .btn.primary').click();
     await new Promise(r => setTimeout(r, 200));
     return { confused: !!document.querySelector('.confusion'), requeued: s.items.length === 2, conf: I.store.s.words.pillow?.conf };
   });
   ok('wrong answer: confusion detected, recorded and the word comes back in the session', wrong.confused && wrong.requeued && wrong.conf?.blanket === 1, JSON.stringify(wrong));
+  // Check with an empty field: a message above the field (the phone keyboard covers what is below it);
+  // Check sits beside the field and Hint / I don't know above it
+  const empty = await p.evaluate(async () => {
+    const I = window.__ie4d; const s = I.session;
+    s.run([{ w: I.words().find(w => w.id === 'pillow'), stage: 'rec' }]);
+    await new Promise(r => setTimeout(r, 200));
+    const row = document.querySelector('.answer-row'), field = row.querySelector('.answer'), go = row.querySelector('.btn.primary');
+    go.click();
+    await new Promise(r => setTimeout(r, 100));
+    const nudge = document.querySelector('.nudge'), tools = document.querySelector('.answer-tools');
+    const fr = field.getBoundingClientRect(), gr = go.getBoundingClientRect();
+    return { nudge: nudge?.textContent || '', nudgeAbove: !!nudge && nudge.getBoundingClientRect().bottom <= fr.top + 1, besides: Math.abs(gr.top - fr.top) < 8 && gr.left >= fr.right,
+      toolsAbove: !!tools && tools.getBoundingClientRect().bottom <= fr.top + 1, recorded: !!document.querySelector('.ex-fb .verdict') };
+  });
+  ok('empty answer: a message above the field, nothing recorded; Check beside the field, other buttons above it', empty.nudge && empty.nudgeAbove && empty.besides && empty.toolsAbove && !empty.recorded, JSON.stringify(empty));
+  // pictures for review: the first picture of a call used to be framed on the wrong spot (blank)
+  const pics = await p.evaluate(async () => {
+    const { Engine } = await import('./js/engine.js');
+    const drawn = async src => { if (!src) return 0; const img = new Image(); img.src = src; await img.decode(); const c = document.createElement('canvas'); c.width = c.height = 48; const g = c.getContext('2d'); g.drawImage(img, 0, 0, 48, 48); const d = g.getImageData(0, 0, 48, 48).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n++; return Math.round(n / 23.04); };
+    const a = await Engine.thumbs('bathroom', ['ba_toilet'], 128), b = await Engine.thumbs('garage', ['g_engine', 'g_headlights'], 128), c = await Engine.thumbs('kitchen', ['k_magnet'], 128);
+    return { toilet: await drawn(a.ba_toilet), engine: await drawn(b.g_engine), magnet: c.k_magnet === null ? 'none' : await drawn(c.k_magnet) };
+  });
+  ok('review pictures: first picture drawn, hidden parts shown, unreadable ones left out', pics.toilet >= 15 && pics.engine >= 15 && pics.magnet === 'none', JSON.stringify(pics));
   // 5) persistence after reload
   await p.waitForTimeout(1200);
   const saved = await p.evaluate(() => Object.keys(window.__ie4d.store.s.words).length);

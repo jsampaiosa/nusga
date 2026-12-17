@@ -654,31 +654,57 @@ export class Engine {
     const room = buildRoom(roomId, { THREE, scene, engine: null, quality: 'med', thumbs: true, aniso: r.capabilities.getMaxAnisotropy() });
     const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(room.envScene || new THREE.Scene(), 0.04).texture; scene.environmentIntensity = 0.8;
     scene.background = null;
-    const cam = new THREE.PerspectiveCamera(35, 1, 0.01, 50);
+    const FOV = 30, tanH = Math.tan((FOV * Math.PI) / 360), FILL = 0.88;
+    const cam = new THREE.PerspectiveCamera(FOV, 1, 0.01, 100);
     const out = {};
-    const tops = room.objects.map(o => o.g);
     for (const o of room.objects) if (o.acts?.take && o.st.take) o.acts.take.apply(false, o, null, { instant: true });
+    // Nothing has been rendered yet, so world matrices are stale: without this the first picture of every
+    // call was framed on the wrong spot and came out empty.
+    scene.updateMatrixWorld(true);
+    const v = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
+    // to measure how much of a picture is drawn: scattered little things (fridge magnets, string lights) come out
+    // as a few dots that nobody can name, so those get no picture either
+    const probe = document.createElement('canvas'); probe.width = probe.height = 48;
+    const pg = probe.getContext('2d', { willReadFrequently: true });
     for (const id of ids) {
       const o = room.objects.find(x => x.id === id); if (!o) continue;
       const vis = new Map();
       scene.traverse(n => { if (n !== scene && !n.isLight) vis.set(n, n.visible); });
       scene.traverse(n => { if (n !== scene && !n.isLight) n.visible = false; });
-      // show the object, its ancestors and its own meshes (not nested objects with other ids)
+      // show the object (even one hidden until something opens, like the engine under the hood),
+      // its ancestors (not their other meshes) and its own parts as they normally are
       let p = o.g; while (p && p !== scene) { p.visible = true; p = p.parent; }
       o.g.traverse(n => { n.visible = vis.get(n) ?? true; });
+      o.g.visible = true;
       const box = new THREE.Box3();
       o.g.traverse(n => { if (n.isMesh && n.visible && isVisible(n)) box.expandByObject(n); });
       if (box.isEmpty()) box.setFromObject(o.g);
       const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
-      const rad = Math.max(s.x, s.y, s.z) * 0.85 + 0.02;
-      const front = o.front || new THREE.Vector3(0.45, 0.35, 1);
-      const dir = front.clone().normalize();
-      const worldDir = dir.applyQuaternion(o.g.getWorldQuaternion(new THREE.Quaternion()));
-      cam.position.copy(c).add(worldDir.multiplyScalar(rad / Math.tan((35 * Math.PI) / 360)));
-      cam.lookAt(c);
+      // a lawn, the sky or a whole wall makes no picture: leave it out (the exercise then uses a sentence)
+      if (box.isEmpty() || Math.max(s.x, s.y, s.z) > 7) { out[id] = null; for (const [n, vv] of vis) n.visible = vv; continue; }
+      const back = (o.front || new THREE.Vector3(0.45, 0.35, 1)).clone().normalize().applyQuaternion(o.g.getWorldQuaternion(new THREE.Quaternion()));
+      const up0 = Math.abs(back.y) > 0.95 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
+      right.crossVectors(up0, back).normalize(); up.crossVectors(back, right).normalize();
+      // the closest distance at which every corner of the box fits in the frame
+      let D = 0;
+      for (let k = 0; k < 8; k++) {
+        v.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z).sub(c);
+        D = Math.max(D, v.dot(back) + Math.max(Math.abs(v.dot(right)), Math.abs(v.dot(up))) / (tanH * FILL));
+      }
+      const diag = s.length();
+      cam.position.copy(c).addScaledVector(back, D);
+      cam.up.copy(up); cam.lookAt(c);
+      cam.near = Math.max(0.005, D - diag); cam.far = D + diag + 1; cam.updateProjectionMatrix();
       r.render(scene, cam);
-      out[id] = canvas.toDataURL('image/webp', 0.85);
-      for (const [n, v] of vis) n.visible = v;
+      let drawn = 1;
+      try {
+        pg.clearRect(0, 0, 48, 48); pg.drawImage(canvas, 0, 0, 48, 48);
+        const px = pg.getImageData(0, 0, 48, 48).data; let n = 0;
+        for (let i = 3; i < px.length; i += 4) if (px[i] > 40) n++;
+        drawn = n / 2304;
+      } catch { /* cannot measure: keep the picture */ }
+      out[id] = drawn < 0.025 ? null : canvas.toDataURL('image/webp', 0.85);
+      for (const [n, vv] of vis) n.visible = vv;
     }
     scene.traverse(n => { if (n.geometry) n.geometry.dispose(); if (n.material) [].concat(n.material).forEach(m => m.dispose()); });
     pm.dispose(); r.dispose(); r.forceContextLoss?.();

@@ -182,6 +182,16 @@ input[type=range]{accent-color:var(--coral);min-height:44px}
 .q{font-weight:800;font-size:18px;margin:6px 0}
 .answer{width:100%;min-height:50px;padding:12px 14px;border-radius:12px;border:2px solid var(--line);background:var(--bg);font-size:18px;resize:none}
 .answer:focus{border-color:var(--coral);outline:none}
+.answer-row{display:flex;gap:8px;align-items:stretch}
+.answer-row>.answer{flex:1 1 auto;min-width:0}
+.answer-row>.btn.go{flex:none;padding-inline:16px}
+.answer-row>textarea.answer+.btn.go{align-self:flex-end;min-height:50px}
+.answer-tools{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;margin-bottom:-4px}
+.answer-tools .btn{min-height:40px;padding:8px 12px}
+.nudge{margin:0;color:var(--bad);font-weight:800;font-size:14px}
+.answer.shake{animation:shake .35s}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.ex-actions:empty{display:none}
 .hintbox{font-weight:800;letter-spacing:.06em;color:var(--st-rec);min-height:0;margin:0}
 .hintbox:empty{display:none}
 .cloze,.say{font-size:20px;font-weight:700;line-height:1.35}
