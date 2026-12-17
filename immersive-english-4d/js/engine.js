@@ -37,6 +37,8 @@ export class Engine {
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.05, 120);
     this.camera.rotation.order = 'YXZ';
     this.yaw = 0; this.pitch = 0; this.fov = 62;
+    // Screen area hidden by the app's panels (px). The view is centred in what stays visible.
+    this.inset = { top: 0, bottom: 0 }; this.insetT = { top: 0, bottom: 0 }; this.insetFn = null;
     this.scene = null; this.room = null;
     this.tweens = []; this.handlers = {};
     this.selected = null; this.highlight = null;
@@ -60,11 +62,43 @@ export class Engine {
     const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
     this.renderer.setSize(w, h, false);
     if (this.post) { this.post.composer.setPixelRatio(this.renderer.getPixelRatio()); this.post.composer.setSize(w, h); }
-    this.camera.aspect = w / h;
+    this.vw = w; this.vh = h;
     // keep a comfortable horizontal field of view on narrow phones
     this.baseFov = w / h < 0.75 ? 70 : 60;
-    this.camera.fov = this.fov = clamp(this.fov || this.baseFov, 28, 80);
-    this.camera.updateProjectionMatrix();
+    this.fov = clamp(this.fov || this.baseFov, 28, 80);
+    this.readInset(true);
+    this.updateProj();
+  }
+  // The app tells the engine which strips of the screen its panels cover (top bar, bottom sheet).
+  setInsetSource(fn) { this.insetFn = fn; this.readInset(); }
+  readInset(snap = false) {
+    const r = this.insetFn?.(); if (!r) return this.insetT;
+    const h = this.vh || 1, top = clamp(r.top || 0, 0, h * 0.4), bottom = clamp(r.bottom || 0, 0, h * 0.7);
+    this.insetT = { top, bottom };
+    if (snap) this.inset = { top, bottom };
+    return this.insetT;
+  }
+  // Visible height (px) once the panels are drawn.
+  visibleH(ins = this.insetT) { const h = this.vh || 1; return Math.max(h * 0.25, h - ins.top - ins.bottom); }
+  // Projection: same zoom (pixels per degree) as a plain camera with `fov` over the whole screen,
+  // but its optical centre moved to the middle of the uncovered area (an off-axis frustum).
+  updateProj() {
+    const cam = this.camera, w = this.vw || 1, h = this.vh || 1;
+    const sh = Math.round((this.inset.bottom - this.inset.top) / 2);   // > 0: centre moves up
+    this._pk = this.fov.toFixed(3) + '|' + sh;
+    const tanH = Math.tan((this.fov * Math.PI) / 360);
+    if (Math.abs(sh) < 1) { cam.aspect = w / h; cam.fov = this.fov; cam.clearViewOffset(); return; }
+    const H = h + 2 * Math.abs(sh);
+    cam.aspect = w / H;
+    cam.fov = (Math.atan(tanH * H / h) * 360) / Math.PI;
+    cam.setViewOffset(w, H, 0, sh > 0 ? 2 * sh : 0, w, h);
+  }
+  stepInset(dt) {
+    const a = this.inset, b = this.insetT;
+    if (a.top === b.top && a.bottom === b.bottom) return;
+    const k = 1 - Math.pow(0.0005, dt);          // ~250 ms ease toward the new layout
+    for (const key of ['top', 'bottom']) { a[key] += (b[key] - a[key]) * k; if (Math.abs(b[key] - a[key]) < 0.5) a[key] = b[key]; }
+    this.applyCam();
   }
 
   // Cinema quality: render → ambient occlusion (at half resolution, denoised) → tone mapping.
@@ -110,6 +144,15 @@ export class Engine {
     this.pickables = [];
     for (const o of room.objects) o.g.traverse(m => { if (m.isMesh) { m.userData.oid = m.userData.oid || o.id; this.pickables.push(m); } });
     this.floorMeshes = room.floors || [];
+    // floor space taken by furniture (where the camera must not stand); flat things and big surfaces don't count
+    scene.updateMatrixWorld(true);
+    this.footprints = [];
+    for (const o of room.objects) {
+      if (o.aim || o.labelAt) continue;
+      const bx = new THREE.Box3().setFromObject(o.g);
+      if (bx.isEmpty() || bx.max.y < 0.2 || bx.min.y > 1.9) continue;
+      this.footprints.push(bx.expandByVector(new THREE.Vector3(0.22, 0, 0.22)));
+    }
     this.buildMs = Math.round(performance.now() - t0);
     this.shadowDirty = 2;
     const s = room.start;
@@ -141,9 +184,10 @@ export class Engine {
   stop() { this.running = false; cancelAnimationFrame(this.raf); }
   frame() {
     const dt = Math.min(0.05, this.timer.getDelta()), t = this.timer.getElapsed();
-    this.frames++; this.fpsT += dt;
+    this.frames++; this.frameNo = (this.frameNo || 0) + 1; this.fpsT += dt;
     if (this.fpsT > 1) { this.fps = this.frames / this.fpsT; this.frames = 0; this.fpsT = 0; this.adapt(); }
     this.updateTweens(dt);
+    this.stepInset(dt);
     this.inertia(dt);
     if (this.room) { for (const o of this.room.objects) o.tick && o.tick(dt, t, o); this.room.tick && this.room.tick(dt, t); }
     if (this.highlight) this.pulse(t);
@@ -189,7 +233,7 @@ export class Engine {
   applyCam() {
     this.pitch = clamp(this.pitch, -1.35, 1.35);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
-    if (Math.abs(this.camera.fov - this.fov) > 0.01) { this.camera.fov = this.fov; this.camera.updateProjectionMatrix(); }
+    if (this._pk !== this.fov.toFixed(3) + '|' + Math.round((this.inset.bottom - this.inset.top) / 2)) this.updateProj();
   }
   get camProxy() {
     const e = this;
@@ -200,8 +244,9 @@ export class Engine {
       get y() { return e.camera.position.y; }, set y(v) { e.camera.position.y = v; },
       get z() { return e.camera.position.z; }, set z(v) { e.camera.position.z = v; } };
   }
-  lookAtPoint(p, ms = 700, fov) {
-    const c = this.camera.position, dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z;
+  // `from`: where the camera will be standing when the turn ends (defaults to where it is now).
+  lookAtPoint(p, ms = 700, fov, from = this.camera.position) {
+    const c = from, dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z;
     let yaw = Math.atan2(-dx, -dz);
     while (yaw - this.yaw > Math.PI) yaw -= Math.PI * 2;
     while (yaw - this.yaw < -Math.PI) yaw += Math.PI * 2;
@@ -212,11 +257,12 @@ export class Engine {
     const b = this.room.bounds;
     x = clamp(x, b.minX, b.maxX); z = clamp(z, b.minZ, b.maxZ);
     const c = this.camera.position, dist = Math.hypot(x - c.x, z - c.z);
-    if (dist < 0.05) return;
+    if (dist < 0.05) return { x: c.x, z: c.z };
     ms = ms || clamp(dist * 550, 350, 2200);
     const steps = Math.max(1, Math.round(dist / 0.7));
     for (let i = 0; i < steps; i++) setTimeout(() => sound.one('step'), (i * ms) / steps);
     this.tween(this.camProxy, { x, z, y: this.room.eye || 1.6 }, ms);
+    return { x, z };
   }
   objCenter(id) {
     const o = this.obj(id); if (!o) return null;
@@ -225,8 +271,25 @@ export class Engine {
     if (box.isEmpty()) return o.g.getWorldPosition(new THREE.Vector3());
     return box.getCenter(new THREE.Vector3());
   }
-  focusOn(id, { walk = true, ms = 800 } = {}) {
+  // Deferred a moment so the panel the caller is about to fill is measured at its new size.
+  focusOn(id, opts) { queueMicrotask(() => this.room && this.focusNow(id, opts)); }
+  // If the panels cover an object (e.g. one tapped near the bottom), turn just enough to show it.
+  ensureVisible(id, ms = 500) {
+    queueMicrotask(() => {
+      if (!this.room || !this.obj(id)) return;
+      const ins = this.readInset(), h = this.vh || 1;
+      const p = this.project(id); if (!p) return;
+      const b = this.screenBox(id);
+      const lo = ins.top + 12, hi = h - ins.bottom - 12;
+      const top = b ? b.y0 : p.y, bot = b ? b.y1 : p.y;
+      if (p.visible && top >= lo && bot <= hi) return;
+      if (b && b.y1 - b.y0 > hi - lo) { if (p.y >= lo && p.y <= hi) return; }   // larger than the view: its centre is enough
+      this.lookAtPoint(this.objCenter(id), ms);
+    });
+  }
+  focusNow(id, { walk = true, ms = 800 } = {}) {
     const o = this.obj(id); if (!o) return;
+    this.readInset();
     // big surfaces (floor, walls, ceiling): just look at the part in front of you
     if (o.aim) { this.lookAtPoint(o.aim(this), ms); return; }
     const box = new THREE.Box3().setFromObject(o.focus || o.g);
@@ -235,14 +298,52 @@ export class Engine {
     const dist = Math.hypot(center.x - c.x, center.z - c.z);
     const want = clamp(size * 1.6 + 0.8, 1.2, 3.2);
     if (walk && (dist > want + 0.8 || dist < 0.5)) {
-      const dir = new THREE.Vector3(c.x - center.x, 0, c.z - center.z);
-      if (dir.lengthSq() < 0.01) dir.set(0, 0, 1);
-      dir.normalize().multiplyScalar(want);
-      this.walkTo(center.x + dir.x, center.z + dir.z, ms);
-      setTimeout(() => this.lookAtPoint(center, 500, this.fovFor(size, want)), ms * 0.6);
+      const spot = this.standSpot(id, center, want);
+      const to = this.walkTo(spot.x, spot.z, ms);
+      // turn while walking, aiming from where the walk ends
+      const from = new THREE.Vector3(to.x, this.room.eye || 1.6, to.z);
+      this.lookAtPoint(center, ms, this.fovFor(size, Math.max(0.6, Math.hypot(center.x - to.x, center.z - to.z))), from);
     } else this.lookAtPoint(center, ms, this.fovFor(size, Math.max(0.6, dist)));
   }
-  fovFor(size, dist) { return clamp((Math.atan2(size * 0.9, dist) * 180) / Math.PI * 1.6, 34, this.baseFov); }
+  // Where to stand to look at an object: facing it from the open part of the room, on free floor,
+  // with nothing (an appliance, a cabinet door, a wall) between the eyes and the object.
+  standSpot(id, center, want) {
+    const b = this.room.bounds, c = this.camera.position, eye = this.room.eye || 1.6, UP = new THREE.Vector3(0, 1, 0);
+    const here = new THREE.Vector3(c.x - center.x, 0, c.z - center.z);
+    if (here.lengthSq() < 0.01) here.set(0, 0, 1);
+    here.normalize();
+    const toMid = new THREE.Vector3((b.minX + b.maxX) / 2 - center.x, 0, (b.minZ + b.maxZ) / 2 - center.z);
+    const main = toMid.lengthSq() > 0.04 ? here.clone().add(toMid.normalize().multiplyScalar(1.5)).normalize() : here.clone();
+    const dirs = [main];
+    for (const a of [0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6]) dirs.push(main.clone().applyAxisAngle(UP, a));
+    dirs.push(here);
+    const vis = this.pickables.filter(m => isVisible(m));
+    const ray = this.ray, from = new THREE.Vector3(), dir = new THREE.Vector3();
+    const clear = () => {
+      dir.subVectors(center, from); const len = dir.length(); dir.normalize();
+      ray.set(from, dir); ray.far = len;
+      const hit = ray.intersectObjects(vis, false)[0];
+      ray.far = Infinity;
+      return !hit || hit.object.userData.oid === id || hit.distance > len - 0.12;
+    };
+    const free = (x, z) => !this.footprints?.some(f => x > f.min.x && x < f.max.x && z > f.min.z && z < f.max.z);
+    let fallback = null;
+    for (const d of dirs) for (const k of [1, 0.8, 1.25, 0.62]) {
+      const x = clamp(center.x + d.x * want * k, b.minX, b.maxX), z = clamp(center.z + d.z * want * k, b.minZ, b.maxZ);
+      if (Math.hypot(x - center.x, z - center.z) < 0.45) continue;
+      from.set(x, eye, z);
+      if (!clear()) continue;
+      if (free(x, z)) return { x, z };
+      fallback ||= { x, z };
+    }
+    return fallback || { x: clamp(center.x + main.x * want, b.minX, b.maxX), z: clamp(center.z + main.z * want, b.minZ, b.maxZ) };
+  }
+  // Zoom that frames an object of this size in the part of the screen the panels leave visible.
+  fovFor(size, dist) {
+    const f0 = clamp((Math.atan2(size * 0.9, dist) * 180) / Math.PI * 1.6, 34, this.baseFov);
+    const ratio = (this.vh || 1) / this.visibleH();
+    return clamp((Math.atan(Math.tan((f0 * Math.PI) / 360) * ratio) * 360) / Math.PI, 34, 80);
+  }
   resetZoom() { this.tween(this.camProxy, { fov: this.baseFov }, 400); }
 
   // Door entry animation: camera starts outside, the door swings open, camera walks in.
@@ -303,15 +404,93 @@ export class Engine {
     const k = 0.25 + 0.2 * Math.sin(t * 5);
     for (const [m] of this.highlight._mats || []) { m.emissive.setRGB(1, 0.78, 0.35); m.emissiveIntensity = k; }
   }
+  // Screen position (px) for an object's label, plus its on-screen box.
+  // Labels sit just above the object's top edge as seen now, so they stay close at any distance.
   project(id) {
-    const p = this.objCenter(id); if (!p) return null;
-    const o = this.obj(id);
-    if (o?.labelAt) { /* fixed label point */ } else if (o?.labelY != null) p.y = o.labelY; else { const box = new THREE.Box3().setFromObject(o.focus || o.g); p.y = box.max.y + 0.08; }
-    const v = p.clone().project(this.camera);
-    const w = this.el.clientWidth, h = this.el.clientHeight;
-    const camDir = new THREE.Vector3(); this.camera.getWorldDirection(camDir);
-    const toP = p.clone().sub(this.camera.position);
-    return { x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h, visible: (!o || isVisible(o.g)) && toP.dot(camDir) > 0 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1, dist: toP.length() };
+    const o = this.obj(id); if (!o) return null;
+    const w = this.vw || this.el.clientWidth, h = this.vh || this.el.clientHeight;
+    const camDir = this._v1 ||= new THREE.Vector3(); this.camera.getWorldDirection(camDir);
+    const toScreen = p => { const v = p.clone().project(this.camera); return [(v.x * 0.5 + 0.5) * w, (-v.y * 0.5 + 0.5) * h, p.clone().sub(this.camera.position)]; };
+    const shown = !o || isVisible(o.g);
+    if (o.labelAt || o.labelY != null) {
+      // fixed label point (big surfaces, things on the ceiling)
+      const p = this.objCenter(id); if (o.labelY != null && !o.labelAt) p.y = o.labelY;
+      const [x, y, toP] = toScreen(p);
+      const vis = shown && toP.dot(camDir) > 0 && x > -40 && x < w + 40 && y > -20 && y < h + 20;
+      return { x, y, visible: vis && !this.hiddenPoint(o, p), dist: toP.length(), box: null };
+    }
+    const b = this.screenBox(id);
+    if (!b) return { x: 0, y: 0, visible: false, dist: 99, box: null };
+    const cx = clamp((b.x0 + b.x1) / 2, Math.max(b.x0, 0), Math.min(b.x1, w));
+    const y = Math.max(b.y0, 0) - 3;
+    const onScreen = shown && b.x1 > 0 && b.x0 < w && b.y1 > 0 && b.y0 < h;
+    return { x: cx, y, visible: onScreen && !this.hiddenObject(o), dist: b.dist, box: b };
+  }
+  // Label visibility: is a label's object (or fixed point) hidden behind something else — a curtain,
+  // a door, an appliance? Tested against the other objects' boxes, which is cheap enough for every
+  // label (no triangles). Flat things (rugs, grass), boxes around the camera and boxes that contain
+  // the point itself (a tub around the duck in it) don't hide anything. Rechecked every ~12 frames.
+  occluders() {
+    if (this._occB && this.frameNo - this._occBF < 12) return this._occB;
+    this._occBF = this.frameNo;
+    const cam = this.camera.position;
+    this._occB = [];
+    for (const o of this.room.objects) {
+      if (o.aim || o.labelAt || !isVisible(o.g)) continue;
+      const bx = new THREE.Box3().setFromObject(o.g);
+      if (bx.isEmpty() || bx.max.y - bx.min.y < 0.25 || bx.containsPoint(cam)) continue;
+      this._occB.push([o.id, bx]);
+    }
+    return this._occB;
+  }
+  blockedAt(id, q) {
+    const cam = this.camera.position, d = q.clone().sub(cam), len = d.length();
+    const ray = (this._ray3 ||= new THREE.Ray()), tmp = (this._v3 ||= new THREE.Vector3());
+    ray.set(cam, d.normalize());
+    for (const [oid, bx] of this.occluders()) {
+      if (oid === id || bx.containsPoint(q)) continue;
+      if (ray.intersectBox(bx, tmp) && tmp.distanceTo(cam) < len - 0.12) return true;
+    }
+    return false;
+  }
+  hiddenPoint(o, p) {
+    if (o._occF != null && this.frameNo - o._occF < 12) return o._occ;
+    o._occF = this.frameNo;
+    return (o._occ = this.blockedAt(o.id, p));
+  }
+  hiddenObject(o) {
+    if (o._occF != null && this.frameNo - o._occF < 12) return o._occ;
+    o._occF = this.frameNo;
+    const bx = (this._b3 ||= new THREE.Box3()).setFromObject(o.focus || o.g);
+    if (bx.isEmpty()) return (o._occ = false);
+    const c = bx.getCenter(new THREE.Vector3()), top = new THREE.Vector3(c.x, bx.max.y - 0.01, c.z);
+    return (o._occ = this.blockedAt(o.id, c) && this.blockedAt(o.id, top));
+  }
+  // The object as drawn on screen (px): the box around each of its parts' own (rotated) boxes,
+  // which hugs tilted things far better than one world-aligned box. Corners behind the lens are left out.
+  screenBox(id) {
+    const o = this.obj(id); if (!o) return null;
+    const cam = this.camera, w = this.vw || 1, h = this.vh || 1;
+    const v = this._v2 ||= new THREE.Vector3(), mv = this._m4 ||= new THREE.Matrix4();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, n = 0, sx = 0, sy = 0, sz = 0, m = 0;
+    (o.focus || o.g).traverseVisible(ch => {
+      if (!ch.isMesh) return;
+      let bb;
+      if (ch.isInstancedMesh) { if (!ch.boundingBox) ch.computeBoundingBox(); bb = ch.boundingBox; }
+      else { if (!ch.geometry.boundingBox) ch.geometry.computeBoundingBox(); bb = ch.geometry.boundingBox; }
+      if (!bb || bb.isEmpty()) return;
+      mv.multiplyMatrices(cam.matrixWorldInverse, ch.matrixWorld);
+      for (let i = 0; i < 8; i++) {
+        v.set(i & 1 ? bb.max.x : bb.min.x, i & 2 ? bb.max.y : bb.min.y, i & 4 ? bb.max.z : bb.min.z).applyMatrix4(mv);
+        sx += v.x; sy += v.y; sz += v.z; m++;
+        if (v.z > -0.06) continue;
+        v.applyMatrix4(cam.projectionMatrix);
+        const px = (v.x * 0.5 + 0.5) * w, py = (-v.y * 0.5 + 0.5) * h;
+        if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; n++;
+      }
+    });
+    if (!n) return null;
+    return { x0, y0, x1, y1, dist: Math.hypot(sx / m, sy / m, sz / m) };
   }
 
   // ---------- input ----------

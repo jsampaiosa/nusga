@@ -7,6 +7,8 @@
 
 const KEY = 'ie4d-v1';
 const VERSION = 1;
+// Settings tied to one device (its voices, screen/GPU, speakers, the API key): kept local in cloud merges.
+const DEVICE_SETTINGS = ['apiKey', 'quality', 'voice', 'volume', 'sound', 'claudeVoice'];
 
 export function blankState() {
   return {
@@ -133,9 +135,10 @@ export class Store {
       }
     }
     if (p && (p.updated || 0) > (s.updated || 0)) {
-      const key = s.settings.apiKey;
+      // Settings tied to this device (voice list, screen/GPU, speakers, key) never come from the cloud.
+      const local = Object.fromEntries(DEVICE_SETTINGS.map(k => [k, s.settings[k]]));
       s.profile = { ...s.profile, ...p.profile, xp: Math.max(s.profile.xp, p.profile?.xp || 0) };
-      s.settings = { ...s.settings, ...p.settings, apiKey: key };
+      s.settings = { ...s.settings, ...p.settings, ...local };
       s.missions = { ...s.missions, ...p.missions }; s.badges = { ...s.badges, ...p.badges };
       s.explored = { ...p.explored, ...s.explored }; s.errors = p.errors || s.errors; s.challenges = p.challenges || s.challenges;
       s.days = { ...p.days, ...s.days };

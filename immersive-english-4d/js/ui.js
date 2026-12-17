@@ -23,6 +23,8 @@ function add(el, kids) {
   }
 }
 export const clear = el => { while (el.firstChild) el.firstChild.remove(); return el; };
+// Replace an element's children. Unlike DOM append(), skips null/false (no stray "null" text).
+export const fill = (el, ...kids) => { clear(el); add(el, kids); return el; };
 
 // Stroke icons (static markup, no user data).
 const P = {

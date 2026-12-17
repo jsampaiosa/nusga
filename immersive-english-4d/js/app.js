@@ -11,7 +11,7 @@ import * as sound from './sound.js';
 import { normalize } from './scoring.js';
 import { Tutor, MODELS, tutorError, CATEGORIES } from './tutor.js';
 import { Practice } from './practice.js';
-import { h, clear, icon, toast, pct } from './ui.js';
+import { h, clear, fill, icon, toast, pct } from './ui.js';
 
 const $ = s => document.querySelector(s);
 let W = [], byId = {}, objW = {}, OBJ = {};
@@ -34,7 +34,10 @@ async function boot() {
   store.loadLocal();
   tutor = new Tutor({ getKey: () => S().settings.apiKey, getModel: () => S().settings.tutorModel || MODELS[0].id });
   applySettings();
-  store.on(() => { renderTop(); if (current === 'home' && !homeDirty) { homeDirty = true; requestAnimationFrame(() => { homeDirty = false; if (current === 'home') render(); }); } });
+  store.on(() => {
+    // A newer profile from the cloud can switch the mode: re-apply it so the whole UI uses one language.
+    if ((imm() ? 'en' : 'pt') !== getLang()) { applySettings(); relayout(); return; }
+    renderTop(); if (current === 'home' && !homeDirty) { homeDirty = true; requestAnimationFrame(() => { homeDirty = false; if (current === 'home') render(); }); } });
   document.addEventListener('pointerdown', () => { sound.initAudio(); sound.setSound(S().settings.sound, S().settings.volume); }, { once: true });
   buildShell();
   window.addEventListener('hashchange', route);
@@ -63,7 +66,8 @@ function applySettings() {
   speech.setClaudeTts(claudeTts, st.claudeVoice);
   sound.setSound(st.sound, st.volume);
 }
-function setting(k, v) { store.change(s => { s.settings[k] = v; }); applySettings(); }
+// applySettings runs before the change is announced, so listeners already see the new language.
+function setting(k, v) { store.change(s => { s.settings[k] = v; applySettings(); }); }
 
 // ---------------- notifications ----------------
 const queue = [];
@@ -143,7 +147,7 @@ function thumbs(room, ids) {
 let current = '';
 function buildShell() {
   const app = $('#app');
-  clear(app).append(
+  fill(app, 
     h('header', { id: 'top' }),
     h('main', { id: 'view', tabindex: '-1' }),
     h('nav', { id: 'tabs', 'aria-label': 'Main' }));
@@ -153,7 +157,7 @@ function renderTop() {
   const top = $('#top'); if (!top) return;
   const lv = game.levelFromXp(S().profile.xp);
   const streak = game.currentStreak(S());
-  clear(top).append(
+  fill(top, 
     h('a', { class: 'brand', href: '#home', 'aria-label': 'Immersive English 4D' }, h('b', { class: 'full' }, 'Immersive English'), h('b', { class: 'short' }, 'IE'), h('span', null, '4D')),
     h('div', { class: 'mode', role: 'group', 'aria-label': 'Mode' },
       h('button', { class: !imm() ? 'on' : '', 'aria-pressed': String(!imm()), onclick: () => switchMode('assisted') }, t('mAssist')),
@@ -165,6 +169,11 @@ function renderTop() {
 function switchMode(m) {
   if (S().settings.mode === m) return;
   setting('mode', m);
+  relayout();
+  notify(m === 'immersion' ? 'Full immersion: English only.' : 'Modo assistido: português como apoio.');
+}
+// Redraw everything that shows UI text (after a language change).
+function relayout() {
   renderTop(); renderTabs();
   if (inRoom) {
     renderRoomChrome();
@@ -174,12 +183,11 @@ function switchMode(m) {
     if (mission) showStep();
   } else if (current === 'review' && reviewSession) reviewSession.show();
   else render();
-  notify(m === 'immersion' ? 'Full immersion: English only.' : 'Modo assistido: português como apoio.');
 }
 const TABS = [['home', 'home', 'home'], ['review', 'review', 'review'], ['words', 'book', 'words'], ['progress', 'chart', 'progress'], ['prefs', 'gear', 'prefs']];
 function renderTabs() {
   const nav = $('#tabs'); if (!nav) return;
-  clear(nav).append(...TABS.map(([id, ic, k]) => h('a', { href: '#' + id, class: current === id ? 'on' : '', 'aria-current': current === id ? 'page' : null }, icon(ic), h('span', null, t(k)))));
+  fill(nav, ...TABS.map(([id, ic, k]) => h('a', { href: '#' + id, class: current === id ? 'on' : '', 'aria-current': current === id ? 'page' : null }, icon(ic), h('span', null, t(k)))));
 }
 
 function route() {
@@ -204,7 +212,7 @@ function viewHome(v) {
   const due = W.filter(w => srs.status(s.words[w.id]) === 'due').length;
   const ch = challenges(s);
   const ring = goalRing(done, goal);
-  clear(v).append(
+  fill(v, 
     h('section', { class: 'hero' },
       h('div', { class: 'hero-text' },
         h('h1', null, t('appSub')),
@@ -288,7 +296,7 @@ function viewWords(v) {
       && (!wf.st || srs.status(S().words[w.id]) === wf.st)
       && (!q || normalize(w.en).includes(q) || normalize(w.pt).includes(q) || (w.alt || []).some(a => normalize(a).includes(q))));
     count.textContent = `${rows.length} ${t('ofTotal')} ${W.length}`;
-    clear(list).append(...rows.map(wordRow));
+    fill(list, ...rows.map(wordRow));
   };
   const search = h('input', { type: 'search', class: 'search', placeholder: t('search'), 'aria-label': t('search'), value: wf.q, autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', oninput: e => { wf.q = e.target.value; draw(); } });
   const roomSel = h('select', { 'aria-label': 'Room', onchange: e => { wf.room = e.target.value; draw(); } },
@@ -298,7 +306,7 @@ function viewWords(v) {
   const lvChips = h('div', { class: 'chips' }, [1, 2, 3, 4].map(n => h('button', { class: 'chip-btn' + (wf.lv.includes(n) ? ' on' : ''), 'aria-pressed': String(wf.lv.includes(n)), onclick: e => {
     wf.lv = wf.lv.includes(n) ? wf.lv.filter(x => x !== n) : [...wf.lv, n]; e.currentTarget.classList.toggle('on'); e.currentTarget.setAttribute('aria-pressed', String(wf.lv.includes(n))); draw();
   } }, t('lv' + n))));
-  clear(v).append(h('section', { class: 'page' }, h('h1', null, t('words')), search, h('div', { class: 'filters' }, roomSel, stSel), lvChips, count, list));
+  fill(v, h('section', { class: 'page' }, h('h1', null, t('words')), search, h('div', { class: 'filters' }, roomSel, stSel), lvChips, count, list));
   draw();
 }
 function wordRow(w) {
@@ -350,7 +358,7 @@ function viewProgress(v) {
   for (const e of s.errors) cats[e.cat || 'other'] = (cats[e.cat || 'other'] || 0) + 1;
   const catRows = Object.entries(cats).sort((a, b) => b[1] - a[1]);
   const maxCat = Math.max(1, ...catRows.map(c => c[1]));
-  clear(v).append(h('section', { class: 'page' },
+  fill(v, h('section', { class: 'page' },
     h('h1', null, t('progress')),
     h('p', { class: 'lead' }, `${t('level')} ${lv.level} · ${s.profile.xp} XP · ${t('streak')}: ${game.currentStreak(s)} (${L('recorde', 'best')} ${s.profile.bestStreak || 0}) · ${T.ex} ${t('exercises')}, ${pct(T.ok, T.ex)}% ${L('de acerto', 'right')}`),
     h('div', { class: 'tiles' }, tiles.map(([k, n]) => h('div', { class: 'tile t-' + k }, h('b', null, String(n)), h('span', null, t(k))))),
@@ -408,7 +416,7 @@ function viewPrefs(v) {
   const caps = capabilities();
   const backupBox = h('textarea', { class: 'backup', rows: 3, placeholder: L('Cole aqui um backup para restaurar', 'Paste a backup here to restore'), 'aria-label': t('import') });
   let resetArm = false;
-  clear(v).append(h('section', { class: 'page prefs' },
+  fill(v, h('section', { class: 'page prefs' },
     h('h1', null, t('prefs')),
     h('h2', null, L('Aprendizagem', 'Learning')),
     row(t('immersion'), h('input', { type: 'checkbox', role: 'switch', checked: imm(), onchange: e => switchMode(e.target.checked ? 'immersion' : 'assisted') }), L('Tudo em inglês, sem tradução', 'Everything in English')),
@@ -474,7 +482,7 @@ async function openRoom(id) {
   const r = roomById(id);
   document.body.classList.add('in-room');
   roomEl = $('#room'); roomEl.hidden = false;
-  clear(roomEl).append(
+  fill(roomEl, 
     h('div', { class: 'stage', id: 'stage' }, h('div', { class: 'labels', id: 'labels', 'aria-hidden': 'true' }), h('div', { class: 'loading', id: 'loading' }, h('span', { class: 'spinner' }), t('loading3d'))),
     h('div', { class: 'hud', id: 'hud' }),
     h('div', { class: 'mission-banner', id: 'mbanner', hidden: true }),
@@ -490,6 +498,7 @@ async function openRoom(id) {
     if (!engine) engine = new Engine($('#stage'), { quality: S().settings.quality });
     else engine.attach($('#stage'));
     bindEngine();
+    watchPanels();
     const room = await engine.load(id);
     if (inRoom !== id) return;
     $('#loading')?.remove();
@@ -499,11 +508,12 @@ async function openRoom(id) {
     setTimeout(() => { if (engine && inRoom === id) lastStats = engine.stats(); }, 4000);
   } catch (e) {
     console.error(e);
-    const l = $('#loading'); if (l) { clear(l).append(h('p', null, L('Não foi possível abrir o 3D neste aparelho. Você ainda pode praticar as palavras deste ambiente.', 'Could not start 3D on this device. You can still practise this room’s words.'))); l.classList.add('err'); }
+    const l = $('#loading'); if (l) { fill(l, h('p', null, L('Não foi possível abrir o 3D neste aparelho. Você ainda pode praticar as palavras deste ambiente.', 'Could not start 3D on this device. You can still practise this room’s words.'))); l.classList.add('err'); }
     engine = null;
   }
 }
 function closeRoom(switching = false) {
+  panelRO?.disconnect(); panelRO = null;
   session?.destroy(); session = null; mission = null; talkOpen = false; convo = []; actLog = [];
   tutorBusy?.abort(); tutorBusy = null;
   speech.stopSpeaking(); speech.stopListening();
@@ -511,6 +521,26 @@ function closeRoom(switching = false) {
   if (engine) { lastStats = engine.stats(); engine.stop(); engine.unload(); engine.handlers = {}; engine.canvas.remove(); }
   inRoom = null; selected = null; labelEls = {};
   if (!switching) { document.body.classList.remove('in-room'); if (roomEl) { roomEl.hidden = true; clear(roomEl); } }
+}
+// Which strips of the screen the room's panels cover, so the 3D view is centred in the rest
+// and the object being taught is never hidden behind the answer box.
+let panelRO = null;
+function panelInset() {
+  if (!roomEl || roomEl.hidden) return null;
+  const R = roomEl.getBoundingClientRect(); if (!R.height) return null;
+  let top = 0;
+  const hud = $('#hud'), mb = $('#mbanner'), sh = $('#sheet'), tabs = $('#rtabs');
+  if (hud) top = hud.getBoundingClientRect().bottom - R.top + 4;
+  if (mb && !mb.hidden) top = Math.max(top, mb.getBoundingClientRect().bottom - R.top + 4);
+  const edge = sh && sh.offsetHeight ? sh : tabs;
+  const bottom = edge ? R.bottom - edge.getBoundingClientRect().top + 4 : 0;
+  return { top, bottom };
+}
+function watchPanels() {
+  panelRO?.disconnect();
+  engine.setInsetSource(panelInset);
+  panelRO = new ResizeObserver(() => engine?.readInset());
+  for (const sel of ['#bottom', '#mbanner', '#hud']) { const el = $(sel); if (el) panelRO.observe(el); }
 }
 let engineBound = null;
 function bindEngine() {
@@ -533,14 +563,14 @@ function bindEngine() {
 function renderRoomChrome() {
   if (!inRoom) return;
   const r = roomById(inRoom);
-  clear($('#hud')).append(
+  fill($('#hud'), 
     h('a', { class: 'icon-btn dark', href: '#home', 'aria-label': t('back') }, icon('back')),
     h('div', { class: 'rtitle' }, h('b', null, r.en), imm() ? null : h('span', null, r.pt)),
     h('button', { class: 'icon-btn dark' + (S().settings.labels ? ' on' : ''), 'aria-label': t('labels'), 'aria-pressed': String(!!S().settings.labels), onclick: () => { setting('labels', !S().settings.labels); renderRoomChrome(); placeLabels(); } }, icon('eye')),
     h('button', { class: 'icon-btn dark', 'aria-label': t('sound'), 'aria-pressed': String(!!S().settings.sound), onclick: () => { sound.initAudio(); setting('sound', !S().settings.sound); renderRoomChrome(); } }, icon(S().settings.sound ? 'sound' : 'mute')),
     h('button', { class: 'chip-btn dark', onclick: () => switchMode(imm() ? 'assisted' : 'immersion') }, imm() ? 'EN' : 'PT'));
   const tabs = [['explore', 'hand'], ['practice', 'review'], ['missions', 'target'], ['talk', 'chat']];
-  clear($('#rtabs')).append(...tabs.map(([k, ic]) => h('button', { class: (sheetMode === k || (k === 'explore' && sheetMode === 'card')) ? 'on' : '', 'aria-pressed': String(sheetMode === k), onclick: () => setSheet(k) }, icon(ic), h('span', null, t(k)))));
+  fill($('#rtabs'), ...tabs.map(([k, ic]) => h('button', { class: (sheetMode === k || (k === 'explore' && sheetMode === 'card')) ? 'on' : '', 'aria-pressed': String(sheetMode === k), onclick: () => setSheet(k) }, icon(ic), h('span', null, t(k)))));
 }
 function setSheet(mode) {
   if (session) { session.destroy(); session = null; }
@@ -560,7 +590,7 @@ function setSheet(mode) {
 function renderExplore(sh) {
   const r = roomById(inRoom);
   const seen = (S().explored[inRoom] || []).length, total = (OBJ[inRoom] || []).length;
-  clear(sh).append(h('div', { class: 'explore' },
+  fill(sh, h('div', { class: 'explore' },
     h('p', { class: 'blurb' }, imm() ? r.blurb[1] : r.blurb[0], h('small', null, ` · ${seen}/${total} ${L('objetos descobertos', 'things found')}`)),
     seen < 3 ? h('p', { class: 'muted small', id: 'hint' }, t('exploreHint')) : null,
     commandBar()));
@@ -598,6 +628,7 @@ function pick(id) {
   if (w) speech.speak(w.en);
   if (talkOpen) { actLog.push(`tapped the ${w ? w.en : o.w}`); return; }
   showCard(o, w);
+  engine.ensureVisible(id);
 }
 function showCard(o, w) {
   if (session) { session.destroy(); session = null; }
@@ -608,7 +639,7 @@ function showCard(o, w) {
   let ptOpen = S().settings.showPt && !imm();
   const ptLine = h('p', { class: 'pt', hidden: !ptOpen }, w ? w.pt : '');
   const actBtns = h('div', { class: 'acts' });
-  const drawActs = () => clear(actBtns).append(...acts.map(([k, a]) => h('button', { class: 'btn act', lang: 'en', onclick: () => {
+  const drawActs = () => fill(actBtns, ...acts.map(([k, a]) => h('button', { class: 'btn act', lang: 'en', onclick: () => {
     const phrase = actionText(o, k, a);
     if (engine?.act(o.id, k)) speech.speak(phrase);
     drawActs();
@@ -628,7 +659,7 @@ function showCard(o, w) {
       h('button', { class: 'btn ghost', onclick: e => { more.hidden = !more.hidden; if (!more.firstChild) more.append(wordDetail(w, { inRoomView: true })); e.currentTarget.classList.toggle('on'); } }, t('examples')),
       h('button', { class: 'btn', onclick: () => repeatWord(w) }, icon('mic'), t('repeat'))) : null,
     more);
-  clear(sh).append(body);
+  fill(sh, body);
 }
 function repeatWord(w) {
   const sh = $('#sheet');
@@ -692,7 +723,7 @@ function runCommand(raw) {
 // ---------- missions ----------
 function renderMissions(sh) {
   const list = MISSIONS[inRoom] || [];
-  clear(sh).append(h('div', { class: 'missions' },
+  fill(sh, h('div', { class: 'missions' },
     h('p', { class: 'muted small' }, L('Siga as instruções em inglês: toque nos objetos ou dê comandos.', 'Follow the English instructions: tap things or type/say commands.')),
     h('ul', { class: 'mlist' }, list.map(m => {
       const rec = S().missions[m.id];
@@ -716,7 +747,7 @@ function showStep() {
   const o = engine?.obj(st.obj);
   if (o && st.val !== undefined && o.st[st.act] === st.val) engine.act(st.obj, st.act, !st.val, { quiet: true, instant: true, force: true });
   b.hidden = false;
-  clear(b).append(
+  fill(b, 
     h('div', { class: 'mtop' }, h('span', { class: 'chip st-mission' }, `${t('step')} ${i + 1}/${m.steps.length}`), h('b', { lang: 'en' }, m.en),
       h('button', { class: 'icon-btn', 'aria-label': t('close'), onclick: () => endMission(false) }, icon('close'))),
     h('p', { class: 'say', lang: 'en' }, st.say), imm() ? null : h('p', { class: 'pt small' }, st.pt),
@@ -758,7 +789,7 @@ function startRoomPractice(sh) {
   const explored = new Set((S().explored[inRoom] || []).map(id => objW[id]));
   const words = W.filter(w => w.room === inRoom).sort((a, b) => (explored.has(b.id) ? 1 : 0) - (explored.has(a.id) ? 1 : 0));
   const q = srs.buildQueue(words, S().words, { room: inRoom, size: 12, newLimit: S().settings.newPerSession });
-  if (!q.length) { clear(sh).append(h('div', { class: 'explore' }, h('p', null, t('practiceEmpty')))); return; }
+  if (!q.length) { fill(sh, h('div', { class: 'explore' }, h('p', null, t('practiceEmpty')))); return; }
   session = new Practice(sh, practiceCtx({ engine, roomId: inRoom,
     onCompact: c => sh.classList.toggle('compact', c),
     onExit: () => { session = null; setSheet('explore'); },
@@ -790,7 +821,7 @@ function renderTalk() {
   const sh = $('#sheet'); if (!sh || !inRoom) return;
   const pv = tutor.provider();
   if (!pv) {
-    clear(sh).append(h('div', { class: 'talk off' }, h('h3', null, t('tutorTitle')), h('p', null, t('tutorOff')),
+    fill(sh, h('div', { class: 'talk off' }, h('h3', null, t('tutorTitle')), h('p', null, t('tutorOff')),
       h('p', { class: 'muted small' }, tutor.inClaude ? t('tutorHowArtifact') : t('tutorHowKey')),
       !tutor.inClaude ? h('a', { class: 'btn', href: '#prefs' }, icon('gear'), t('prefs')) : null));
     return;
@@ -808,7 +839,7 @@ function renderTalk() {
   } }, icon('mic'));
   const send = () => { const v = input.value.trim(); if (!v || tutorBusy) return; input.value = ''; talk(v); };
   const startBtn = h('button', { class: 'btn primary', onclick: () => talk(null) }, icon('chat'), t('tutorStart'));
-  clear(sh).append(h('div', { class: 'talk' }, log,
+  fill(sh, h('div', { class: 'talk' }, log,
     convo.length ? h('form', { class: 'cmdbar', onsubmit: e => { e.preventDefault(); send(); } }, input, mic, h('button', { class: 'icon-btn', type: 'submit', 'aria-label': t('send') }, icon('send')))
       : h('div', { class: 'center' }, h('p', { class: 'muted small' }, pv === 'claude' ? L('Usa o Claude da sua conta. Pode pedir permissão na primeira vez.', 'Uses Claude from your account. It may ask for permission the first time.') : L('Usa sua chave da API (cobrança na sua conta).', 'Uses your API key (billed to your account).')), startBtn)));
   drawChat();
@@ -862,14 +893,65 @@ function buildLabels(room) {
   for (const o of room.objects) { const w = wordOf(o); if (!w) continue; const el = h('span', { class: 'lbl3d', lang: 'en' }, w.en); el.hidden = true; box.append(el); labelEls[o.id] = el; }
   placeLabels();
 }
+// Labels: each sits just above its object as seen on screen. Nearest (and the selected one) first;
+// a label that would cover another tries a few nearby spots, else it waits until there is room.
+// Labels under the panels (top bar, bottom sheet) are hidden.
+const LABEL_SPOTS = [[0, 0], [-1, 0], [1, 0], [0, -1], [-1, -1], [1, -1], [0, 1]];
+const BIG_SPOTS = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-2, 0], [2, 0], [0, -2], [0, 2]];
 function placeLabels() {
   const on = S().settings.labels;
   const box = $('#labels'); if (!box || !engine?.room) return;
   box.hidden = !on; if (!on) return;
-  const vis = [];
-  for (const id in labelEls) { const p = engine.project(id); if (p && p.visible && p.dist < 7) vis.push([id, p]); else labelEls[id].hidden = true; }
-  vis.sort((a, b) => a[1].dist - b[1].dist);
-  vis.forEach(([id, p], i) => { const el = labelEls[id]; if (i > 14) { el.hidden = true; return; } el.hidden = false; el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`; });
+  const W0 = engine.vw || box.clientWidth, H0 = engine.vh || box.clientHeight;
+  const ins = engine.insetT || { top: 0, bottom: 0 };
+  const lo = ins.top, hi = H0 - ins.bottom;
+  const max = W0 < 500 ? 12 : 16;
+  const cand = [];
+  for (const id in labelEls) {
+    const p = engine.project(id), el = labelEls[id];
+    if (!(p && p.visible && p.dist < 7 && p.y > lo + 8 && p.y < hi + 4)) { el.hidden = true; continue; }
+    if (el.hidden) el.hidden = false;
+    if (!el._w) { el._w = el.offsetWidth; el._h = el.offsetHeight; }
+    const bx = p.box;
+    // furniture and appliances seen from across the room (dishwasher, oven, cabinet, counter) carry their
+    // label on themselves; anything else gets it just above its top edge
+    const big = !!bx && p.dist > 1.7 && bx.y1 - bx.y0 > el._h * 2.6 && bx.x1 - bx.x0 > el._w * 0.9;
+    cand.push({ id, p, el, big, area: bx ? (bx.x1 - bx.x0) * (bx.y1 - bx.y0) : 0 });
+  }
+  // which words get a label: the selected one, then the nearest; then they are laid out small things
+  // first (nearest first) and big ones last (smallest first), so big labels can avoid the small things
+  cand.sort((a, b) => (b.id === selected) - (a.id === selected) || a.p.dist - b.p.dist);
+  for (const c of cand.splice(max)) c.el.hidden = true;
+  cand.sort((a, b) => (b.id === selected) - (a.id === selected) || a.big - b.big || (a.big ? a.area - b.area : a.p.dist - b.p.dist));
+  const placed = [], objs = [];
+  const hits = (r, q, px = 3, py = 2) => r.x0 < q.x1 + px && r.x1 > q.x0 - px && r.y0 < q.y1 + py && r.y1 > q.y0 - py;
+  for (const { id, p, el, big } of cand) {
+    const w = el._w, hh = el._h, bx = p.box;
+    // keep a label on screen when its object reaches past the edge
+    const cx = Math.min(Math.max(p.x, w / 2 + 4), W0 - w / 2 - 4);
+    const objH = bx ? bx.y1 - Math.max(bx.y0, 0) : 0;
+    const base = big ? (Math.max(bx.y0, lo) + Math.min(bx.y1, hi)) / 2 + hh / 2 : p.y;
+    const spots = big ? BIG_SPOTS : LABEL_SPOTS;
+    let spot = null;
+    // the ideal spot first, then the one it had last time (steadier while the view moves), then the rest
+    const order = el._spot > 0 && el._spot < spots.length ? [0, el._spot, ...spots.keys()] : spots.keys();
+    for (const k of order) {
+      const [sx, sy] = spots[k];
+      if (sy > 0 && !big && objH < hh * 2.2) continue;  // only inside an object tall enough to show both
+      const x0 = cx - w / 2 + sx * (w / 2 + 6), y1 = base + sy * (hh + 3);
+      const r = { x0, x1: x0 + w, y0: y1 - hh, y1 };
+      if (r.x0 < 2 || r.x1 > W0 - 2 || r.y0 < lo || r.y1 > hi) continue;
+      if (placed.some(q => hits(r, q))) continue;
+      // a label on a big thing must not sit on a smaller labelled thing (it would name the wrong one)
+      if (big && objs.some(q => hits(r, q, 0, 0))) continue;
+      spot = [k, r]; break;
+    }
+    if (!spot) { el.hidden = true; el._spot = null; continue; }
+    el._spot = spot[0]; placed.push(spot[1]);
+    if (bx) objs.push({ x0: bx.x0, x1: bx.x1, y0: Math.max(bx.y0, lo), y1: Math.min(bx.y1, hi) });
+    el.classList.toggle('sel', id === selected);
+    el.style.transform = `translate(${Math.round(spot[1].x0)}px, ${Math.round(spot[1].y0)}px)`;
+  }
 }
 
 // test/debug handle (used by the automated tests; harmless for users)

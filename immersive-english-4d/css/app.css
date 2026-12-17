@@ -207,6 +207,8 @@ mark{background:color-mix(in srgb,var(--sun) 55%,transparent);color:inherit;bord
 .lbl{font-size:12px;font-weight:900;color:var(--muted);text-transform:none;background:var(--card);border-radius:6px;padding:2px 7px}
 .ex-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;padding-top:6px}
 .ex-actions .btn.primary{min-width:120px}
+/* in the room the answer box scrolls: keep its buttons in view at the bottom */
+.sheet .ex-actions{position:sticky;bottom:-12px;margin:0 -14px -12px;padding:8px 14px 12px;background:var(--bg);z-index:1;box-shadow:0 -10px 12px -10px rgba(0,0,0,.25)}
 .mic{display:flex;align-items:center;justify-content:center;gap:10px;align-self:center;min-height:64px;padding:12px 26px;border-radius:999px;border:0;background:var(--st-speak);color:#fff;font-weight:900;font-size:17px;cursor:pointer;margin:6px 0}
 .mic .ic{width:26px;height:26px}
 .mic.on{animation:pulse 1.1s infinite}
@@ -238,6 +240,7 @@ body.in-room #app{display:none}
 @keyframes spin{to{transform:rotate(360deg)}}
 .labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .lbl3d{position:absolute;left:0;top:0;background:rgba(18,20,24,.72);color:#fff;font-weight:800;font-size:13px;padding:2px 8px;border-radius:8px;white-space:nowrap;will-change:transform}
+.lbl3d.sel{background:var(--coral);box-shadow:0 2px 10px rgba(0,0,0,.35)}
 .hud{position:absolute;top:calc(var(--safe-t) + 8px);left:calc(var(--safe-l) + 8px);right:calc(var(--safe-r) + 8px);display:flex;gap:6px;align-items:center;z-index:5;pointer-events:none}
 .hud>*{pointer-events:auto}
 .rtitle{flex:1;display:flex;flex-direction:column;line-height:1.1;text-shadow:0 1px 6px rgba(0,0,0,.6);padding-left:4px}

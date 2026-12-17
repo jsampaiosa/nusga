@@ -5,7 +5,7 @@
 //   speak Speak       repeat a sentence out loud; scored by speech recognition when the device has it
 // New words get a short introduction first; their first exercise comes a few items later.
 // Mistakes come back at the end of the same session (automatic error review).
-import { h, clear, icon } from './ui.js';
+import { h, clear, fill, icon } from './ui.js';
 import { t } from './i18n.js';
 import { checkWord, checkSentence, scoreSpeech, pronunciationTips, cloze, normalize } from './scoring.js';
 import { nextStage, nextContext, gradeAttempt, STAGES } from './srs.js';
@@ -68,10 +68,10 @@ export class Practice {
     const bar = h('div', { class: 'bar' }, h('i', { style: { width: `${(this.i / Math.max(1, total)) * 100}%` } }));
     this.fb = h('div', { class: 'ex-fb', 'aria-live': 'polite' });
     this.actions = h('div', { class: 'ex-actions' }, actions);
-    clear(this.host).append(h('div', { class: 'ex' + (compact ? ' compact' : '') }, top, bar, h('div', { class: 'ex-body' }, body), this.fb, this.actions));
+    fill(this.host, h('div', { class: 'ex' + (compact ? ' compact' : '') }, top, bar, h('div', { class: 'ex-body' }, body), this.fb, this.actions));
     this.t0 = performance.now();
   }
-  setActions(...btns) { clear(this.actions).append(...btns.flat().filter(Boolean)); }
+  setActions(...btns) { fill(this.actions, ...btns.flat().filter(Boolean)); }
   nextBtn() { const b = h('button', { class: 'btn primary', onclick: () => this.next() }, t('next')); setTimeout(() => b.focus({ preventScroll: true }), 30); return b; }
   audio(text, opts = {}) {
     return h('span', { class: 'audio' },
@@ -211,7 +211,7 @@ export class Practice {
     const other = res.confusedWith ? this.ctx.wordsById[res.confusedWith] : null;
     this.record(it, grade, { hints, confusedWith: res.confusedWith, ctxIndex });
     const imm = this.ctx.imm();
-    clear(this.fb).append(
+    fill(this.fb, 
       h('p', { class: 'verdict ' + (res.ok ? 'ok' : 'bad') },
         res.ok ? (res.typo ? t('almost') : t('correct')) : other ? t('confused') : t('wrong')),
       other ? h('p', { class: 'confusion' }, h('b', { lang: 'en' }, other.en), imm ? ` (${other.def})` : ` = ${other.pt}`) : null,
@@ -244,7 +244,7 @@ export class Practice {
       this.record(it, grade, { hints });
       this.ctx.onCompact?.(false);
       this.ctx.engine.focusOn(w.obj); setTimeout(() => this.ctx.engine?.select(w.obj), 450);
-      clear(this.fb).append(h('p', { class: 'verdict ' + (grade > 1 ? 'ok' : 'bad') }, grade > 1 ? t('correct') : t('wrong')),
+      fill(this.fb, h('p', { class: 'verdict ' + (grade > 1 ? 'ok' : 'bad') }, grade > 1 ? t('correct') : t('wrong')),
         h('p', { lang: 'en', class: 'sent' }, phrase), this.wordLine(w));
       this.setActions(this.nextBtn());
       speak(w.en);
@@ -259,7 +259,7 @@ export class Practice {
       tries++;
       const ow = this.ctx.wordsById[o.w];
       this.ctx.engine.select(id);
-      clear(this.fb).append(h('p', { class: 'verdict bad' }, `${t('wrongObject')} `, h('b', { lang: 'en' }, ow ? ow.en : o.w), '. ', tries < 2 ? (this.ctx.imm() ? 'Try again.' : 'Tente de novo.') : ''));
+      fill(this.fb, h('p', { class: 'verdict bad' }, `${t('wrongObject')} `, h('b', { lang: 'en' }, ow ? ow.en : o.w), '. ', tries < 2 ? (this.ctx.imm() ? 'Try again.' : 'Tente de novo.') : ''));
       if (ow) speak(`That's the ${ow.en}.`);
       if (tries >= 2) setTimeout(() => reveal(1), 900);
     };
@@ -280,7 +280,7 @@ export class Practice {
       const grade = gradeAttempt({ correct: ok, hints, ms, stage: 'comp', length: phrase.length / 4 });
       this.record(it, grade, { hints, confusedWith: ok ? null : x.id });
       grid.querySelectorAll('button').forEach(b => b.classList.add(b.dataset.id === w.id ? 'right' : b === btn ? 'wrongpick' : 'dim'));
-      clear(this.fb).append(h('p', { class: 'verdict ' + (ok ? 'ok' : 'bad') }, ok ? t('correct') : t('wrong')), h('p', { class: 'sent', lang: 'en' }, phrase), this.wordLine(w),
+      fill(this.fb, h('p', { class: 'verdict ' + (ok ? 'ok' : 'bad') }, ok ? t('correct') : t('wrong')), h('p', { class: 'sent', lang: 'en' }, phrase), this.wordLine(w),
         ok ? null : h('p', { class: 'confusion' }, `${t('wrongObject')} `, h('b', { lang: 'en' }, x.en)));
       this.setActions(this.nextBtn());
       speak(w.en);
@@ -355,7 +355,7 @@ export class Practice {
       this.record(it, grade, { hints, ctxIndex: ci });
       const vkey = { exact: 'v_exact', close: 'v_close', own: 'v_own', 'missing-word': 'v_missing', short: 'v_short' }[r.verdict];
       const model = r.model || en;
-      clear(this.fb).append(
+      fill(this.fb, 
         h('p', { class: 'verdict ' + (grade > 1 ? 'ok' : 'bad') }, t(vkey), r.verdict === 'missing-word' ? h('b', { lang: 'en' }, ' ' + w.en) : null),
         h('p', { class: 'model' }, h('span', { class: 'lbl' }, t('model')), h('span', { lang: 'en' }, model), ' ', this.audio(model)),
         !imm ? h('p', { class: 'pt' }, ptS) : null);
@@ -376,14 +376,14 @@ export class Practice {
     this.fb.append(box);
     try {
       const { data } = await this.ctx.tutor.turn([{ role: 'user', text: `Target word: "${w.en}". Prompt (${this.ctx.imm() ? 'English meaning' : 'Portuguese'}): "${prompt}". Learner's sentence: "${answer}"` }], '', { mode: 'check' });
-      clear(box).append(h('p', { lang: 'en' }, data.reply));
+      fill(box, h('p', { lang: 'en' }, data.reply));
       if (data.correction) {
         box.append(h('p', { class: 'model' }, h('span', { class: 'lbl' }, t('correction')), h('span', { lang: 'en' }, data.correction.better), ' ', this.audio(data.correction.better)),
           h('p', { class: 'muted' }, this.ctx.imm() ? data.correction.why_en : data.correction.why_pt));
         this.ctx.logError(data.correction);
       }
     } catch (e) {
-      clear(box).append(h('p', { class: 'muted' }, this.ctx.tutorError(e)));
+      fill(box, h('p', { class: 'muted' }, this.ctx.tutorError(e)));
       btn.disabled = false;
     }
   }
@@ -427,10 +427,10 @@ export class Practice {
     };
     const show = (res) => {
       const sc = scoreSpeech(en, res);
-      if (sc.verdict === 'none') { clear(result).append(h('p', { class: 'verdict bad' }, t('sp_none'))); return; }
+      if (sc.verdict === 'none') { fill(result, h('p', { class: 'verdict bad' }, t('sp_none'))); return; }
       attempts++; last = sc;
       const tips = pronunciationTips(sc.missed.length ? sc.missed : [], imm ? 'en' : 'pt', 2);
-      clear(result).append(
+      fill(result, 
         h('p', { class: 'verdict ' + (sc.verdict === 'retry' ? 'bad' : 'ok') }, t('sp_' + sc.verdict)),
         h('p', { class: 'words' }, ...sc.words.map(x => h('span', { class: x.ok ? 'w ok' : 'w miss', lang: 'en' }, x.w))),
         h('p', { class: 'muted small' }, `${t('heard')}: `, h('i', { lang: 'en' }, sc.heard || '—')),
@@ -455,7 +455,7 @@ export class Practice {
       p.then(res => show(res))
         .catch(err => {
           if (err?.code === 'keyboard') { this.speakEx(it); return; }   // re-render with the keyboard-dictation fallback
-          clear(result).append(h('p', { class: 'verdict bad' }, t('sp_none')));
+          fill(result, h('p', { class: 'verdict bad' }, t('sp_none')));
         })
         .finally(() => { micBtn.classList.remove('on'); micBtn.lastChild.textContent = t('tapMic'); });
     };
@@ -476,7 +476,7 @@ export class Practice {
     const s = this.sum();
     const imm = this.ctx.imm();
     const missed = s.missed.map(w => h('li', null, h('b', { lang: 'en' }, w.en), ' ', this.audio(w.en), imm ? null : h('span', { class: 'ptw' }, w.pt)));
-    clear(this.host).append(h('div', { class: 'ex done' },
+    fill(this.host, h('div', { class: 'ex done' },
       h('div', { class: 'ex-top' }, h('span', { class: 'chip st-done' }, t('sessionDone')),
         h('button', { class: 'icon-btn', 'aria-label': t('close'), onclick: () => this.ctx.onExit?.(s) }, icon('close'))),
       h('div', { class: 'big-score' }, h('b', null, `${s.ok}/${s.total}`), h('span', null, `+${s.xp} XP`)),
