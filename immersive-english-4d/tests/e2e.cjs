@@ -114,7 +114,11 @@ async function driveSession(p, max = 60) {
   //     the first room visit opens the room help once; the mission strip is compact and the panel folds away
   {
     const p = await page(b, 'iPhone 13', SR_MOCK, { fresh: true });
-    const card = await p.evaluate(() => !!document.querySelector('.guide-card'));
+    // the permanent "How it works?" link on Home opens the guide tab
+    await p.waitForSelector('#guide-link');
+    await p.tap('#guide-link'); await p.waitForTimeout(150);
+    const card = await p.evaluate(() => /Como funciona/.test(document.querySelector('.help .help-top h1')?.textContent || '') && /Os cômodos, um por vez/.test(document.querySelector('.help-body').textContent));
+    await p.tap('.help-top .icon-btn'); await p.waitForTimeout(100);
     const screens = {};
     for (const v of ['home', 'review', 'words', 'progress', 'prefs']) {
       await p.evaluate(v => { location.hash = '#' + v; }, v); await p.waitForTimeout(400);
@@ -126,7 +130,7 @@ async function driveSession(p, max = 60) {
     const guide = await p.evaluate(() => document.querySelector('.help-body').textContent);
     await p.tap('.help-top .icon-btn');
     await p.evaluate(() => { location.hash = '#home'; }); await p.waitForTimeout(300);
-    const cardGone = await p.evaluate(() => !document.querySelector('.guide-card'));
+    const cardGone = await p.evaluate(() => !document.querySelector('.help') && !!document.querySelector('#plan-go'));
     // the room help opens a moment after the scene is up: wait for it (or long enough to be sure it stays closed)
     const enter = async r => {
       await p.evaluate(r => { location.hash = '#room-' + r; }, r);
@@ -152,13 +156,74 @@ async function driveSession(p, max = 60) {
     await p.tap('#rtabs button:nth-child(2)'); await p.waitForTimeout(600);
     const restored = await p.evaluate(() => document.getElementById('sheet').offsetHeight > 0 && !document.getElementById('bottom').classList.contains('min'));
     ok('help: ? on every screen explains its buttons; the guide explains stages, reviews, XP and levels',
-      card && cardGone && Object.values(screens).every(x => x.n >= 8 && x.fits) && /Reconhecer/.test(guide) && /Compreender/.test(guide) && /N2 = 120 XP/.test(guide) && /10 minutos/.test(guide),
+      card && cardGone && Object.values(screens).every(x => x.n >= 8 && x.fits) && /O plano de hoje: 4 passos/.test(guide) && /Quarto → Cozinha/.test(guide) && /Reconhecer/.test(guide) && /Compreender/.test(guide) && /N2 = 120 XP/.test(guide) && /10 minutos/.test(guide),
       JSON.stringify({ card, cardGone, screens }));
     ok('help: the first room visit opens the room help once, with every button explained', /Ajuda · Jardim/.test(first) && roomItems >= 25 && second === '', JSON.stringify({ first, roomItems, second }));
     ok('mission strip: one compact row with named buttons; help covers it; the panel folds away and comes back',
       strip.h <= 64 && strip.sheet <= 130 && strip.say && strip.btns.join() === 'Repetir,Mostrar onde está,Sair da missão' && missionHelp && folded.min && folded.sheet === 0 && /Mostrar painel/.test(folded.label) && restored,
       JSON.stringify({ strip, missionHelp, folded, restored }));
     ok('help and mission strip: no console errors', !p.errs.length, p.errs.slice(0, 3).join(' | '));
+    await p.context().close();
+  }
+
+  // 1c) today's plan: Home shows 4 numbered steps in one room; each step leads to the next
+  {
+    const p = await page(b, 'iPhone 13', SR_MOCK);
+    const home = await p.evaluate(() => ({ h1: document.querySelector('h1')?.textContent, room: document.querySelector('.dplan-sel')?.value,
+      steps: [...document.querySelectorAll('.dstep')].map(x => x.getAttribute('aria-label')), cur: document.querySelector('.dstep.cur')?.getAttribute('aria-label'),
+      go: document.querySelector('#plan-go')?.textContent, goTop: Math.round(document.querySelector('#plan-go')?.getBoundingClientRect().bottom || 9999), tabsTop: Math.round(document.querySelector('#tabs').getBoundingClientRect().top) }));
+    ok('plan: Home shows today\'s plan with 4 numbered steps, step 1 next, Continue above the tab bar',
+      home.h1 === 'Plano de hoje' && home.room === 'bedroom' && home.steps.length === 4 && /^1\. Explorar/.test(home.steps[0]) && /^4\. Revisar/.test(home.steps[3]) && /^1\./.test(home.cur || '') && /Continuar: 1 · Explorar/.test(home.go) && home.goTop < home.tabsTop,
+      JSON.stringify(home));
+    await p.tap('#plan-go');
+    await p.waitForFunction(() => window.__ie4d.engine?.room && !document.getElementById('loading') && location.hash === '#room-bedroom', null, { timeout: 40000 });
+    await p.waitForSelector('.pline', { timeout: 8000 });
+    const r1 = await p.evaluate(() => ({ line: document.querySelector('.pline')?.textContent, tabs: [...document.querySelectorAll('#rtabs button')].map(b => b.getAttribute('aria-label')) }));
+    // step 1: five new things
+    const r2 = await p.evaluate(async () => {
+      const I = window.__ie4d; for (const o of I.engine.room.objects.slice(0, 5)) I.pick(o.id);
+      await new Promise(r => setTimeout(r, 300));
+      I.setSheet('explore'); await new Promise(r => setTimeout(r, 300));
+      return { line: document.querySelector('.pline')?.textContent, next: document.querySelector('.pline button')?.textContent, tab1: document.querySelector('#rtabs button')?.getAttribute('aria-label') };
+    });
+    ok('plan: Continue opens the room on step 1; the tabs are numbered; 5 new things close step 1',
+      /Passo 1 de 4/.test(r1.line) && r1.tabs.join('|') === '1. Explorar|2. Praticar|3. Missões|Conversar (extra)' && /Passo 1 feito/.test(r2.line) && /Próximo: 2 · Praticar/.test(r2.next) && r2.tab1 === '1. Explorar ✓',
+      JSON.stringify({ r1, r2 }));
+    // step 2: one practice round, then the summary offers step 3
+    await p.tap('.pline button'); await p.waitForTimeout(500);
+    const prSeen = await driveSession(p);
+    const sum = await p.evaluate(() => document.querySelector('.next-step')?.textContent || '');
+    await p.tap('.next-step'); await p.waitForTimeout(600);
+    const onMissions = await p.evaluate(() => ({ line: document.querySelector('.pline')?.textContent, start: !!document.querySelector('.missions button'), tab2: document.querySelectorAll('#rtabs button')[1]?.getAttribute('aria-label') }));
+    ok('plan: step 2 is one practice round; its summary has a button to step 3 (missions)',
+      !!prSeen.intro && /Próximo: 3 · Missão/.test(sum) && /Passo 2 feito/.test(onMissions.line) && onMissions.tab2 === '2. Praticar ✓', JSON.stringify({ prSeen, sum, onMissions }));
+    // step 3: one mission to the end (some words are due by now, so step 4 still has work)
+    await p.evaluate(() => window.__ie4d.store.change(st => { for (const r of Object.values(st.words)) r.due = Date.now() - 1000; }));
+    const mi = await p.evaluate(async () => {
+      const { MISSIONS } = await import('./js/rooms.js'); const m = MISSIONS.bedroom[0], I = window.__ie4d;
+      I.startMission(m.id);
+      for (const st of m.steps) { await new Promise(r => setTimeout(r, 760)); I.engine.act(st.obj, st.act, st.val); }
+      await new Promise(r => setTimeout(r, 600));
+      return { done: !I.mission, line: document.querySelector('.pline')?.textContent, next: document.querySelector('.pline button')?.textContent, tab3: document.querySelectorAll('#rtabs button')[2]?.getAttribute('aria-label') };
+    });
+    ok('plan: step 3 is one mission; then the line points to step 4 (review)', mi.done && /Próximo: 4 · Revisar/.test(mi.next) && mi.tab3 === '3. Missões ✓', JSON.stringify(mi));
+    // with nothing due, step 4 is shown as already done (Home said so at the start: "4. Revisar ✓")
+    ok('plan: with nothing due, step 4 counts as done from the start', /4\. Revisar ✓/.test(home.steps[3]));
+    // step 4: a review round, then the plan is done
+    await p.tap('.pline button'); await p.waitForTimeout(700);
+    const rvLine = await p.evaluate(() => ({ hash: location.hash, line: document.querySelector('.pline.page')?.textContent }));
+    const rvSeen = await driveSession(p);
+    const fin = await p.evaluate(() => document.querySelector('.next-step')?.textContent || '');
+    await p.tap('.next-step'); await p.waitForTimeout(600);
+    const after = await p.evaluate(() => ({ hash: location.hash, done: document.querySelector('.dplan-done')?.textContent, go: !!document.querySelector('#plan-go'), checks: [...document.querySelectorAll('.dstep.done')].length }));
+    ok('plan: step 4 is one review round; then Home shows the plan complete with 4 ✓',
+      rvLine.hash === '#review' && /Passo 4 de 4/.test(rvLine.line) && Object.keys(rvSeen).length > 0 && /Plano de hoje completo/.test(fin) && after.hash === '#home' && /completo/.test(after.done) && !after.go && after.checks === 4,
+      JSON.stringify({ rvLine, rvSeen, fin, after }));
+    // the room is kept until it is complete; another room can be picked on Home
+    await p.selectOption('.dplan-sel', 'kitchen'); await p.waitForTimeout(400);
+    const pick = await p.evaluate(() => ({ room: window.__ie4d.store.s.planRoom, cur: document.querySelector('.dstep.cur')?.getAttribute('aria-label'), go: document.querySelector('#plan-go')?.textContent }));
+    ok('plan: the learner can switch today\'s room on Home', pick.room === 'kitchen' && /Cozinha/.test(pick.go || ''), JSON.stringify(pick));
+    ok('plan: no console errors', !p.errs.length, p.errs.slice(0, 3).join(' | '));
     await p.context().close();
   }
 
@@ -326,7 +391,7 @@ async function driveSession(p, max = 60) {
   await p.evaluate(() => { location.hash = '#home'; }); await p.waitForTimeout(300);
   await p.click('.mode button:last-child'); await p.waitForTimeout(400);
   const imm = await p.evaluate(() => ({ lang: document.documentElement.lang, tabs: [...document.querySelectorAll('#tabs span')].map(s => s.textContent), h1: document.querySelector('h1').textContent }));
-  ok('immersion mode switches the interface to English', imm.lang === 'en' && imm.tabs.includes('Words') && /Learn English/.test(imm.h1), JSON.stringify(imm));
+  ok('immersion mode switches the interface to English', imm.lang === 'en' && imm.tabs.includes('Words') && /Today's plan/.test(imm.h1), JSON.stringify(imm));
   await p.evaluate(() => { location.hash = '#words'; }); await p.waitForTimeout(400);
   const ptVisible = await p.evaluate(() => /travesseiro/.test(document.querySelector('.wordlist').innerText));
   ok('immersion mode hides Portuguese translations', !ptVisible);

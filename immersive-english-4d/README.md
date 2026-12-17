@@ -25,7 +25,8 @@ modo assistido (com português) e imersão total (só inglês). Feito para celul
 | Entonação | **Não é avaliada automaticamente** (não há como fazer isso de forma confiável no navegador). Há "Gravar e comparar" (só fora do Claude) para comparar de ouvido. |
 | Tutor com IA (conversa no ambiente, correções gentis, erros recorrentes) | **Depende de serviço externo.** Dentro do Claude: usa a capacidade `sample` (pede permissão no primeiro uso; consome o uso do Claude de quem abre). Fora do Claude: chave própria da API da Anthropic, guardada só no aparelho, cobrada na conta dela. Modelo padrão Claude Opus 5.5, com opção Haiku 5.5 (mais barato). Com Opus, o *fallback* do servidor fica ativado: se o modelo recusar uma mensagem, a API tenta outro modelo adequado. Sem nenhum dos dois, o tutor aparece como indisponível — nada é simulado. |
 | Salvar progresso | Sempre no aparelho (localStorage). Dentro do Claude, também na área privada da conta (`data/users/<id>/`), para continuar em outro aparelho. Ajustes que dependem do aparelho (qualidade gráfica, voz, volume, som, chave da API) não vêm da nuvem; o modo (assistido/imersão) vem, e a interface inteira muda junto. Backup por copiar/colar em Ajustes. |
-| Ajuda dentro do app | Botão **?** no topo de cada tela e dentro dos ambientes: explica cada botão daquela tela e, na aba "Como funciona", as fases de cada palavra, quando ela volta, XP e níveis (os números vêm do próprio código: `game.js` e `srs.js`). O guia aparece no Início até ser aberto uma vez; a ajuda do ambiente abre sozinha na primeira visita a um ambiente. Só texto, funciona offline. |
+| Plano de hoje (passos 1 a 4) | O Início mostra um plano diário num cômodo: **1 Explorar** (descobrir 5 objetos novos), **2 Praticar** (1 rodada com as palavras do cômodo), **3 Missão** (1 missão até o fim), **4 Revisar** (1 rodada de revisão; já vem feito se nada venceu). Conversar é extra. As abas do ambiente têm os números dos passos e ganham ✓; no alto de cada aba e no fim de cada rodada há um botão para o próximo passo. Os cômodos seguem a ordem da casa: o plano só passa para o próximo quando todas as palavras do cômodo foram praticadas e todas as missões feitas. Dá para trocar o cômodo no Início. Regras em `js/plan.js` (testadas). |
+| Ajuda dentro do app | Botão **?** no topo de cada tela e dentro dos ambientes: explica cada botão daquela tela e, na aba "Como funciona", as fases de cada palavra, quando ela volta, XP e níveis (os números vêm do próprio código: `game.js` e `srs.js`). O link "Como funciona?" fica sempre no plano do Início; a ajuda do ambiente abre sozinha na primeira visita a um ambiente. Só texto, funciona offline. |
 | Missão e painéis no ambiente | A instrução da missão é uma faixa de uma linha, translúcida, com ícones (repetir, mostrar onde está, sair). O painel de baixo pode ser recolhido pela setinha para ver a cena inteira; tocar numa aba ou num objeto traz de volta. |
 | Sons ambientes | Gerados no próprio navegador (Web Audio), sem arquivos. Tocam depois do primeiro toque na tela. |
 
@@ -50,6 +51,7 @@ js/store.js           progresso: aparelho + nuvem do Claude
 js/game.js            XP, níveis, sequência, medalhas, desafios diários e metas semanais
 js/i18n.js            textos da interface (pt / en)
 js/help.js            ajuda de cada tela e guia "Como funciona" (pt / en)
+js/plan.js            plano de hoje: os 4 passos e a ordem dos cômodos (sem DOM, testado)
 data/vocab.json       as 460 palavras (gerado de tools/vocab_source.txt)
 data/objects.json     objeto 3D → palavra (usado fora dos ambientes)
 vendor/anthropic.min.js  SDK oficial da Anthropic (@anthropic-ai/sdk 1.21.0, empacotado com esbuild), só para o tutor fora do Claude
@@ -83,7 +85,7 @@ revisão sorteia a etapa, puxando para a habilidade mais fraca. Revisões giram 
 ## Testes
 
 ```
-node --test tests/unit.test.mjs        # SRS, correção de respostas e fala, dados do vocabulário
+node --test tests/unit.test.mjs        # SRS, correção de respostas e fala, dados do vocabulário, plano de hoje
 python3 -m http.server 8765 &          # na pasta do projeto
 node tests/e2e.cjs                     # Playwright + Chromium com emulação de iPhone SE, 13 e 14 Pro Max
 ```

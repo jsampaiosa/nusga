@@ -12,6 +12,7 @@ import { normalize } from './scoring.js';
 import { Tutor, MODELS, tutorError, CATEGORIES } from './tutor.js';
 import { Practice } from './practice.js';
 import { openHelp, helpOpen } from './help.js';
+import * as plan from './plan.js';
 import { h, clear, fill, icon, toast, pct } from './ui.js';
 
 const $ = s => document.querySelector(s);
@@ -271,23 +272,29 @@ function render() {
 function viewHome(v) {
   const s = S(), d = s.days[today()] || {};
   const goal = s.settings.dailyGoal, done = d.ex || 0;
-  const due = W.filter(w => srs.status(s.words[w.id]) === 'due').length;
   const ch = challenges(s);
-  const ring = goalRing(done, goal);
+  const P = planNow();
+  const r = roomById(P.room), rp = plan.roomProgress(s, P.room, planInfo());
+  const idx = ROOMS.findIndex(x => x.id === P.room);
+  const next = P.steps.current;
+  const roomSel = h('select', { class: 'dplan-sel', 'aria-label': L('Cômodo de hoje', "Today's room"), onchange: e => setPlanRoom(e.target.value) },
+    ROOMS.map((x, i) => h('option', { value: x.id, selected: x.id === P.room }, `${i + 1}. ${imm() ? x.en : `${x.pt} · ${x.en}`}${plan.roomProgress(s, x.id, planInfo()).complete ? ' ✓' : ''}`)));
   fill(v, 
-    s.seen?.guide ? null : h('section', { class: 'guide-card' }, icon('help'),
-      h('div', null, h('b', null, t('guideTitle')), h('p', null, t('guideText'))),
-      h('button', { class: 'btn primary', onclick: () => showHelp('guide') }, t('guideOpen'))),
     h('section', { class: 'hero' },
-      h('div', { class: 'hero-text' },
-        h('h1', null, t('appSub')),
-        h('p', { class: 'lead' }, L('Entre nos cômodos, toque nas coisas, ouça, fale e escreva. O que você erra volta na hora certa.',
-          'Walk into each room, tap things, listen, speak and write. What you miss comes back at the right time.')),
-        h('div', { class: 'today' }, ring,
-          h('div', null, h('b', null, t('todayGoal')), h('p', null, `${done}/${goal} ${t('exercises')}`),
-            h('p', { class: 'muted' }, due ? `${due} ${t('dueNow')}` : t('noDue')))),
-        h('a', { class: 'btn primary big', href: '#review' }, icon('review'), due ? `${t('reviewNow')} (${due})` : t('practice'))),
-      h('div', { class: 'plan-wrap' }, floorPlan(), h('p', { class: 'muted center small' }, t('tapRoom')))),
+      h('div', { class: 'dplan' },
+        h('div', { class: 'dplan-head' },
+          h('div', null, h('h1', null, L('Plano de hoje', "Today's plan")), h('p', { class: 'muted' }, L('4 passos, nesta ordem · uns 15 min · ', '4 steps, in this order · about 15 min · '),
+            h('button', { class: 'linkbtn', id: 'guide-link', onclick: () => showHelp('guide') }, L('Como funciona?', 'How it works?')))),
+          h('div', { class: 'dgoal', title: t('todayGoal') }, goalRing(done, goal), h('small', null, `${done}/${goal}`))),
+        h('div', { class: 'dplan-room' }, h('span', null, L('Cômodo de hoje', "Today's room")), roomSel),
+        h('p', { class: 'dplan-prog' }, rp.complete
+          ? L(`Cômodo ${idx + 1} de ${ROOMS.length} concluído ✓ Amanhã o plano passa para o próximo.`, `Room ${idx + 1} of ${ROOMS.length} complete ✓ Tomorrow the plan moves to the next one.`)
+          : L(`Cômodo ${idx + 1} de ${ROOMS.length} · ${rp.started}/${rp.words} palavras já praticadas · ${rp.missionsDone}/${rp.missions} missões`, `Room ${idx + 1} of ${ROOMS.length} · ${rp.started}/${rp.words} words practised · ${rp.missionsDone}/${rp.missions} missions`)),
+        h('ol', { class: 'dsteps' }, P.steps.list.map(st => h('li', null, stepButton(st, P, r)))),
+        h('p', { class: 'dextra' }, icon('chat'), L('Extra, quando quiser: Conversar com o tutor dentro do cômodo.', 'Extra, whenever you like: Talk with the tutor inside the room.')),
+        next ? h('button', { class: 'btn primary big', id: 'plan-go', onclick: () => goStep(next.id, P.room) }, `${L('Continuar', 'Continue')}: ${next.n0} · ${stepTitle(next.id, r)}`, icon('back', 'fwd'))
+          : h('p', { class: 'dplan-done' }, L('🎉 Plano de hoje completo! Se quiser mais: explore outro cômodo, converse com o tutor ou faça mais uma revisão.', "🎉 Today's plan is done! If you want more: explore another room, talk with the tutor or review again."))),
+      h('div', { class: 'plan-wrap' }, h('h2', { class: 'house-h' }, L('Sua casa', 'Your house')), floorPlan(P.room), h('p', { class: 'muted center small' }, L('Toque num cômodo para explorar livremente. O contorno marca o cômodo de hoje.', 'Tap a room to explore freely. The outline marks today’s room.')))),
     h('section', { class: 'cards2' },
       h('div', { class: 'card' }, h('h2', null, t('daily')),
         h('ul', { class: 'goals' }, ch.list.map(c => {
@@ -296,6 +303,79 @@ function viewHome(v) {
         }))),
       h('div', { class: 'card' }, h('h2', null, t('weekly')),
         h('ul', { class: 'goals' }, game.weeklyGoals(s).map(g => h('li', { class: g.v >= g.n ? 'done' : '' }, h('span', null, imm() ? g.en : g.pt), h('i', { class: 'meter' }, h('i', { style: { width: pct(Math.min(g.v, g.n), g.n) + '%' } })), h('small', null, `${Math.min(g.v, g.n)}/${g.n}`)))))));
+}
+// ---------- today's plan (rules in plan.js) ----------
+const ROOM_IDS = ROOMS.map(r => r.id);
+const planInfo = () => ({ words: W, missions: MISSIONS });
+function planLive(room) {
+  const s = S(), seen = new Set(s.explored[room] || []);
+  return {
+    unexplored: (OBJ[room] || []).filter(([id]) => !seen.has(id)).length,
+    canPractise: srs.buildQueue(W.filter(w => w.room === room), s.words, { room, size: 12, newLimit: s.settings.newPerSession }).length > 0,
+    due: W.filter(w => srs.status(s.words[w.id]) === 'due').length,
+  };
+}
+// Today's room and its steps (for `room`, or today's room). Sets today's room once a day.
+function planNow(room) {
+  if (!store.day().plan?.room || !roomById(store.day().plan.room)) store.change(s => { plan.todayRoom(s, store.day(), ROOM_IDS, planInfo()); });
+  const today = store.day().plan.room, live = planLive(room || today);
+  return { room: room || today, today, live, steps: plan.steps(store.day(), room || today, live) };
+}
+function setPlanRoom(id) {
+  store.change(s => { plan.dayPlan(store.day()).room = id; s.planRoom = id; });
+  if (inRoom) { renderRoomChrome(); if (sheetMode === 'explore') renderExplore($('#sheet')); } else render();
+}
+function bumpPlan(key, room) {
+  store.change(() => { const p = plan.dayPlan(store.day()); if (key === 'review') p.review++; else p[key][room] = (p[key][room] || 0) + 1; });
+}
+const roomName = r => (imm() ? r.en : r.pt);
+function stepTitle(id, r) {
+  return { explore: L(`Explorar ${r ? '· ' + roomName(r) : ''}`, `Explore ${r ? '· ' + roomName(r) : ''}`), practice: L('Praticar', 'Practice'), mission: L('Missão', 'Mission'), review: L('Revisar', 'Review') }[id].trim();
+}
+function stepDesc(st, P) {
+  const due = P.live.due;
+  if (st.id === 'explore') return st.n === 0 ? L('Todos já descobertos ✓', 'All already discovered ✓') : L(`Toque em ${st.n} objetos novos.`, `Tap ${st.n} new things.`);
+  if (st.id === 'practice') return st.empty ? L('Nada para praticar agora ✓', 'Nothing to practise now ✓') : L('Termine 1 rodada de exercícios.', 'Finish 1 round of exercises.');
+  if (st.id === 'mission') { const m = (MISSIONS[P.room] || []).find(x => !S().missions[x.id]?.done) || (MISSIONS[P.room] || [])[0]; return L(`Faça 1 missão até o fim${m ? ` ("${m.en}")` : ''}.`, `Do 1 mission to the end${m ? ` ("${m.en}")` : ''}.`); }
+  return st.empty ? L('Nada para revisar hoje ✓', 'Nothing to review today ✓') : L(`Termine 1 rodada (${due} ${due === 1 ? 'palavra esperando' : 'palavras esperando'}).`, `Finish 1 round (${due} ${due === 1 ? 'word' : 'words'} waiting).`);
+}
+function stepButton(st, P, r) {
+  const cls = 'dstep' + (st.done ? ' done' : P.steps.current === st ? ' cur' : '');
+  return h('button', { class: cls, onclick: () => goStep(st.id, P.room), 'aria-label': `${st.n0}. ${stepTitle(st.id, r)}${st.done ? ' ✓' : ''}` },
+    h('i', { class: 'dn' }, st.done ? '✓' : String(st.n0)),
+    h('span', { class: 'dtxt' }, h('b', null, stepTitle(st.id, r)), h('small', null, stepDesc(st, P))),
+    st.id === 'explore' && st.n > 0 && !st.done ? h('span', { class: 'dv' }, `${st.v}/${st.n}`) : null);
+}
+// Go to where a step is done: the room's tab, or the review page.
+let pendingSheet = null;
+function goStep(id, room) {
+  if (id === 'review') { location.hash = '#review'; return; }
+  const tab = { explore: 'explore', practice: 'practice', mission: 'missions' }[id];
+  if (inRoom === room && engine) { setSheet(tab); return; }
+  pendingSheet = tab; location.hash = '#room-' + room;
+}
+// What to show after a step is finished: a button to the next one.
+function nextStepAction(room) {
+  const P = planNow(room), c = P.steps.current;
+  if (!c) return { label: L('🎉 Plano de hoje completo · Início', "🎉 Today's plan done · Home"), go: () => { location.hash = '#home'; } };
+  if (P.room !== P.today && c.id !== 'review') return null;
+  return { label: `${L('Próximo', 'Next')}: ${c.n0} · ${stepTitle(c.id)}`, go: () => goStep(c.id, P.room) };
+}
+// One line at the top of the room panel: the step you are on here, or a button to the next one.
+function planLine() {
+  const P = planNow(inRoom), r = roomById(inRoom), c = P.steps.current;
+  if (P.room !== P.today) {
+    const tr = roomById(P.today);
+    return h('div', { class: 'pline other' }, h('span', null, L(`O plano de hoje é em: ${roomName(tr)}.`, `Today's plan is in: ${roomName(tr)}.`)),
+      h('button', { class: 'chip-btn', onclick: () => setPlanRoom(inRoom) }, L('Fazer o plano aqui', 'Do the plan here')));
+  }
+  if (!c) return h('div', { class: 'pline ok' }, h('span', null, L('🎉 Plano de hoje completo!', "🎉 Today's plan is done!")));
+  const ex = P.steps.list[0];
+  if (c.id === 'explore') return h('div', { class: 'pline' }, h('i', { class: 'dn cur' }, '1'),
+    h('span', null, L(`Passo 1 de 4 · toque em ${c.n} objetos novos`, `Step 1 of 4 · tap ${c.n} new things`)), h('b', { class: 'dv' }, `${ex.v}/${ex.n}`));
+  return h('div', { class: 'pline' }, h('i', { class: 'dn done' }, '✓'),
+    h('span', null, c.id === 'review' ? L(`${roomName(r)} feito hoje.`, `${roomName(r)} done today.`) : L(`Passo ${c.n0 - 1} feito.`, `Step ${c.n0 - 1} done.`)),
+    h('button', { class: 'btn primary small', onclick: () => goStep(c.id, inRoom) }, `${L('Próximo', 'Next')}: ${c.n0} · ${stepTitle(c.id)}`));
 }
 function goalRing(v, n) {
   const p = Math.min(1, v / Math.max(1, n)), r = 26, c = 2 * Math.PI * r;
@@ -306,7 +386,7 @@ function goalRing(v, n) {
 }
 // House floor plan: each room is a button. Positions in a 360×380 grid.
 const PLAN = { bedroom: [0, 0, 130, 100], bathroom: [130, 0, 90, 100], office: [220, 0, 140, 100], living: [0, 100, 170, 110], kitchen: [170, 100, 190, 110], laundry: [0, 210, 120, 80], garage: [120, 210, 240, 80], garden: [0, 290, 360, 90] };
-function floorPlan() {
+function floorPlan(todayId) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '-4 -4 368 388'); svg.setAttribute('class', 'plan'); svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', 'House plan');
@@ -317,7 +397,7 @@ function floorPlan() {
     const a = document.createElementNS(ns, 'a');
     a.setAttribute('href', '#room-' + r.id); a.setAttribute('class', 'room-tile'); a.setAttribute('aria-label', `${r.en} — ${m}%`);
     const g = (tag, at) => { const e = document.createElementNS(ns, tag); for (const k in at) e.setAttribute(k, at[k]); a.append(e); return e; };
-    g('rect', { x: x + 3, y: y + 3, width: w - 6, height: hh - 6, rx: 10, fill: r.color, class: 'rt' });
+    g('rect', { x: x + 3, y: y + 3, width: w - 6, height: hh - 6, rx: 10, fill: r.color, class: 'rt' + (r.id === todayId ? ' rt-today' : '') });
     if (r.id === 'garden') for (let i = 0; i < 7; i++) g('circle', { cx: x + 210 + i * 21, cy: y + 30 + (i % 2) * 22, r: 9, class: 'tree' });
     const t1 = g('text', { x: x + 13, y: y + 28, class: 'rn' }); t1.textContent = r.en;
     if (!imm()) { const t2 = g('text', { x: x + 13, y: y + 45, class: 'rp' }); t2.textContent = r.pt; }
@@ -341,9 +421,13 @@ function viewReview(v) {
   const q = srs.buildQueue(W, s.words, { size: 15, newLimit: s.settings.newPerSession });
   clear(v);
   if (!q.length) { v.append(h('section', { class: 'empty' }, h('h1', null, t('review')), h('p', null, t('noDue')), h('a', { class: 'btn primary', href: '#home' }, t('home')))); return; }
+  const P = planNow();
+  const rv = P.steps.list[3];
   const host = h('section', { class: 'practice-page' });
+  if (!rv.done) v.append(h('p', { class: 'pline page' }, h('i', { class: 'dn cur' }, '4'), h('span', null, L('Passo 4 de 4 do plano de hoje: termine esta rodada.', "Step 4 of 4 of today's plan: finish this round."))));
   v.append(host);
   reviewSession = new Practice(host, practiceCtx({
+    onDone: () => { bumpPlan('review'); return nextStepAction(); },
     onExit: () => { reviewSession = null; location.hash = '#home'; },
     onAgain: () => { reviewSession?.destroy(); reviewSession = null; render(); },
   }));
@@ -569,6 +653,8 @@ async function openRoom(id) {
     if (inRoom !== id) return;
     $('#loading')?.remove();
     buildLabels(room);
+    renderRoomChrome();
+    if (pendingSheet) { const tab = pendingSheet; pendingSheet = null; if (!pendingFocus) setSheet(tab); }
     if (pendingFocus && engine.obj(pendingFocus)) { const f = pendingFocus; pendingFocus = null; setTimeout(() => { engine.focusOn(f); pick(f); }, 300); }
     else engine.enter();
     if (!S().seen?.roomHelp) { store.change(x => { (x.seen ||= {}).roomHelp = Date.now(); }); setTimeout(() => { if (inRoom === id && !helpOpen()) showHelp(); }, 600); }
@@ -637,8 +723,15 @@ function renderRoomChrome() {
     h('button', { class: 'icon-btn dark', 'aria-label': t('sound'), 'aria-pressed': String(!!S().settings.sound), onclick: () => { sound.initAudio(); setting('sound', !S().settings.sound); renderRoomChrome(); } }, icon(S().settings.sound ? 'sound' : 'mute')),
     h('button', { class: 'chip-btn dark', 'aria-label': imm() ? 'English only (tap for Portuguese support)' : 'Português como apoio (toque para só inglês)', onclick: () => switchMode(imm() ? 'assisted' : 'immersion') }, imm() ? 'EN' : 'PT'),
     h('button', { class: 'icon-btn dark', id: 'room-help', 'aria-label': t('help'), title: t('help'), onclick: () => showHelp() }, icon('help')));
-  const tabs = [['explore', 'hand'], ['practice', 'review'], ['missions', 'target'], ['talk', 'chat']];
-  fill($('#rtabs'), ...tabs.map(([k, ic]) => h('button', { class: (sheetMode === k || (k === 'explore' && sheetMode === 'card')) ? 'on' : '', 'aria-pressed': String(sheetMode === k), onclick: () => setSheet(k) }, icon(ic), h('span', null, t(k)))));
+  // tabs 1-3 are the plan's steps here; a check shows the step is done today in this room
+  const P = engine ? planNow(inRoom) : null;
+  const tabs = [['explore', 'hand', 0], ['practice', 'review', 1], ['missions', 'target', 2], ['talk', 'chat', -1]];
+  fill($('#rtabs'), ...tabs.map(([k, ic, si]) => {
+    const st = P && si >= 0 ? P.steps.list[si] : null;
+    const badge = si < 0 ? h('i', { class: 'tab-n extra' }, L('extra', 'extra')) : h('i', { class: 'tab-n' + (st?.done ? ' done' : P && P.steps.current === st ? ' cur' : '') }, st?.done ? '✓' : String(si + 1));
+    return h('button', { class: (sheetMode === k || (k === 'explore' && sheetMode === 'card')) ? 'on' : '', 'aria-pressed': String(sheetMode === k), 'aria-label': si < 0 ? `${t(k)} (extra)` : `${si + 1}. ${t(k)}${st?.done ? ' ✓' : ''}` }, icon(ic), h('span', null, t(k)), badge);
+  }));
+  for (const [i, b] of [...$('#rtabs').children].entries()) b.onclick = () => setSheet(tabs[i][0]);
 }
 // The panel over the bottom of the room can be folded away to see the whole scene; the tabs stay.
 function panelMin(min) {
@@ -669,7 +762,8 @@ function renderExplore(sh) {
   const seen = (S().explored[inRoom] || []).length, total = (OBJ[inRoom] || []).length;
   if (mission) { fill(sh, h('div', { class: 'explore' }, h('p', { class: 'muted howto' }, t('missionHow')), commandBar(t('commandShort')))); return; }
   fill(sh, h('div', { class: 'explore' },
-    h('p', { class: 'blurb' }, imm() ? r.blurb[1] : r.blurb[0], h('small', null, ` · ${seen}/${total} ${L('objetos descobertos', 'things found')}`)),
+    planLine(),
+    h('p', { class: 'blurb', title: imm() ? r.blurb[1] : r.blurb[0] }, `${seen}/${total} ${L('objetos descobertos neste cômodo', 'things found in this room')}`),
     seen < 3 ? h('p', { class: 'muted howto', id: 'hint' }, t('exploreHint')) : null,
     commandBar()));
 }
@@ -700,8 +794,10 @@ function pick(id) {
   selected = id; engine.select(id);
   const w = wordOf(o);
   if (!(S().explored[inRoom] || []).includes(id)) {
-    store.change(s => { (s.explored[inRoom] ||= []).push(id); s.profile.xp += game.XP.explore; });
+    const before = planNow(inRoom).steps.list[0].done;
+    store.change(s => { (s.explored[inRoom] ||= []).push(id); s.profile.xp += game.XP.explore; const p = plan.dayPlan(store.day()); p.ex[inRoom] = (p.ex[inRoom] || 0) + 1; });
     afterProgress();
+    if (!before && planNow(inRoom).steps.list[0].done) { notify(L('Passo 1 feito: objetos descobertos ✓', 'Step 1 done: things discovered ✓'), 'gold'); renderRoomChrome(); }
   }
   if (w) speech.speak(w.en);
   if (talkOpen) { actLog.push(`tapped the ${w ? w.en : o.w}`); return; }
@@ -802,7 +898,8 @@ function runCommand(raw) {
 function renderMissions(sh) {
   const list = MISSIONS[inRoom] || [];
   fill(sh, h('div', { class: 'missions' },
-    h('p', { class: 'muted small' }, L('Siga as instruções em inglês: toque nos objetos ou dê comandos.', 'Follow the English instructions: tap things or type/say commands.')),
+    planLine(),
+    h('p', { class: 'muted small' }, L('Toque em "Começar" e siga as instruções em inglês: toque nos objetos ou dê comandos.', 'Tap "Start" and follow the English instructions: tap things or type/say commands.')),
     h('ul', { class: 'mlist' }, list.map(m => {
       const rec = S().missions[m.id];
       return h('li', null, h('div', null, h('b', { lang: 'en' }, m.en), imm() ? null : h('small', null, ` · ${m.pt}`), h('small', { class: 'muted' }, ` · ${m.steps.length} ${L('passos', 'steps')}${rec?.done ? ` · ✓ ×${rec.done}` : ''}`)),
@@ -855,13 +952,15 @@ function endMission(done) {
   if (done && mission) {
     const id = mission.m.id;
     const lv0 = game.levelFromXp(S().profile.xp).level;
-    store.change(s => { const r = (s.missions[id] ||= { done: 0, best: 0 }); r.done++; const ms = Date.now() - mission.t0; r.best = r.best ? Math.min(r.best, ms) : ms; store.day().missions++; s.profile.xp += game.XP.mission; });
+    const mroom = inRoom;
+    store.change(s => { const r = (s.missions[id] ||= { done: 0, best: 0 }); r.done++; const pl = plan.dayPlan(store.day()); pl.mi[mroom] = (pl.mi[mroom] || 0) + 1; const ms = Date.now() - mission.t0; r.best = r.best ? Math.min(r.best, ms) : ms; store.day().missions++; s.profile.xp += game.XP.mission; });
     notify(`${t('missionDone')} +${game.XP.mission} XP`, 'gold'); speech.speak('Mission complete! Great job.');
     sound.one('fanfare');
     afterProgress(lv0);
   }
   mission = null;
   engine?.select(null);
+  renderRoomChrome();
   if (sheetMode === 'missions') renderMissions($('#sheet'));
   else if (sheetMode === 'explore') renderExplore($('#sheet'));
 }
@@ -871,9 +970,11 @@ function startRoomPractice(sh) {
   const explored = new Set((S().explored[inRoom] || []).map(id => objW[id]));
   const words = W.filter(w => w.room === inRoom).sort((a, b) => (explored.has(b.id) ? 1 : 0) - (explored.has(a.id) ? 1 : 0));
   const q = srs.buildQueue(words, S().words, { room: inRoom, size: 12, newLimit: S().settings.newPerSession });
-  if (!q.length) { fill(sh, h('div', { class: 'explore' }, h('p', null, t('practiceEmpty')))); return; }
+  if (!q.length) { fill(sh, h('div', { class: 'explore' }, planLine(), h('p', null, t('practiceEmpty')))); return; }
+  const room = inRoom;
   session = new Practice(sh, practiceCtx({ engine, roomId: inRoom,
     onCompact: c => sh.classList.toggle('compact', c),
+    onDone: () => { bumpPlan('pr', room); renderRoomChrome(); return nextStepAction(room); },
     onExit: () => { session = null; setSheet('explore'); },
     onAgain: () => { session?.destroy(); session = null; setSheet('practice'); } }));
   session.start(q);

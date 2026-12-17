@@ -170,3 +170,77 @@ test('missions reference words-bearing rooms and have steps', () => {
     }
   }
 });
+
+test('daily plan: rooms in house order, one at a time', async () => {
+  const plan = await import('../js/plan.js');
+  const ids = ['a', 'b', 'c'];
+  const words = [{ id: 'a1', room: 'a' }, { id: 'a2', room: 'a' }, { id: 'b1', room: 'b' }, { id: 'c1', room: 'c' }];
+  const missions = { a: [{ id: 'am' }], b: [{ id: 'bm' }], c: [] };
+  const info = { words, missions };
+  const st = { words: {}, missions: {}, planRoom: null };
+
+  // Fresh learner: first room in order, kept for the day.
+  const d1 = {};
+  assert.equal(plan.todayRoom(st, d1, ids, info), 'a');
+  assert.equal(st.planRoom, 'a');
+  st.words.a1 = { ok: 1 };
+  assert.equal(plan.roomProgress(st, 'a', info).complete, false);
+  assert.equal(plan.todayRoom(st, d1, ids, info), 'a', 'same day keeps the room');
+
+  // Not complete yet (a2 never practised, mission not done): next day stays on a.
+  assert.equal(plan.todayRoom(st, {}, ids, info), 'a');
+  st.words.a2 = { bad: 1 }; // a wrong answer still counts as practised
+  assert.equal(plan.todayRoom(st, {}, ids, info), 'a', 'mission still missing');
+  st.missions.am = { done: 1 };
+  const rp = plan.roomProgress(st, 'a', info);
+  assert.deepEqual([rp.started, rp.words, rp.missionsDone, rp.missions, rp.complete], [2, 2, 1, 1, true]);
+
+  // Complete: the next day moves on; a room the learner picked is kept until it is complete.
+  assert.equal(plan.todayRoom(st, {}, ids, info), 'b');
+  st.planRoom = 'c';
+  assert.equal(plan.todayRoom(st, {}, ids, info), 'c', 'chosen room kept');
+  // A room with no missions is complete once its words are started.
+  st.words.c1 = { ok: 1 };
+  assert.equal(plan.todayRoom(st, {}, ids, info), 'b', 'c complete, back to the first incomplete room');
+  // Everything complete: falls back to the first room.
+  st.words.b1 = { ok: 1 }; st.missions.bm = { done: 1 };
+  assert.equal(plan.todayRoom(st, {}, ids, info), 'a');
+});
+
+test('daily plan: the four steps and when each one counts as done', async () => {
+  const plan = await import('../js/plan.js');
+  const day = {};
+  let s = plan.steps(day, 'a', { unexplored: 30, canPractise: true, due: 4 });
+  assert.deepEqual(s.list.map(x => x.id), plan.STEPS);
+  assert.deepEqual(s.list.map(x => x.n0), [1, 2, 3, 4]);
+  assert.equal(s.current.id, 'explore');
+  assert.equal(s.list[0].n, plan.EXPLORE_GOAL);
+  assert.ok(!s.allDone);
+
+  const p = plan.dayPlan(day);
+  p.ex.a = 5;
+  s = plan.steps(day, 'a', { unexplored: 25, canPractise: true, due: 4 });
+  assert.ok(s.list[0].done); assert.equal(s.current.id, 'practice');
+  p.pr.a = 1; p.mi.a = 1;
+  s = plan.steps(day, 'a', { unexplored: 25, canPractise: true, due: 4 });
+  assert.equal(s.current.id, 'review');
+  p.review = 1;
+  s = plan.steps(day, 'a', { unexplored: 25, canPractise: true, due: 4 });
+  assert.ok(s.allDone); assert.equal(s.current, null);
+
+  // Counters are per room: another room starts from step 1, but review is shared.
+  s = plan.steps(day, 'b', { unexplored: 30, canPractise: true, due: 4 });
+  assert.equal(s.current.id, 'explore'); assert.ok(s.list[3].done);
+
+  // Fewer than 5 things left: the goal shrinks to what is left; none left = done.
+  s = plan.steps({}, 'a', { unexplored: 2, canPractise: true, due: 0 });
+  assert.equal(s.list[0].n, 2);
+  s = plan.steps({}, 'a', { unexplored: 0, canPractise: true, due: 0 });
+  assert.ok(s.list[0].done); assert.equal(s.list[0].n, 0);
+
+  // Nothing to practise / nothing due: those steps are done and flagged empty.
+  s = plan.steps({}, 'a', { unexplored: 0, canPractise: false, due: 0 });
+  assert.ok(s.list[1].done && s.list[1].empty);
+  assert.ok(s.list[3].done && s.list[3].empty);
+  assert.equal(s.current.id, 'mission');
+});

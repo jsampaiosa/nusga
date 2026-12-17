@@ -4,6 +4,7 @@
 import { h, fill, icon } from './ui.js';
 import { getLang } from './i18n.js';
 import { XP, levelFromXp } from './game.js';
+import { ROOMS } from './rooms.js';
 
 const L = (pt, en) => (getLang() === 'en' ? en : pt);
 
@@ -36,8 +37,8 @@ const topBar = () => sec(L('Barra de cima', 'Top bar'), null, [
   item('help', L('Ajuda', 'Help'), L('Abre esta explicação para a tela em que você está.', 'Opens this explanation for the screen you are on.')),
 ]);
 const bottomTabs = () => sec(L('Barra de baixo', 'Bottom bar'), null, [
-  item('home', L('Início', 'Home'), L('Meta do dia, planta da casa, desafios e metas da semana.', 'Daily goal, house plan, challenges and weekly goals.')),
-  item('review', L('Revisar', 'Review'), L('Rodada com as palavras que venceram, de todos os cômodos, mais algumas novas.', 'A round with the words that are due, from every room, plus a few new ones.')),
+  item('home', L('Início', 'Home'), L('O plano de hoje (passos 1 a 4), a planta da casa, desafios e metas.', "Today's plan (steps 1 to 4), the house plan, challenges and goals.")),
+  item('review', L('Revisar', 'Review'), L('Passo 4: rodada com as palavras que venceram, de todos os cômodos, mais algumas novas.', 'Step 4: a round with the words that are due, from every room, plus a few new ones.')),
   item('book', L('Palavras', 'Words'), L('Todas as palavras, com busca e filtros.', 'Every word, with search and filters.')),
   item('chart', L('Progresso', 'Progress'), L('Números, habilidades, gráficos e medalhas.', 'Numbers, skills, charts and badges.')),
   item('gear', L('Ajustes', 'Settings'), L('Meta, voz, som, gráficos, tutor e backup.', 'Goal, voice, sound, graphics, tutor and backup.')),
@@ -62,18 +63,23 @@ const practiceButtons = (inRoom) => sec(L('Botões dos exercícios', 'Exercise b
 // ---------- one entry per screen ----------
 const SCREENS = {
   home: () => [
-    sec(L('O que fazer aqui', 'What to do here'), L('O Início mostra como está o seu dia e é a porta para os cômodos. Um dia bom: toque em "Revisar agora", depois entre num cômodo, explore alguns objetos e faça uma missão.', 'Home shows how your day is going and is the door to the rooms. A good day: tap "Review now", then go into a room, explore a few things and do a mission.')),
-    sec(L('Nesta tela', 'On this screen'), null, [
-      item({ txt: '%' }, L('Meta de hoje (anel)', "Today's goal (ring)"), L('Exercícios feitos hoje / meta diária. Ao bater a meta: +40 XP e a sequência 🔥 aumenta. A meta muda em Ajustes.', 'Exercises done today / daily goal. Reaching it: +40 XP and the 🔥 streak grows. Change the goal in Settings.')),
-      item('review', L('Revisar agora (n)', 'Review now (n)'), L('Abre uma rodada com as n palavras que chegaram na hora de revisar. Sem nenhuma vencida, vira "Praticar" e traz palavras novas.', 'Opens a round with the n words that are due. With none due it becomes "Practice" and brings new words.')),
-      item({ txt: '▦' }, L('Planta da casa', 'House plan'), L('Toque num cômodo para entrar nele em 3D. A barrinha e o % mostram quanto você já domina das palavras daquele cômodo.', 'Tap a room to walk into it in 3D. The bar and % show how well you know that room’s words.')),
-      item('target', L('Desafios de hoje', "Today's challenges"), L('Três tarefas que mudam todo dia. Cada uma vale +25 XP.', 'Three tasks that change every day. Each is worth +25 XP.')),
+    sec(L('O que fazer aqui', 'What to do here'), L('O Início diz o que fazer hoje: um plano de 4 passos num cômodo da casa. Toque em "Continuar" e o app leva você para o lugar certo. Quando um passo termina, ele ganha ✓ e o próximo fica em destaque.', 'Home tells you what to do today: a 4-step plan in one room of the house. Tap "Continue" and the app takes you to the right place. When a step is finished it gets a ✓ and the next one is highlighted.')),
+    sec(L('Plano de hoje', "Today's plan"), null, [
+      item({ txt: '▾' }, L('Cômodo de hoje', "Today's room"), L('O cômodo em que você está estudando. O app segue a ordem da casa e só passa para o próximo quando este estiver concluído. Pode trocar quando quiser.', 'The room you are studying. The app follows the house in order and only moves on when this one is complete. You can change it whenever you like.')),
+      item({ txt: '1' }, L('Passos 1 a 4', 'Steps 1 to 4'), L('Explorar, Praticar, Missão e Revisar, nesta ordem. Toque em qualquer passo para ir direto a ele. O laranja é o próximo; ✓ é feito.', 'Explore, Practice, Mission and Review, in this order. Tap any step to go straight to it. Orange is next; ✓ is done.')),
+      item({ btn: L('Continuar', 'Continue'), cls: 'primary' }, L('Continuar', 'Continue'), L('Leva ao próximo passo que falta.', 'Takes you to the next step left.')),
+      item('help', L('Como funciona?', 'How it works?'), L('Abre a explicação completa: passos, fases das palavras, revisões, XP e níveis.', 'Opens the full explanation: steps, word stages, reviews, XP and levels.')),
+      item({ txt: '%' }, L('Anel da meta', 'Goal ring'), L('Exercícios feitos hoje / meta diária. Ao bater a meta: +40 XP e a sequência 🔥 aumenta. A meta muda em Ajustes.', 'Exercises done today / daily goal. Reaching it: +40 XP and the 🔥 streak grows. Change the goal in Settings.')),
+    ]),
+    sec(L('Mais abaixo', 'Further down'), null, [
+      item({ txt: '▦' }, L('Sua casa', 'Your house'), L('Toque num cômodo para entrar nele em 3D, fora do plano, quando quiser. O contorno marca o cômodo de hoje; a barrinha e o % mostram quanto você já domina das palavras de cada um.', 'Tap a room to walk into it in 3D, outside the plan, whenever you like. The outline marks today’s room; the bar and % show how well you know each room’s words.')),
+      item('target', L('Desafios de hoje', "Today's challenges"), L('Três tarefas que mudam todo dia. Cada uma vale +25 XP. Seguindo o plano você costuma cumprir.', 'Three tasks that change every day. Each is worth +25 XP. Following the plan usually covers them.')),
       item('star', L('Metas da semana', 'Weekly goals'), L('Estudar em 5 dias (um dia conta com 5 exercícios ou mais), 100 exercícios e 20 frases faladas na semana.', 'Study on 5 days (a day counts with 5+ exercises), 100 exercises and 20 spoken sentences in the week.')),
     ]),
     topBar(), bottomTabs(),
   ],
   review: () => [
-    sec(L('O que fazer aqui', 'What to do here'), L('Responda uma rodada de até 15 exercícios. Primeiro vêm as palavras que venceram (as que você mais erra antes), depois algumas novas. Cada palavra aparece na fase em que está: o app decide, você só responde.', 'Answer a round of up to 15 exercises. Due words come first (the ones you miss most go first), then a few new ones. Each word comes at the stage it has reached: the app decides, you just answer.')),
+    sec(L('O que fazer aqui', 'What to do here'), L('Este é o passo 4 do plano. Responda uma rodada de até 15 exercícios. Primeiro vêm as palavras que venceram (as que você mais erra antes), depois algumas novas. Cada palavra aparece na fase em que está: o app decide, você só responde.', 'Answer a round of up to 15 exercises. Due words come first (the ones you miss most go first), then a few new ones. Each word comes at the stage it has reached: the app decides, you just answer.')),
     practiceButtons(false), bottomTabs(),
   ],
   words: () => [
@@ -113,7 +119,7 @@ const SCREENS = {
     bottomTabs(),
   ],
   room: ({ inMission }) => [
-    sec(L('O que fazer aqui', 'What to do here'), L('Você está dentro de um cômodo em 3D. Toque nos objetos para ouvir o nome em inglês e fazer ações; use as abas de baixo para praticar as palavras deste cômodo, cumprir missões e conversar.', 'You are inside a room in 3D. Tap things to hear their English name and do actions; use the bottom tabs to practise this room’s words, do missions and talk.')),
+    sec(L('O que fazer aqui', 'What to do here'), L('Você está dentro de um cômodo em 3D. As abas de baixo são os passos do plano: 1 Explorar, 2 Praticar, 3 Missões. A linha no alto de cada aba diz o que falta; quando o passo termina aparece o botão do próximo.', 'You are inside a room in 3D. The bottom tabs are the plan’s steps: 1 Explore, 2 Practice, 3 Missions. The line at the top of each tab says what is left; when the step is done, a button to the next one appears.')),
     inMission ? missionSec() : null,
     sec(L('Botões do topo', 'Top buttons'), null, [
       item('back', L('Voltar', 'Back'), L('Sai do cômodo e volta para a casa.', 'Leaves the room, back to the house.')),
@@ -129,11 +135,12 @@ const SCREENS = {
       item({ txt: '2×' }, L('Toque duplo no chão', 'Double-tap the floor'), L('Anda até aquele ponto.', 'Walks to that spot.')),
       item('chev', L('Recolher painel', 'Fold the panel'), L('A setinha acima do painel esconde a caixa de baixo para ver a cena inteira. "Mostrar painel" traz de volta.', 'The small arrow above the panel hides the bottom box so you see the whole scene. "Show panel" brings it back.')),
     ]),
-    sec(L('Abas de baixo', 'Bottom tabs'), null, [
-      item('hand', L('Explorar', 'Explore'), L('Toque nos objetos e descubra o nome deles (+2 XP por objeto novo). Também dá para escrever ou falar comandos.', 'Tap things and find out their names (+2 XP per new one). You can also type or say commands.')),
-      item('review', L('Praticar', 'Practice'), L('Exercícios só com as palavras deste cômodo, mostrando o objeto na cena.', 'Exercises with this room’s words only, showing the thing in the scene.')),
-      item('target', L('Missões', 'Missions'), L('Tarefas do dia a dia em inglês, passo a passo. Toque em "Começar".', 'Everyday tasks in English, step by step. Tap "Start".')),
-      item('chat', L('Conversar', 'Talk'), L('Conversa em inglês com o tutor de IA sobre o cômodo. Só funciona quando o tutor está disponível (no Claude ou com chave).', 'An English conversation with the AI tutor about the room. Only works when the tutor is available (in Claude or with a key).')),
+    sec(L('Abas de baixo (os passos)', 'Bottom tabs (the steps)'), L('O número em cada aba é o passo do plano. Vira ✓ quando o passo de hoje está feito.', 'The number on each tab is the plan step. It turns into ✓ when today’s step is done.'), [
+      item({ txt: '1' }, L('Explorar', 'Explore'), L('Toque em objetos que você ainda não descobriu (+2 XP cada). O passo pede 5 novos. Também dá para escrever ou falar comandos.', 'Tap things you have not discovered yet (+2 XP each). The step asks for 5 new ones. You can also type or say commands.')),
+      item({ txt: '2' }, L('Praticar', 'Practice'), L('Uma rodada de exercícios só com as palavras deste cômodo, mostrando o objeto na cena. Termine a rodada para fechar o passo.', 'A round of exercises with this room’s words only, showing the thing in the scene. Finish the round to close the step.')),
+      item({ txt: '3' }, L('Missões', 'Missions'), L('Tarefas do dia a dia em inglês, passo a passo. Toque em "Começar" e vá até o fim de uma.', 'Everyday tasks in English, step by step. Tap "Start" and see one through to the end.')),
+      item('chat', L('Conversar (extra)', 'Talk (extra)'), L('Fora do plano: conversa em inglês com o tutor de IA sobre o cômodo. Só funciona quando o tutor está disponível (no Claude ou com chave).', 'Outside the plan: an English conversation with the AI tutor about the room. Only works when the tutor is available (in Claude or with a key).')),
+      item({ btn: L('Próximo: 2 · Praticar', 'Next: 2 · Practice'), cls: 'primary' }, L('Linha do plano', 'Plan line'), L('No alto de cada aba: em que passo você está e quanto falta. O botão leva ao passo seguinte. O passo 4 (Revisar) fica no Início, na aba Revisar.', 'At the top of each tab: which step you are on and what is left. The button goes to the next step. Step 4 (Review) is on Home, in the Review tab.')),
     ]),
     sec(L('Card do objeto', 'Object card'), L('Aparece quando você toca num objeto.', 'Appears when you tap a thing.'), [
       item('speaker', L('Ouvir / Devagar', 'Listen / Slow'), L('Fala o nome normal ou devagar. Ao lado: a pronúncia (IPA).', 'Says the name at normal speed or slowly. Next to it: the pronunciation (IPA).')),
@@ -160,12 +167,15 @@ function missionSec() {
 function guide({ goal, newPer }) {
   return [
     sec(L('A ideia', 'The idea'), L('Você aprende as coisas da casa dentro de cada cômodo: vê o objeto, ouve o nome, usa em frases e fala. O app anota o que você erra e traz de volta na hora certa, antes de você esquecer (revisão espaçada).', 'You learn the things in a house inside each room: see the thing, hear its name, use it in sentences and say it. The app notes what you miss and brings it back at the right time, before you forget (spaced repetition).')),
-    sec(L('Um dia de estudo (5 a 15 min)', 'A study day (5 to 15 min)'), null, [
-      item({ txt: '1' }, L('Revisar', 'Review'), L('No Início, toque em "Revisar agora".', 'On Home, tap "Review now".')),
-      item({ txt: '2' }, L('Explorar', 'Explore'), L('Entre num cômodo e toque em objetos que ainda não conhece.', 'Go into a room and tap things you do not know yet.')),
-      item({ txt: '3' }, L('Praticar ou missão', 'Practice or a mission'), L('Faça o Praticar desse cômodo ou uma missão.', 'Do that room’s Practice or a mission.')),
-      item({ txt: String(goal) }, L('Meta diária', 'Daily goal'), L(`Bater ${goal} exercícios no dia mantém a sequência 🔥 (+${XP.goal} XP).`, `Doing ${goal} exercises in a day keeps the 🔥 streak (+${XP.goal} XP).`)),
+    sec(L('O plano de hoje: 4 passos', "Today's plan: 4 steps"), L('Todo dia o Início monta um plano num cômodo. Faça nesta ordem; cada passo leva uns 3 a 5 minutos.', 'Every day Home sets a plan in one room. Do it in this order; each step takes about 3 to 5 minutes.'), [
+      item({ txt: '1' }, L('Explorar', 'Explore'), L('No cômodo, toque em 5 objetos que você ainda não conhece. Você ouve o nome e a pronúncia.', 'In the room, tap 5 things you do not know yet. You hear the name and how to say it.')),
+      item({ txt: '2' }, L('Praticar', 'Practice'), L('Termine 1 rodada de exercícios com as palavras desse cômodo.', 'Finish 1 round of exercises with that room’s words.')),
+      item({ txt: '3' }, L('Missão', 'Mission'), L('Complete 1 missão: siga as instruções em inglês fazendo as ações na cena.', 'Complete 1 mission: follow the English instructions by doing the actions in the scene.')),
+      item({ txt: '4' }, L('Revisar', 'Review'), L('Termine 1 rodada na aba Revisar: palavras de todos os cômodos que chegaram na hora. Se nada venceu, o passo já vem feito.', 'Finish 1 round in the Review tab: words from every room that are due. If nothing is due, the step is already done.')),
+      item('chat', L('Extra: Conversar', 'Extra: Talk'), L('Quando quiser, converse com o tutor dentro do cômodo. Não faz parte do plano.', 'Whenever you like, talk with the tutor inside the room. Not part of the plan.')),
+      item({ txt: String(goal) }, L('Meta diária', 'Daily goal'), L(`Separada do plano: ${goal} exercícios no dia mantém a sequência 🔥 (+${XP.goal} XP). Seguindo os 4 passos você normalmente chega lá.`, `Separate from the plan: ${goal} exercises in a day keeps the 🔥 streak (+${XP.goal} XP). The 4 steps usually get you there.`)),
     ]),
+    sec(L('Os cômodos, um por vez', 'The rooms, one at a time'), L(`O plano segue a casa nesta ordem: ${ROOMS.map(r => r.pt).join(' → ')}. Um cômodo fica concluído quando todas as palavras dele já foram praticadas pelo menos uma vez e todas as missões foram feitas. No dia seguinte, o plano passa para o próximo. Quer mudar? Troque o cômodo no Início; você também pode entrar em qualquer cômodo pela planta da casa.`, `The plan follows the house in this order: ${ROOMS.map(r => r.en).join(' → ')}. A room is complete once all its words have been practised at least once and all its missions are done. The next day the plan moves on to the next one. Want a change? Switch the room on Home; you can also go into any room from the house plan.`)),
     sec(L('As fases de cada palavra (como "muda de fase")', 'The stages of each word (how it moves up)'), L('Cada palavra passa por fases, sempre nesta ordem. Para passar à próxima, acerte a fase atual uma vez sem dica (ou duas vezes com dica). Depois das quatro, o app sorteia a fase em cada revisão, puxando para a mais fraca.', 'Each word goes through stages, always in this order. To move on, get the current stage right once without a hint (or twice with hints). After all four, each review picks a stage at random, leaning towards your weakest.'), [
       item({ chip: L('Palavra nova', 'New word'), cls: 'st-new' }, L('Apresentação', 'Introduction'), L('Você vê, ouve e entende a palavra. Toque em "Entendi".', 'You see, hear and understand the word. Tap "Got it".')),
       item({ chip: L('Reconhecer', 'Recognize'), cls: 'st-rec' }, L('1. Reconhecer', '1. Recognize'), L('Dizer o nome do objeto mostrado, ou completar a frase.', 'Name the thing shown, or complete the sentence.')),
@@ -176,7 +186,7 @@ function guide({ goal, newPer }) {
     sec(L('Quando a palavra volta', 'When a word comes back'), L('Acertou: ela volta mais tarde (1 dia, depois alguns dias, depois semanas; acertos rápidos afastam mais). Errou ou tocou "Não sei": volta em uns 10 minutos. As situações são:', 'Right: it comes back later (1 day, then a few days, then weeks; quick answers push it further). Wrong or "I don’t know": back in about 10 minutes. The statuses are:'), [
       item({ tag: L('Nova', 'New'), cls: 'st-new' }, L('Nova', 'New'), L('Ainda não treinada.', 'Not practised yet.')),
       item({ tag: L('Aprendendo', 'Learning'), cls: 'st-learning' }, L('Aprendendo', 'Learning'), L('Em treino, ainda não chegou a hora de revisar.', 'Being learned, not due yet.')),
-      item({ tag: L('Revisar', 'Review'), cls: 'st-due' }, L('Revisar', 'Review'), L('Chegou a hora: aparece no "Revisar agora".', 'It is due: it shows up in "Review now".')),
+      item({ tag: L('Revisar', 'Review'), cls: 'st-due' }, L('Revisar', 'Review'), L('Chegou a hora: aparece na aba Revisar (passo 4).', 'It is due: it shows up in the Review tab (step 4).')),
       item({ tag: L('Dominada', 'Known'), cls: 'st-known' }, L('Dominada', 'Known'), L('Memória de 14 dias ou mais e média de 60+ nas quatro habilidades. Ainda volta de vez em quando, em frases novas.', 'Memory of 14+ days and an average of 60+ across the four skills. Still comes back now and then, in new sentences.')),
     ]),
     sec(L('XP e níveis (N1, N2…)', 'XP and levels (N1, N2…)'), L(`O "N" no topo é o seu nível; ele sobe com XP. ${levelSteps()}… (cada nível pede um pouco mais).`, `The "N" at the top is your level; it rises with XP. ${levelSteps()}… (each level needs a little more).`), [

@@ -549,6 +549,8 @@ export class Practice {
   summary() {
     this.destroy();
     const s = this.sum();
+    // the app counts the finished round for today's plan and may offer the next step
+    const nx = this.ctx.onDone?.(s);
     const imm = this.ctx.imm();
     const missed = s.missed.map(w => h('li', null, h('b', { lang: 'en' }, w.en), ' ', this.audio(w.en), imm ? null : h('span', { class: 'ptw' }, w.pt)));
     fill(this.host, h('div', { class: 'ex done' },
@@ -556,9 +558,10 @@ export class Practice {
         h('button', { class: 'icon-btn', 'aria-label': t('close'), onclick: () => this.ctx.onExit?.(s) }, icon('close'))),
       h('div', { class: 'big-score' }, h('b', null, `${s.ok}/${s.total}`), h('span', null, `+${s.xp} XP`)),
       missed.length ? [h('p', { class: 'q' }, imm ? 'Review these again soon:' : 'Revise estas de novo em breve:'), h('ul', { class: 'missed' }, missed)] : null,
-      h('div', { class: 'ex-actions' },
+      h('div', { class: 'ex-actions' + (nx ? ' wrap' : '') },
         h('button', { class: 'btn ghost', onclick: () => this.ctx.onExit?.(s) }, t('close')),
-        h('button', { class: 'btn primary', onclick: () => this.ctx.onAgain?.() }, t('again')))));
+        h('button', { class: 'btn ' + (nx ? '' : 'primary'), onclick: () => this.ctx.onAgain?.() }, t('again')),
+        nx ? h('button', { class: 'btn primary next-step', onclick: () => { this.ctx.onExit?.(s); nx.go(); } }, nx.label) : null)));
     sound.one('fanfare');
   }
 }
