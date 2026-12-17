@@ -68,7 +68,7 @@ export class Practice {
     const bar = h('div', { class: 'bar' }, h('i', { style: { width: `${(this.i / Math.max(1, total)) * 100}%` } }));
     this.fb = h('div', { class: 'ex-fb', 'aria-live': 'polite' });
     this.actions = h('div', { class: 'ex-actions' }, actions);
-    fill(this.host, h('div', { class: 'ex' + (compact ? ' compact' : '') }, top, bar, h('div', { class: 'ex-body' }, body), this.fb, this.actions));
+    fill(this.host, h('div', { class: 'ex' + (compact ? ' compact' : '') }, h('div', { class: 'ex-main' }, top, bar, h('div', { class: 'ex-body' }, body), this.fb), this.actions));
     this.t0 = performance.now();
   }
   setActions(...btns) { fill(this.actions, ...btns.flat().filter(Boolean)); }

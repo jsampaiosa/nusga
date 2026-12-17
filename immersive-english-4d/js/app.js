@@ -39,6 +39,14 @@ async function boot() {
     if ((imm() ? 'en' : 'pt') !== getLang()) { applySettings(); relayout(); return; }
     renderTop(); if (current === 'home' && !homeDirty) { homeDirty = true; requestAnimationFrame(() => { homeDirty = false; if (current === 'home') render(); }); } });
   document.addEventListener('pointerdown', () => { sound.initAudio(); sound.setSound(S().settings.sound, S().settings.volume); }, { once: true });
+  // iPhone: closing the keyboard can leave the page scrolled. Nothing scrolls in the room, and a scrolled page
+  // makes taps land beside the buttons, so put it back once no field has focus.
+  const unscroll = () => setTimeout(() => {
+    if (!document.body.classList.contains('in-room') || /input|textarea/i.test(document.activeElement?.tagName || '')) return;
+    if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+  }, 150);
+  document.addEventListener('focusout', unscroll);
+  window.visualViewport?.addEventListener('resize', unscroll);
   buildShell();
   window.addEventListener('hashchange', route);
   route();
