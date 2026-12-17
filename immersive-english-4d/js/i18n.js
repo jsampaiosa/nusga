@@ -74,6 +74,7 @@ const S = {
   capabilities: ['O que funciona neste aparelho', 'What works on this device'],
   loading3d: ['Montando o ambiente…', 'Building the room…'],
   labels: ['Nomes', 'Labels'], sound: ['Som', 'Sound'],
+  labelsPaused: ['Os nomes ficam escondidos durante exercícios e missões. Eles voltam no fim.', 'Labels stay hidden during exercises and missions. They come back at the end.'],
   levelUp: ['Subiu de nível!', 'Level up!'], badgeNew: ['Nova medalha', 'New badge'],
   xp: ['XP', 'XP'],
   cmdHelp: ['Comandos: "open/close…", "turn on/off…", "what is this?", "go to the kitchen"', 'Commands: "open/close…", "turn on/off…", "what is this?", "go to the kitchen"'],

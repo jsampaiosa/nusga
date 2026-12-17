@@ -153,6 +153,17 @@ export class Engine {
       if (bx.isEmpty() || bx.max.y < 0.2 || bx.min.y > 1.9) continue;
       this.footprints.push(bx.expandByVector(new THREE.Vector3(0.22, 0, 0.22)));
     }
+    // every object's box and meshes as built, to find quickly what sits right above a thing (coveredTop)
+    this.objBoxes = []; this.meshesOf = {};
+    for (const m of this.pickables) (this.meshesOf[m.userData.oid] ||= []).push(m);
+    // things with few enough triangles to raycast often; heavy ones (grass, hedges, a fence) use their box
+    this.lightOf = {};
+    for (const id in this.meshesOf) {
+      let n = 0;
+      for (const m of this.meshesOf[id]) { const g = m.geometry, t = (g.index ? g.index.count : g.attributes.position.count) / 3; n += m.isInstancedMesh ? t * m.count : t; }
+      this.lightOf[id] = n <= 6000;
+    }
+    for (const o of room.objects) { const bx = new THREE.Box3().setFromObject(o.g); if (!bx.isEmpty()) this.objBoxes.push([o, bx]); }
     this.buildMs = Math.round(performance.now() - t0);
     this.shadowDirty = 2;
     const s = room.start;
@@ -421,10 +432,56 @@ export class Engine {
     }
     const b = this.screenBox(id);
     if (!b) return { x: 0, y: 0, visible: false, dist: 99, box: null };
-    const cx = clamp((b.x0 + b.x1) / 2, Math.max(b.x0, 0), Math.min(b.x1, w));
+    // the middle of the part on screen (a stove half past the edge is labelled where it shows)
+    const cx = (Math.max(b.x0, 0) + Math.min(b.x1, w)) / 2;
     const y = Math.max(b.y0, 0) - 3;
     const onScreen = shown && b.x1 > 0 && b.x0 < w && b.y1 > 0 && b.y0 < h;
-    return { x: cx, y, visible: onScreen && !this.hiddenObject(o), dist: b.dist, box: b };
+    const visible = onScreen && !this.hiddenObject(o);
+    return { x: cx, y, visible, dist: b.dist, box: b, lid: visible && this.coveredTop(o) };
+  }
+  // Is this thing what is drawn at this point of the view (px, as project() gives), not something in front
+  // of it? For labels placed on a thing. Light things are tested on their meshes, heavy ones on their box.
+  // Cached on an 8 px grid for ~12 frames.
+  onThing(id, x, y) {
+    if (!this._onT || this.frameNo - this._onTF >= 12) { this._onT = new Map(); this._onTF = this.frameNo; }
+    const k = id + ':' + Math.round(x / 8) + ':' + Math.round(y / 8);
+    if (this._onT.has(k)) return this._onT.get(k);
+    const w = this.vw || 1, h = this.vh || 1, cam = this.camera.position;
+    this.ray.setFromCamera((this._v2d ||= new THREE.Vector2()).set((x / w) * 2 - 1, -(y / h) * 2 + 1), this.camera);
+    const R = this.ray.ray, tmp = (this._v6 ||= new THREE.Vector3());
+    let t0 = Infinity;
+    if (this.lightOf?.[id]) { const hit = this.ray.intersectObjects((this.meshesOf[id] || []).filter(solid), false)[0]; if (hit) t0 = hit.distance; }
+    else { const ob = this.obj(id), bx = ob && (this._b6 ||= new THREE.Box3()).setFromObject(ob.focus || ob.g); if (bx && R.intersectBox(bx, tmp)) t0 = tmp.distanceTo(cam); }
+    let ok = t0 < Infinity;
+    if (ok) for (const [oid, bx] of this.occluders()) {
+      if (oid === id || !R.intersectBox(bx, tmp) || tmp.distanceTo(cam) > t0 - 0.03) continue;
+      if (this.lightOf?.[oid] ? this.solidHit(oid, cam, R.direction, t0 - 0.03) : !bx.containsPoint(cam)) { ok = false; break; }
+    }
+    this._onT.set(k, ok);
+    return ok;
+  }
+  // Is the object's top right under something else (a dishwasher or a drawer under the worktop)?
+  // Then its label goes on its own front: above it, the label would sit on the thing covering it.
+  // Short rays up from five points of its top, against the meshes of the things whose box reaches
+  // just above it; covered when most of them hit. Rechecked every ~60 frames (doors and drawers move).
+  coveredTop(o) {
+    if (o._lidF != null && this.frameNo - o._lidF < 60) return o._lid;
+    o._lidF = o._lidF == null ? this.frameNo - 5 * (o._stag ??= Math.floor(Math.random() * 12)) : this.frameNo;
+    const bx = (this._b4 ||= new THREE.Box3()).setFromObject(o.g);
+    if (bx.isEmpty()) return (o._lid = false);
+    const top = bx.max.y, zone = (this._b5 ||= new THREE.Box3());
+    zone.min.set(bx.min.x, top - 0.04, bx.min.z); zone.max.set(bx.max.x, top + 0.14, bx.max.z);
+    const meshes = [];
+    for (const [q, qb] of this.objBoxes || []) if (q !== o && !q.aim && !q.labelAt && this.lightOf[q.id] && qb.intersectsBox(zone)) meshes.push(...(this.meshesOf[q.id] || []));
+    if (!meshes.length) return (o._lid = false);
+    const rc = this._rcLid ||= new THREE.Raycaster(), up = this._up ||= new THREE.Vector3(0, 1, 0), pt = this._v4 ||= new THREE.Vector3();
+    rc.near = 0; rc.far = 0.14;
+    let n = 0;
+    for (const [fx, fz] of [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {
+      rc.set(pt.set(bx.min.x + (bx.max.x - bx.min.x) * fx, top - 0.04, bx.min.z + (bx.max.z - bx.min.z) * fz), up);
+      if (rc.intersectObjects(meshes, false).some(i => isVisible(i.object))) n++;
+    }
+    return (o._lid = n >= 3);
   }
   // Label visibility: is a label's object (or fixed point) hidden behind something else — a curtain,
   // a door, an appliance? Tested against the other objects' boxes, which is cheap enough for every
@@ -448,19 +505,30 @@ export class Engine {
     const ray = (this._ray3 ||= new THREE.Ray()), tmp = (this._v3 ||= new THREE.Vector3());
     ray.set(cam, d.normalize());
     for (const [oid, bx] of this.occluders()) {
-      if (oid === id || bx.containsPoint(q)) continue;
-      if (ray.intersectBox(bx, tmp) && tmp.distanceTo(cam) < len - 0.12) return true;
+      if (oid === id) continue;
+      const inside = bx.containsPoint(q);
+      if (!inside && !(ray.intersectBox(bx, tmp) && tmp.distanceTo(cam) < len - 0.12)) continue;
+      // a light thing hides the point only with its real, solid surfaces: the open top of a tub, the
+      // opening of a door frame or the gaps of a rack don't, a closed fridge door does
+      if (this.lightOf?.[oid]) { if (this.solidHit(oid, cam, ray.direction, len - 0.05)) return true; continue; }
+      if (!inside) return true;  // heavy thing in the way: its box decides
     }
     return false;
   }
+  solidHit(oid, from, dir, far) {
+    const rc = (this._rcOcc ||= new THREE.Raycaster());
+    rc.set(from, dir); rc.near = 0; rc.far = far;
+    return rc.intersectObjects(this.meshesOf[oid] || [], false).some(i => solid(i.object));
+  }
+  // (the first check is shifted by a few frames per thing, so the rechecks don't all land on the same frame)
   hiddenPoint(o, p) {
     if (o._occF != null && this.frameNo - o._occF < 12) return o._occ;
-    o._occF = this.frameNo;
+    o._occF = o._occF == null ? this.frameNo - (o._stag ??= Math.floor(Math.random() * 12)) : this.frameNo;
     return (o._occ = this.blockedAt(o.id, p));
   }
   hiddenObject(o) {
     if (o._occF != null && this.frameNo - o._occF < 12) return o._occ;
-    o._occF = this.frameNo;
+    o._occF = o._occF == null ? this.frameNo - (o._stag ??= Math.floor(Math.random() * 12)) : this.frameNo;
     const bx = (this._b3 ||= new THREE.Box3()).setFromObject(o.focus || o.g);
     if (bx.isEmpty()) return (o._occ = false);
     const c = bx.getCenter(new THREE.Vector3()), top = new THREE.Vector3(c.x, bx.max.y - 0.01, c.z);
@@ -620,4 +688,6 @@ export class Engine {
 }
 
 function isVisible(m) { let p = m; while (p) { if (!p.visible) return false; p = p.parent; } return true; }
+// a visible, not see-through surface (glass, steam and invisible hit areas don't hide what is behind them)
+function solid(m) { const mt = m.material; return isVisible(m) && !(mt && !Array.isArray(mt) && mt.transparent && mt.opacity < 0.9); }
 export { THREE };

@@ -566,7 +566,7 @@ function renderRoomChrome() {
   fill($('#hud'), 
     h('a', { class: 'icon-btn dark', href: '#home', 'aria-label': t('back') }, icon('back')),
     h('div', { class: 'rtitle' }, h('b', null, r.en), imm() ? null : h('span', null, r.pt)),
-    h('button', { class: 'icon-btn dark' + (S().settings.labels ? ' on' : ''), 'aria-label': t('labels'), 'aria-pressed': String(!!S().settings.labels), onclick: () => { setting('labels', !S().settings.labels); renderRoomChrome(); placeLabels(); } }, icon('eye')),
+    h('button', { class: 'icon-btn dark' + (S().settings.labels ? ' on' : ''), 'aria-label': t('labels'), 'aria-pressed': String(!!S().settings.labels), onclick: () => { setting('labels', !S().settings.labels); renderRoomChrome(); placeLabels(); if (S().settings.labels && labelsPaused()) notify(t('labelsPaused')); } }, icon('eye')),
     h('button', { class: 'icon-btn dark', 'aria-label': t('sound'), 'aria-pressed': String(!!S().settings.sound), onclick: () => { sound.initAudio(); setting('sound', !S().settings.sound); renderRoomChrome(); } }, icon(S().settings.sound ? 'sound' : 'mute')),
     h('button', { class: 'chip-btn dark', onclick: () => switchMode(imm() ? 'assisted' : 'immersion') }, imm() ? 'EN' : 'PT'));
   const tabs = [['explore', 'hand'], ['practice', 'review'], ['missions', 'target'], ['talk', 'chat']];
@@ -887,19 +887,44 @@ async function talk(text) {
 }
 
 // ---------- labels over objects ----------
+const SVGNS = 'http://www.w3.org/2000/svg';
 function buildLabels(room) {
   const box = $('#labels'); if (!box) return;
   clear(box); labelEls = {};
-  for (const o of room.objects) { const w = wordOf(o); if (!w) continue; const el = h('span', { class: 'lbl3d', lang: 'en' }, w.en); el.hidden = true; box.append(el); labelEls[o.id] = el; }
+  const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('class', 'lbl-lines'); box.append(svg);
+  for (const o of room.objects) {
+    const w = wordOf(o); if (!w) continue;
+    const el = h('span', { class: 'lbl3d', lang: 'en' }, w.en); el.hidden = true; box.append(el); labelEls[o.id] = el;
+    // a thin line with a dot on the thing, drawn when the label had to move away from it
+    const g = document.createElementNS(SVGNS, 'g'); g.style.display = 'none';
+    for (const c of ['halo', 'ln']) { const l = document.createElementNS(SVGNS, 'line'); l.setAttribute('class', c); g.append(l); }
+    const dot = document.createElementNS(SVGNS, 'circle'); dot.setAttribute('r', '2.5'); g.append(dot);
+    svg.append(g); el._ln = g;
+  }
   placeLabels();
+}
+function setLeader(el, a) {
+  const g = el._ln; if (!g) return;
+  if (!a) { if (g.style.display !== 'none') g.style.display = 'none'; return; }
+  g.style.display = ''; g.classList.toggle('sel', el.classList.contains('sel'));
+  const [x1, y1, x2, y2] = a.map(Math.round);
+  for (const l of g.querySelectorAll('line')) { l.setAttribute('x1', x1); l.setAttribute('y1', y1); l.setAttribute('x2', x2); l.setAttribute('y2', y2); }
+  g.lastChild.setAttribute('cx', x2); g.lastChild.setAttribute('cy', y2);
 }
 // Labels: each sits just above its object as seen on screen. Nearest (and the selected one) first;
 // a label that would cover another tries a few nearby spots, else it waits until there is room.
-// Labels under the panels (top bar, bottom sheet) are hidden.
-const LABEL_SPOTS = [[0, 0], [-1, 0], [1, 0], [0, -1], [-1, -1], [1, -1], [0, 1]];
+// Labels under the panels (top bar, bottom sheet) are hidden, and so are labels of things that barely
+// show (past the screen edge, under the sheet): a name beside the wrong thing teaches the wrong word.
+// (sy 'b': just below the object, for flat things such as a pan, whose top edge is crowded)
+const LABEL_SPOTS = [[0, 0], [-1, 0], [1, 0], [0, 'b'], [0, -1], [-1, -1], [1, -1], [0, 1]];
 const BIG_SPOTS = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-2, 0], [2, 0], [0, -2], [0, 2]];
+// on the object's own front, from its top down (for things under a worktop: never above, on the worktop)
+const LID_SPOTS = [[0, 0], [0, 1], [-1, 0], [1, 0], [-1, 1], [1, 1], [0, 2]];
+// While an exercise or a mission is open the names stay hidden: they would give the answer away.
+// The eye setting is kept; the names come back when the exercise or mission ends.
+const labelsPaused = () => !!(session || mission);
 function placeLabels() {
-  const on = S().settings.labels;
+  const on = S().settings.labels && !labelsPaused();
   const box = $('#labels'); if (!box || !engine?.room) return;
   box.hidden = !on; if (!on) return;
   const W0 = engine.vw || box.clientWidth, H0 = engine.vh || box.clientHeight;
@@ -909,41 +934,65 @@ function placeLabels() {
   const cand = [];
   for (const id in labelEls) {
     const p = engine.project(id), el = labelEls[id];
-    if (!(p && p.visible && p.dist < 7 && p.y > lo + 8 && p.y < hi + 4)) { el.hidden = true; continue; }
+    // (a thing with a box is judged below by how much of it shows: a whiteboard whose top is past the
+    // screen edge still gets its label on it)
+    if (!(p && p.visible && p.dist < 7 && (p.box || (p.y > lo + 8 && p.y < hi + 4)))) { el.hidden = true; continue; }
     if (el.hidden) el.hidden = false;
     if (!el._w) { el._w = el.offsetWidth; el._h = el.offsetHeight; }
     const bx = p.box;
+    if (bx) {
+      // how much of it shows between the screen edges and the panels
+      const visW = Math.min(bx.x1, W0) - Math.max(bx.x0, 0), visH = Math.min(bx.y1, hi) - Math.max(bx.y0, lo);
+      if (visW < Math.min(el._w * 0.6, (bx.x1 - bx.x0) * 0.5) || visH < Math.min(14, (bx.y1 - bx.y0) * 0.3)) { el.hidden = true; continue; }
+    }
     // furniture and appliances seen from across the room (dishwasher, oven, cabinet, counter) carry their
-    // label on themselves; anything else gets it just above its top edge
-    const big = !!bx && p.dist > 1.7 && bx.y1 - bx.y0 > el._h * 2.6 && bx.x1 - bx.x0 > el._w * 0.9;
-    cand.push({ id, p, el, big, area: bx ? (bx.x1 - bx.x0) * (bx.y1 - bx.y0) : 0 });
+    // label on themselves; so do things under a worktop; anything else gets it just above its top edge
+    // (or anything that fills a large part of the view, even up close: a counter, a fridge)
+    const big = !!bx && bx.y1 - bx.y0 > el._h * 2.6 && bx.x1 - bx.x0 > el._w * 0.9 &&
+      (p.dist > 1.7 || Math.min(bx.x1, W0) - Math.max(bx.x0, 0) > W0 * 0.45 || Math.min(bx.y1, hi) - Math.max(bx.y0, lo) > (hi - lo) * 0.45);
+    const lid = !big && !!bx && p.lid && Math.min(bx.y1, hi) - Math.max(bx.y0, lo) > el._h * 2.2;
+    cand.push({ id, p, el, big, lid, inside: big || lid, area: bx ? (bx.x1 - bx.x0) * (bx.y1 - bx.y0) : 0 });
   }
   // which words get a label: the selected one, then the nearest; then they are laid out small things
   // first (nearest first) and big ones last (smallest first), so big labels can avoid the small things
   cand.sort((a, b) => (b.id === selected) - (a.id === selected) || a.p.dist - b.p.dist);
   for (const c of cand.splice(max)) c.el.hidden = true;
-  cand.sort((a, b) => (b.id === selected) - (a.id === selected) || a.big - b.big || (a.big ? a.area - b.area : a.p.dist - b.p.dist));
+  cand.sort((a, b) => (b.id === selected) - (a.id === selected) || a.inside - b.inside || (a.inside ? a.area - b.area : a.p.dist - b.p.dist));
   const placed = [], objs = [];
   const hits = (r, q, px = 3, py = 2) => r.x0 < q.x1 + px && r.x1 > q.x0 - px && r.y0 < q.y1 + py && r.y1 > q.y0 - py;
-  for (const { id, p, el, big } of cand) {
+  // the other small labelled things on screen: a label must not hide much of one (it would seem to name it)
+  const things = cand.filter(c => !c.inside && c.p.box).map(c => { const q = c.p.box; return { id: c.id, x0: q.x0, x1: q.x1, y0: Math.max(q.y0, lo), y1: Math.min(q.y1, hi) }; });
+  const covers = (r, q) => {
+    const ow = Math.min(r.x1, q.x1) - Math.max(r.x0, q.x0), oh = Math.min(r.y1, q.y1) - Math.max(r.y0, q.y0);
+    return ow > 0 && oh > 0 && ow * oh > 0.15 * Math.max(1, (q.x1 - q.x0) * (q.y1 - q.y0));
+  };
+  for (const { id, p, el, big, lid, inside } of cand) {
     const w = el._w, hh = el._h, bx = p.box;
-    // keep a label on screen when its object reaches past the edge
+    // keep a label on screen when its object reaches past the edge, but still over the part that shows
     const cx = Math.min(Math.max(p.x, w / 2 + 4), W0 - w / 2 - 4);
+    if (bx) {
+      const vx0 = Math.max(bx.x0, 0), vx1 = Math.min(bx.x1, W0), m = Math.min(10, (vx1 - vx0) / 2);
+      if (cx < vx0 + m || cx > vx1 - m) { el.hidden = true; el._spot = null; continue; }
+    }
     const objH = bx ? bx.y1 - Math.max(bx.y0, 0) : 0;
-    const base = big ? (Math.max(bx.y0, lo) + Math.min(bx.y1, hi)) / 2 + hh / 2 : p.y;
-    const spots = big ? BIG_SPOTS : LABEL_SPOTS;
+    const base = big ? (Math.max(bx.y0, lo) + Math.min(bx.y1, hi)) / 2 + hh / 2 : lid ? Math.max(bx.y0, lo) + hh + 6 : p.y;
+    const spots = big ? BIG_SPOTS : lid ? LID_SPOTS : LABEL_SPOTS;
     let spot = null;
     // the ideal spot first, then the one it had last time (steadier while the view moves), then the rest
     const order = el._spot > 0 && el._spot < spots.length ? [0, el._spot, ...spots.keys()] : spots.keys();
     for (const k of order) {
       const [sx, sy] = spots[k];
+      if (sy === 'b' && !bx) continue;
       if (sy > 0 && !big && objH < hh * 2.2) continue;  // only inside an object tall enough to show both
-      const x0 = cx - w / 2 + sx * (w / 2 + 6), y1 = base + sy * (hh + 3);
+      const x0 = cx - w / 2 + sx * (w / 2 + 6), y1 = sy === 'b' ? bx.y1 + 3 + hh : base + sy * (hh + 3);
       const r = { x0, x1: x0 + w, y0: y1 - hh, y1 };
       if (r.x0 < 2 || r.x1 > W0 - 2 || r.y0 < lo || r.y1 > hi) continue;
       if (placed.some(q => hits(r, q))) continue;
-      // a label on a big thing must not sit on a smaller labelled thing (it would name the wrong one)
-      if (big && objs.some(q => hits(r, q, 0, 0))) continue;
+      // a label on a thing's front must stay on it, and not sit on a smaller labelled thing (it would name the wrong one)
+      if (inside && (r.x0 < bx.x0 - 2 || r.x1 > bx.x1 + 2 || r.y0 < bx.y0 || r.y1 > bx.y1)) continue;
+      if (inside && objs.some(q => hits(r, q, 0, 0))) continue;
+      if (inside && !engine.onThing(id, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)) continue;  // on it, not on what is in front
+      if (!inside && things.some(q => q.id !== id && covers(r, q))) continue;
       spot = [k, r]; break;
     }
     if (!spot) { el.hidden = true; el._spot = null; continue; }
@@ -951,11 +1000,23 @@ function placeLabels() {
     if (bx) objs.push({ x0: bx.x0, x1: bx.x1, y0: Math.max(bx.y0, lo), y1: Math.min(bx.y1, hi) });
     el.classList.toggle('sel', id === selected);
     el.style.transform = `translate(${Math.round(spot[1].x0)}px, ${Math.round(spot[1].y0)}px)`;
+    // a label that ended up away from its thing points at it: from its edge to the nearest point inside the thing
+    let lead = null;
+    // (only for small things: the box of a big one, a chair, holds empty space the line could point at)
+    if (bx && !inside && (bx.x1 - bx.x0) * (bx.y1 - bx.y0) < 3 * w * hh) {
+      const r = spot[1], vx0 = Math.max(bx.x0, 0), vx1 = Math.min(bx.x1, W0), vy0 = Math.max(bx.y0, lo), vy1 = Math.min(bx.y1, hi);
+      const mx = Math.min(8, (vx1 - vx0) / 2), my = Math.min(8, (vy1 - vy0) / 2);
+      const ax = Math.min(Math.max((r.x0 + r.x1) / 2, vx0 + mx), vx1 - mx), ay = Math.min(Math.max((r.y0 + r.y1) / 2, vy0 + my), vy1 - my);
+      const ex = Math.min(Math.max(ax, r.x0 + 6), r.x1 - 6), ey = Math.min(Math.max(ay, r.y0), r.y1);
+      if (Math.hypot(ax - ex, ay - ey) > 12) lead = [ex, ey, ax, ay];
+    }
+    el._lead = lead;
   }
+  for (const id in labelEls) { const el = labelEls[id]; setLeader(el, el.hidden ? null : el._lead); }
 }
 
 // test/debug handle (used by the automated tests; harmless for users)
 window.__ie4d = { get engine() { return engine; }, get store() { return store; }, get session() { return session || reviewSession; }, get mission() { return mission; },
-  runCommand, pick, startMission: id => startMission(allMissions().find(m => m.id === id)), setSheet, words: () => W, tutor: () => tutor };
+  runCommand, pick, startMission: id => startMission(allMissions().find(m => m.id === id)), setSheet, placeLabels, words: () => W, tutor: () => tutor };
 
 boot();

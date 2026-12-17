@@ -807,19 +807,29 @@ function kitchen(K, R) {
   R.add('k_eggs', 'eggs', eggs, { take: A.take(eggs, new THREE.Vector3(0.9, 0.92, 0.5), { labels: ['Take out the eggs', 'Put the eggs back'], full: true, needs: inFridge, needsMsg: 'closed' }) }, { say: 'the eggs' });
   // ----- back counter run: sink cabinet, dishwasher, stove/oven, cabinet
   const run = K.G(r, 0, 0, -2.19);
+  // the worktop, open where the sink basin (x -1.05..-0.45, z -2.38..-1.98) and the cooktop (x 0.80..1.56) sit
   const counterTop = K.G(r);
-  K.B(counterTop, 4.36, 0.04, 0.64, topM, 0.43, 0.9, -2.18);
+  K.B(counterTop, 0.7, 0.04, 0.64, topM, -1.4, 0.9, -2.18);
+  K.B(counterTop, 0.6, 0.04, 0.12, topM, -0.75, 0.9, -2.44); K.B(counterTop, 0.6, 0.04, 0.12, topM, -0.75, 0.9, -1.92);
+  K.B(counterTop, 1.25, 0.04, 0.64, topM, 0.175, 0.9, -2.18);
+  K.B(counterTop, 1.05, 0.04, 0.64, topM, 2.085, 0.9, -2.18);
   K.B(counterTop, 0.64, 0.04, 2.3, topM, 2.28, 0.9, -0.73);
   K.merge(counterTop);
   // lower cabinets
   const lower = (x, w) => { K.B(run, w - 0.02, 0.84, 0.58, cabM, x, 0.06, 0); K.B(run, 0.12, 0.012, 0.02, steel, x, 0.78, 0.3); };
   K.B(run, 4.36, 0.06, 0.55, K.m('#2a2a2a'), 0.43, 0, -0.02);
-  lower(-1.45, 0.6); lower(-0.75, 0.8);
+  lower(-1.45, 0.6); lower(0.575, 0.45);
+  K.B(run, 0.11, 0.84, 0.58, cabM, -0.305, 0.06, 0);  // filler between the sink cabinet and the dishwasher
+  // sink cabinet: lower body under the basin, a front apron up to the worktop
+  K.B(run, 0.78, 0.6, 0.58, cabM, -0.75, 0.06, 0); K.B(run, 0.78, 0.24, 0.02, cabM, -0.75, 0.66, 0.28); K.B(run, 0.12, 0.012, 0.02, steel, -0.75, 0.78, 0.3);
   lower(2.3, 0.62);
   // sink
   const sinkG = K.G(r, -0.75, 0.9, -2.18);
   const basin = K.B(sinkG, 0.62, 0.02, 0.42, steel, 0, 0.02, 0.0);
   K.B(sinkG, 0.6, 0.2, 0.02, steel, 0, -0.17, -0.2); K.B(sinkG, 0.6, 0.2, 0.02, steel, 0, -0.17, 0.2); K.B(sinkG, 0.02, 0.2, 0.4, steel, -0.3, -0.17, 0); K.B(sinkG, 0.02, 0.2, 0.4, steel, 0.3, -0.17, 0); K.B(sinkG, 0.6, 0.02, 0.4, K.m('#9aa1a7', { mt: 0.8, r: 0.3 }), 0, -0.18, 0);
+  // steel rim around the basin, on the worktop
+  K.B(sinkG, 0.66, 0.006, 0.03, steel, 0, 0.04, -0.215); K.B(sinkG, 0.66, 0.006, 0.03, steel, 0, 0.04, 0.215);
+  K.B(sinkG, 0.03, 0.006, 0.4, steel, -0.315, 0.04, 0); K.B(sinkG, 0.03, 0.006, 0.4, steel, 0.315, 0.04, 0);
   basin.visible = false; K.merge(sinkG);
   const sinkHit = K.B(sinkG, 0.6, 0.005, 0.4, K.m('#a7aeb4', { mt: 0.8, r: 0.25, o: 0.0 }), 0, 0.0, 0);
   R.add('k_sink', 'sink', sinkG, {}, { say: 'the sink' });
@@ -1246,9 +1256,16 @@ function bathroom(K, R) {
   // inside the vanity: spare rolls + a cleaner
   for (let i = 0; i < 3; i++) K.C(va, 0.055, 0.055, 0.1, K.m('#ffffff', { r: 1 }), -0.3 + i * 0.12, 0.04, -0.05);
   bottle(K, va, 0.25, 0.04, -0.05, '#ffd43b', 0.26, 0.05, '#e03131');
-  K.B(va, 1.04, 0.05, 0.54, K.m('#f1f1ef', { r: 0.2 }), 0, 0.8, 0);
-  const basin = K.S(va, 0.2, white, 0, 0.82, 0.03, 1, 0.3, 0.8);
-  K.C(va, 0.15, 0.15, 0.005, K.m('#d7e7ee', { r: 0.1 }), 0, 0.855, 0.03);
+  // vanity top with an oval opening, and the basin as a bowl under it: a sink you can see into
+  const TH = K.THREE, vtShape = new TH.Shape();
+  vtShape.moveTo(-0.52, -0.27); vtShape.lineTo(0.52, -0.27); vtShape.lineTo(0.52, 0.27); vtShape.lineTo(-0.52, 0.27); vtShape.closePath();
+  const vtHole = new TH.Path(); vtHole.absellipse(0, -0.03, 0.19, 0.15, 0, Math.PI * 2, true); vtShape.holes.push(vtHole);
+  const vtop = new TH.Mesh(new TH.ExtrudeGeometry(vtShape, { depth: 0.05, bevelEnabled: false, curveSegments: K.low ? 16 : 40 }), K.m('#f1f1ef', { r: 0.2 }));
+  vtop.rotation.x = -Math.PI / 2; vtop.position.y = 0.8; vtop.castShadow = vtop.receiveShadow = K.shadows; va.add(vtop);
+  const basinM = K.m('#fbfbfb', { r: 0.18 }).clone(); basinM.side = TH.DoubleSide;
+  const basin = new TH.Mesh(new TH.SphereGeometry(0.2, K.low ? 16 : 40, K.low ? 6 : 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), basinM);
+  basin.scale.set(0.95, 0.25, 0.75); basin.position.set(0, 0.85, 0.03); basin.receiveShadow = K.shadows; va.add(basin);
+  K.C(va, 0.022, 0.022, 0.004, chrome, 0, 0.8, 0.03);  // drain, at the bottom of the bowl
   const vsink = K.G(va); vsink.attach(basin);
   R.add('ba_sink', 'sink', vsink, {}, { say: 'the sink' });
   R.add('ba_vanity', 'vanity', va, { open: { type: 'toggle', labels: ['Open', 'Close'], apply(v, o, eng, opts) { snd(eng, opts, v ? 'drawer' : 'doorClose'); tw(eng, vdL.pivot.rotation, { y: v ? -1.6 : 0 }, 600, opts); tw(eng, vdR.pivot.rotation, { y: v ? 1.6 : 0 }, 600, opts); } } }, { say: 'the vanity' });
