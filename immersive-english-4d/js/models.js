@@ -22,6 +22,14 @@ function kit(env) {
     if (o.basic) { const bp = { ...p, toneMapped: o.tm ?? true, fog: false }; delete bp.emissive; delete bp.emissiveIntensity; mat = new THREE.MeshBasicMaterial(bp); }
     else if (low) mat = new THREE.MeshLambertMaterial(p);
     else mat = new THREE.MeshStandardMaterial({ ...p, roughness: o.r ?? 0.75, metalness: o.mt ?? 0 });
+    // o.rm: roughness and metalness come from a per-vertex attribute, so parts with different finishes share one mesh
+    if (o.rm && mat.isMeshStandardMaterial) {
+      mat.onBeforeCompile = sh => {
+        sh.vertexShader = 'attribute vec2 rm;\nvarying vec2 vRM;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRM = rm;');
+        sh.fragmentShader = 'varying vec2 vRM;\n' + sh.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRM.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRM.y;');
+      };
+      mat.customProgramCacheKey = () => 'rm';
+    }
     mats.set(key, mat);
     // plain opaque colours can be baked into vertex colours when a static group is merged
     if (!o.map && !o.e && o.o == null && !o.side && !o.basic && !o.vc) vcOK.add(mat);
@@ -50,15 +58,15 @@ function kit(env) {
       group.add(mesh);
       for (const m of list) { group.remove(m); m.geometry.dispose(); }
     }
-    if (opt.vc) mergeVC(group, keep);
+    if (opt.vc) mergeVC(group, keep, opt.rm);
     return group;
   };
   // mergeGeometries needs all-indexed or all-non-indexed input; rounded boxes are non-indexed
   const sameIndexing = geos => geos.every(g => g.index) ? geos : geos.map(g => (g.index ? g.toNonIndexed() : g));
-  const mergeVC = (group, keep) => {
+  const mergeVC = (group, keep, rm) => {
     const by = new Map();
     for (const c of [...group.children]) if (c.isMesh && !keep.includes(c) && !c.userData.keep && c.visible && vcOK.has(c.material)) {
-      const mm = c.material, k = mm.type + '|' + (mm.roughness ?? '') + '|' + (mm.metalness ?? '');
+      const mm = c.material, k = mm.type + (rm ? '' : '|' + (mm.roughness ?? '') + '|' + (mm.metalness ?? ''));
       if (!by.has(k)) by.set(k, []); by.get(k).push(c);
     }
     for (const list of by.values()) {
@@ -69,13 +77,15 @@ function kit(env) {
         g.morphAttributes = {}; g.clearGroups(); g.applyMatrix4(me.matrix);
         const n = g.attributes.position.count, col = new Float32Array(n * 3), cc = me.material.color;
         for (let i = 0; i < n; i++) { col[i * 3] = cc.r; col[i * 3 + 1] = cc.g; col[i * 3 + 2] = cc.b; }
-        g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        if (rm) { const a = new Float32Array(n * 2); for (let i = 0; i < n; i++) { a[i * 2] = me.material.roughness ?? 0.75; a[i * 2 + 1] = me.material.metalness ?? 0; } g.setAttribute('rm', new THREE.BufferAttribute(a, 2)); }
+        return g;
       });
       if (!geos.every(g => g.attributes.uv && g.attributes.normal)) { geos.forEach(g => g.dispose()); continue; }
       const merged = THREE.mergeGeometries(sameIndexing(geos), false); geos.forEach(g => g.dispose());
       if (!merged) continue;
       const m0 = list[0].material;
-      const mesh = new THREE.Mesh(merged, m('#ffffff', { vc: true, r: m0.roughness ?? 0.75, mt: m0.metalness ?? 0 }));
+      const mesh = new THREE.Mesh(merged, rm ? m('#ffffff', { vc: true, rm: true }) : m('#ffffff', { vc: true, r: m0.roughness ?? 0.75, mt: m0.metalness ?? 0 }));
       mesh.castShadow = list.some(q => q.castShadow); mesh.receiveShadow = list.some(q => q.receiveShadow);
       group.add(mesh);
       for (const q of list) { group.remove(q); q.geometry.dispose(); }
@@ -2962,7 +2972,7 @@ function supermarket(K0, R) {
     for (const c of [...grp.children]) if (!c.isMesh && !c.isLight && !c.userData.keep && !c.userData.isObj) grp.remove(c);
     return grp;
   };
-  const done = g => K.merge(flatten(g), [], { vc: true });
+  const done = g => K.merge(flatten(g), [], { vc: true, rm: !!K.rmMerge });
   const M = (c, o) => K.m(c, { r: 0.55, ...(o || {}) });
   const font = (s, w = 800) => `${w} ${s}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`;
   const circ = (g, x, y, rr, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fill(); };
@@ -3559,7 +3569,7 @@ function placeKit(K, key) {
     for (const c of [...grp.children]) if (!c.isMesh && !c.isLight && !c.userData.keep && !c.userData.isObj) grp.remove(c);
     return grp;
   };
-  const done = g => K.merge(flatten(g), [], { vc: true });
+  const done = g => K.merge(flatten(g), [], { vc: true, rm: !!K.rmMerge });
   const M = (c, o) => K.m(c, { r: 0.55, ...(o || {}) });
   const font = (s, w = 800) => `${w} ${s}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`;
   const rect = (g, x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
@@ -6442,12 +6452,1535 @@ function park(K0, R) {
   R.bounds = { minX: -11.2, maxX: 11.2, minZ: -10.5, maxZ: 18.2 };
 }
 
-const BUILDERS = { bedroom, kitchen, bathroom, living, office, laundry, garage, garden, supermarket, restaurant, clothing, park };
+// ================================================================ PLAYROOM
+// A bright playroom at home. Back wall: a dollhouse, a rocking horse, a toy shelf with cubbies and fabric bins,
+// a sticker chart and a puppet theater. Left wall: an art table by the window, an easel, and a little stage
+// with a microphone and instruments. Right wall: a play kitchen, a toy shop, a tea party, dress-up clothes,
+// a treasure chest and a pirate ship. Middle: a foam play mat with a train track, a block tower, dominoes
+// and vehicles, a water table, a pillow fort, a beanbag, a wagon and a play tent.
+// Signs and pictures show other words or pictures, never the word they stand for.
+function playroom(K0, R) {
+  const K = liteKit(K0);
+  // Many small toys: plain colours share four finishes (gloss, plastic, wood, fabric) and two metal levels,
+  // so each toy merges into one or two meshes instead of one per finish.
+  const qr = v => (v <= 0.27 ? 0.22 : v <= 0.47 ? 0.4 : v <= 0.72 ? 0.6 : 0.9);
+  K.m = (c, o = {}) => K0.m(c, o.basic ? o : { ...o, r: qr(o.r ?? 0.75), mt: o.mt == null ? undefined : o.mt < 0.4 ? 0 : 0.85 });
+  K.rmMerge = true;   // and a toy's plain parts become one mesh whatever their finish
+  const { THREE } = K, V3 = (x, y, z) => new THREE.Vector3(x, y, z), PI = Math.PI;
+  const { flatten, done, M, font, rect, circ, art, sign, mesh } = placeKit(K, 'pr');
+  R.lights('day', [-6, 7, 2.5]);
+  R.cfg.p = 'pr';
+  const r = R.root, W = 10, D = 9, H = 3.0, DOOR = 2.6;
+  R.shell({ w: W, d: D, h: H, door: DOOR, doorColor: '#fdf6e3',
+    floor: K.m('#ffffff', { map: K.tex.wood('#e6cfa4', '#dcc293', [1, 1]), r: 0.5 }),
+    wall: K.m('#e2f0e8', { r: 0.9 }), ceil: K.m('#fbfaf6', { r: 0.95 }), base: '#ffffff',
+    windows: [{ side: 'left', c: -1.0, w: 2.2, y: 0.95, h: 1.35, view: 'garden' }] });
+  R.start = { pos: [2.45, 1.6, 3.4], from: [2.6, 1.6, 5.8], yaw: 0.42 };
+  R.ambient = [];
+  R.ceilingLight(0.2, -0.2, { i: 12, dist: 15, color: '#fff2dc' });
+  R.lightSwitch(DOOR - 0.78, 1.25, D / 2 - 0.012, PI);
+  R.outlet(0.75, 0.3, D / 2 - 0.012, PI);
+
+  // ---------- materials and small helpers
+  const deco = K.G(r);   // static pieces, merged at the end
+  const P = (c, o = {}) => M(c, { r: 0.38, ...o });   // glossy plastic
+  const red = P('#e53935'), blue = P('#1e88e5'), yellow = P('#fdd835'), green = P('#43a047'), orange = P('#fb8c00'),
+    purple = P('#8e24aa'), pink = P('#f06292'), teal = P('#26a69a'), white = P('#fafafa'), grey = P('#9ea4ab'), black = M('#26272b', { r: 0.45 });
+  const woodM = K.m('#ffffff', { map: K.tex.wood('#e2c28f', '#d6b47e', [1, 1]), r: 0.6 });
+  const woodD = K.m('#ffffff', { map: K.tex.wood('#b98a5c', '#a87a4e', [1, 1]), r: 0.6 });
+  const lacq = M('#fbfbf7', { r: 0.45 });
+  const chromeM = K.m('#d3d6d9', { mt: 0.85, r: 0.22 });
+  const goldM = K.m('#f2c23c', { mt: 0.85, r: 0.25 });
+  const silverM = K.m('#e3e6e9', { mt: 0.9, r: 0.2 });
+  const skinM = M('#f3c9a5', { r: 0.6 });
+  const fabric = c => M(c, { r: 0.95 });
+  const nest = g => { done(g); g.userData.keep = true; return g; };
+  const keep = me => { me.userData.keep = true; return me; };
+  const byId = id => R.objects.find(o => o.id === id);
+  // a rod centred on (x, y, z) along an axis ('x', 'y' or 'z')
+  const rod = (p, rr, len, mat, x, y, z, ax = 'x', seg = 8) => { const me = K.C(p, rr, rr, len, mat, 0, 0, 0, seg); me.position.set(x, y, z); if (ax === 'x') me.rotation.z = PI / 2; else if (ax === 'z') me.rotation.x = PI / 2; return me; };
+  // a wheel on an axle along z (vehicles drive along their x)
+  const wheel = (p, x, y, z, rr, w, tire = black, hub = grey) => { rod(p, rr, w, tire, x, y, z, 'z', 14); rod(p, rr * 0.48, w + 0.006, hub, x, y, z, 'z', 10); };
+  // a flat cut-out shape (x, y points in meters), lying in the x-y plane, a little thick
+  const shapeGeo = (pts, dep = 0.01, bev = 0.003) => { const s = new THREE.Shape(); s.moveTo(pts[0][0], pts[0][1]); for (const q of pts.slice(1)) s.lineTo(q[0], q[1]); const g = new THREE.ExtrudeGeometry(s, { depth: dep, bevelEnabled: bev > 0, bevelThickness: bev, bevelSize: bev, bevelSegments: 1, curveSegments: 6, steps: 1 }); g.translate(0, 0, -dep / 2); return g; };
+  const flat = (p, pts, mat, x = 0, y = 0, z = 0, dep, bev) => mesh(p, shapeGeo(pts, dep, bev), mat, x, y, z);
+  const star5 = (ro, ri, n = 5) => { const pts = []; for (let i = 0; i < n * 2; i++) { const a = PI / 2 + i * PI / n, rr = i % 2 ? ri : ro; pts.push([Math.cos(a) * rr, Math.sin(a) * rr]); } return pts; };
+  // play a little path of tweens one after the other: steps = [[target, props, ms], ...]
+  const seq = (eng, steps, k = 0) => { if (!eng || k >= steps.length) return; const [tg, pr, ms] = steps[k]; eng.tween(tg, pr, ms, () => seq(eng, steps, k + 1)); };
+  const later = (eng, ms, fn) => { if (eng) setTimeout(fn, ms); };
+
+  // ---------- decoration: bunting across the back wall, a rainbow, clouds and stars on the walls
+  const flagCols = ['#e53935', '#fdd835', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa'];
+  const tri = [[-0.11, 0], [0.11, 0], [0, -0.21]];
+  for (const [x0, x1] of [[-4.7, -0.05], [0.05, 4.7]]) {
+    const pts = [];
+    for (let i = 0; i <= 12; i++) { const u = i / 12, x = x0 + (x1 - x0) * u; pts.push(V3(x, 2.72 - Math.sin(u * PI) * 0.2, -D / 2 + 0.03)); }
+    mesh(deco, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.005, 4), M('#ffffff'));
+    for (let i = 1; i < 12; i++) { const p0 = pts[i]; flat(deco, tri, P(flagCols[i % 6], { r: 0.8 }), p0.x, p0.y, p0.z + 0.004, 0.003, 0); }
+  }
+  // rainbow above the dollhouse
+  [['#e53935', 0.5], ['#fb8c00', 0.44], ['#fdd835', 0.38], ['#43a047', 0.32], ['#1e88e5', 0.26]].forEach(([c, rr]) => K.T(deco, rr, 0.028, P(c, { r: 0.7 }), -3.75, 1.72, -D / 2 + 0.03, PI));
+  for (const s of [-1, 1]) for (const [dx, dy, rr] of [[0, 0, 0.1], [s * 0.1, -0.02, 0.08], [-s * 0.09, -0.03, 0.07]]) K.S(deco, rr, P('#ffffff', { r: 0.9 }), -3.75 + s * 0.42 + dx, 1.69 + dy, -D / 2 + 0.05, 1, 1, 0.4, 12);
+  // stars on the right wall, clouds on the front wall
+  for (const [z, y, s] of [[-3.9, 2.35, 0.09], [-2.6, 2.55, 0.07], [-1.2, 2.3, 0.1], [0.4, 2.5, 0.08], [1.9, 2.32, 0.09], [3.2, 2.55, 0.07]]) {
+    const st = flat(deco, star5(s, s * 0.45), P(['#fdd835', '#f06292', '#26a69a'][Math.round(z + 4) % 3], { r: 0.7 }), W / 2 - 0.006, y, z, 0.004, 0); st.rotation.y = -PI / 2;
+  }
+
+  // ---------- the playroom sign (pictures, not the word) above the shelf
+  const sgn = K.G(r, 1.25, 1.88, -D / 2 + 0.02);
+  K.RB(sgn, 0.92, 0.34, 0.03, 0.012, woodM, 0, 0, 0);
+  K.Bs(sgn, 0.84, 0.27, 0.004, sign('fun', 336, 108, '#fff7e6', '#c0392b', [["Let's have fun!", 34, 34]], (g, w) => {
+    const bl = [['#e53935', 30], ['#1e88e5', 64], ['#fdd835', 98]];
+    for (const [c, x] of bl) { rect(g, x, 62, 30, 30, c); g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 2; g.strokeRect(x, 62, 30, 30); }
+    g.fillStyle = '#43a047'; g.beginPath(); g.moveTo(140, 92); g.lineTo(160, 58); g.lineTo(180, 92); g.closePath(); g.fill();
+    circ(g, 220, 76, 16, '#fb8c00'); g.fillStyle = '#8e24aa'; g.fillRect(250, 60, 10, 34); g.beginPath(); g.moveTo(250, 60); g.lineTo(255, 48); g.lineTo(260, 60); g.fill();
+    g.fillStyle = '#fdd835'; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -PI / 2 + i * PI / 5, rr = i % 2 ? 7 : 16; g.lineTo(300 + Math.cos(a) * rr, 76 + Math.sin(a) * rr); } g.closePath(); g.fill();
+  }), 0, 0.035, 0.017);
+  for (const s of [-1, 1]) K.C(sgn, 0.003, 0.003, 0.5, M('#8a7a66'), s * 0.36, 0.34, -0.005, 4);
+  done(sgn);
+  R.add('pr_sign', 'playroom', sgn, {}, { say: 'the playroom sign', front: V3(0, 0, 1) });
+
+  // ---------- dollhouse (back left): the front swings open; the doll sits in front of it
+  const dh = K.G(r, -3.75, 0, -4.12);
+  const dhWall = M('#f8e3ec', { r: 0.7 }), roofM = M('#d9534f', { r: 0.6 }), dhIn = M('#fdf3df', { r: 0.8 });
+  K.B(dh, 1.2, 0.08, 0.54, woodD, 0, 0, 0);
+  K.Bs(dh, 1.1, 0.95, 0.03, dhIn, 0, 0.08, -0.22);
+  for (const s of [-1, 1]) K.Bs(dh, 0.03, 0.95, 0.46, dhWall, s * 0.535, 0.08, 0);
+  for (const y of [0.08, 0.55, 1.0]) K.Bs(dh, 1.06, 0.025, 0.44, woodM, 0, y, 0);
+  K.Bs(dh, 0.025, 0.45, 0.44, dhIn, 0.08, 0.105, 0); K.Bs(dh, 0.025, 0.45, 0.44, dhIn, -0.12, 0.575, 0);
+  for (const s of [-1, 1]) { const rf = K.Bs(dh, 0.7, 0.035, 0.52, roofM, 0, 0, 0); rf.position.set(s * 0.29, 1.21, 0); rf.rotation.z = -s * 0.62; }
+  flat(dh, [[-0.55, 1.025], [0.55, 1.025], [0, 1.4]], dhWall, 0, 0, -0.215, 0.02, 0);
+  K.C(dh, 0.07, 0.07, 0.01, M('#bfe3f7', { r: 0.2 }), 0, 1.13, -0.2, 14).rotation.x = PI / 2;
+  // tiny furniture: sofa and lamp downstairs, a kitchen corner, a bed and a dresser upstairs
+  K.RB(dh, 0.26, 0.08, 0.11, 0.02, M('#5c8fd6'), -0.3, 0.105, -0.13); K.RB(dh, 0.26, 0.1, 0.03, 0.015, M('#5c8fd6'), -0.3, 0.12, -0.19);
+  K.C(dh, 0.012, 0.012, 0.16, M('#555'), -0.05, 0.105, -0.14, 6); K.C(dh, 0.035, 0.05, 0.05, M('#ffe08a'), -0.05, 0.265, -0.14, 10);
+  K.B(dh, 0.15, 0.12, 0.1, M('#ffffff'), 0.3, 0.105, -0.15); K.C(dh, 0.02, 0.02, 0.005, black, 0.27, 0.225, -0.15, 8); K.C(dh, 0.02, 0.02, 0.005, black, 0.33, 0.225, -0.15, 8);
+  K.B(dh, 0.12, 0.07, 0.08, M('#e9c46a'), 0.33, 0.105, 0.05);
+  K.B(dh, 0.3, 0.05, 0.16, woodD, 0.25, 0.575, -0.1); K.B(dh, 0.28, 0.025, 0.15, M('#f4a7b9', { r: 0.95 }), 0.26, 0.625, -0.1); K.B(dh, 0.08, 0.025, 0.1, white, 0.14, 0.645, -0.1);
+  K.B(dh, 0.16, 0.18, 0.08, M('#c98b5a'), -0.35, 0.575, -0.15);
+  // the front: a pink facade with windows and a door, hinged on the right
+  const dhFront = K.G(dh, 0.55, 0.08, 0.235);
+  const facade = art('dhfront', '#f8d5e3', (g, w, h) => {
+    for (const [x, y] of [[14, 14], [58, 14], [14, 66]]) { rect(g, x, y, 26, 26, '#ffffff'); rect(g, x + 3, y + 3, 20, 20, '#9fd3f0'); rect(g, x + 12, y + 3, 2, 20, '#ffffff'); rect(g, x + 3, y + 12, 20, 2, '#ffffff'); }
+    rect(g, 60, 66, 22, 40, '#ffffff'); rect(g, 63, 69, 16, 37, '#8e5a3a'); circ(g, 76, 88, 2, '#f2c23c');
+    for (let i = 0; i < 6; i++) circ(g, 10 + i * 15, 112, 5, '#7cc47f');
+  }, { w: 96, h: 120 });
+  K.Bs(dhFront, 1.1, 0.95, 0.022, facade, -0.55, 0, 0);
+  K.Bs(dhFront, 0.04, 0.04, 0.03, goldM, -1.02, 0.48, 0.02);
+  nest(dhFront);
+  done(dh);
+  R.add('pr_dollhouse', 'dollhouse', dh, { open: A.hinge(dhFront, 'y', 1.55, { labels: ['Open the dollhouse', 'Close the dollhouse'], s: 'drawer', sc: 'drawer' }) }, { say: 'the dollhouse', labelY: 1.52 });
+  // the doll: dress, arms, legs, a round face and pigtails
+  const doll = K.G(r, -2.95, 0, -3.55, -0.3);
+  const dressM = M('#ef6aa0', { r: 0.85 }), hairM = M('#7a4a2a', { r: 0.9 });
+  for (const s of [-1, 1]) { K.C(doll, 0.017, 0.015, 0.09, skinM, s * 0.03, 0.0, 0, 8); K.RB(doll, 0.035, 0.025, 0.05, 0.01, M('#c0392b'), s * 0.03, 0, 0.01); }
+  K.C(doll, 0.045, 0.075, 0.12, dressM, 0, 0.085, 0, 14);
+  for (const s of [-1, 1]) { const a = K.C(doll, 0.014, 0.012, 0.09, skinM, 0, 0, 0, 8); a.position.set(s * 0.06, 0.16, 0.01); a.rotation.z = s * 0.45; }
+  K.S(doll, 0.065, skinM, 0, 0.27, 0, 1, 1, 0.95, 16);
+  K.S(doll, 0.069, hairM, 0, 0.29, -0.012, 1, 0.9, 0.92, 16);
+  for (const s of [-1, 1]) { K.S(doll, 0.028, hairM, s * 0.075, 0.25, -0.01, 0.8, 1.2, 0.8, 10); K.S(doll, 0.009, black, s * 0.022, 0.275, 0.059, 1, 1, 0.5, 6); K.S(doll, 0.01, M('#ff9aa8'), s * 0.038, 0.252, 0.054, 1, 0.6, 0.4, 6); }
+  K.T(doll, 0.016, 0.003, M('#b03a48'), 0, 0.245, 0.062, PI, PI, 0);
+  done(doll);
+  R.add('pr_doll', 'doll', doll, { take: A.take(doll, V3(-4.02, 0.578, -4.1), { labels: ['Put the doll in the dollhouse', 'Take the doll out'], rot: { x: 0, y: 0, z: 0 },
+    needs: () => byId('pr_dollhouse').st.open, needsMsg: 'dollhouse' }) }, { say: 'the doll' });
+
+  // ---------- rocking horse: it rocks on its runners (pivot at the centre of the curve)
+  const hg = K.G(r, -2.2, 0, -2.75, 0.4);
+  const rk = K.G(hg, 0, 0.62, 0), hb = K.G(rk, 0, -0.62, 0);
+  const horseM = M('#f4ead8', { r: 0.55 }), maneM = M('#6b4226', { r: 0.9 });
+  for (const s of [-1, 1]) { const rn = K.T(hb, 0.6, 0.018, woodD, 0, 0.62, s * 0.13, 1.2); rn.rotation.z = -PI / 2 - 0.6; }
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const lg = K.C(hb, 0.016, 0.016, 0.34, woodD, 0, 0, 0, 8); lg.position.set(sx * 0.19, 0.24, sz * 0.105); lg.rotation.set(sz * 0.12, 0, sx * 0.18); }
+  K.S(hb, 0.13, horseM, 0, 0.45, 0, 1.75, 0.85, 0.78, 18);
+  const nk = K.C(hb, 0.055, 0.07, 0.24, horseM, 0, 0, 0, 12); nk.position.set(0.2, 0.56, 0); nk.rotation.z = -0.55;
+  K.S(hb, 0.075, horseM, 0.3, 0.68, 0, 1.45, 0.82, 0.82, 14);
+  K.S(hb, 0.04, M('#e8d6bc'), 0.4, 0.66, 0, 1, 0.9, 1, 10);
+  for (const s of [-1, 1]) { K.S(hb, 0.012, black, 0.31, 0.71, s * 0.055, 1, 1, 1, 6); const ear = K.C(hb, 0.001, 0.016, 0.05, horseM, 0, 0, 0, 6); ear.position.set(0.25, 0.76, s * 0.03); ear.rotation.z = -0.3; }
+  const mane = K.RB(hb, 0.2, 0.05, 0.03, 0.012, maneM, 0, 0, 0); mane.position.set(0.17, 0.66, 0); mane.rotation.z = -0.95;
+  const tail = K.C(hb, 0.02, 0.035, 0.18, maneM, 0, 0, 0, 8); tail.position.set(-0.25, 0.42, 0); tail.rotation.z = -0.5;
+  K.RB(hb, 0.15, 0.03, 0.2, 0.012, M('#d9534f', { r: 0.6 }), 0.01, 0.55, 0);
+  rod(hb, 0.012, 0.2, woodD, 0.27, 0.72, 0, 'z');
+  nest(rk);
+  done(hg);
+  R.add('pr_horse', 'rocking-horse', hg, { rock: A.once('Rock the horse', (o, eng) => wiggle(eng, rk, 'z', 0.2, 6, 260), { s: 'swing' }) }, { say: 'the rocking horse' });
+
+  // ---------- toy shelf with cubbies (back wall, centre): fabric bins below, toys on the shelves and on top
+  const SX = 0, SZ = -4.27, SW = 3.4, SD = 0.36, CW = SW / 4;
+  const sh = K.G(deco, SX, 0, SZ);
+  K.Bs(sh, SW, 0.03, SD, lacq, 0, 0, 0); K.Bs(sh, SW, 0.03, SD, lacq, 0, 1.19, 0);
+  for (const y of [0.4, 0.8]) K.Bs(sh, SW, 0.025, SD, lacq, 0, y, 0);
+  for (let i = 0; i <= 4; i++) K.Bs(sh, 0.025, 1.22, SD, lacq, -SW / 2 + i * CW, 0, 0);
+  K.Bs(sh, SW, 1.22, 0.012, M('#dfeefa', { r: 0.8 }), 0, 0, -SD / 2 + 0.006);
+  const cell = i => SX - SW / 2 + CW / 2 + i * CW;   // centre x of cubby column i
+  const binCols = ['#26a69a', '#ef6f6c', '#f2b134', '#9b7fd1'];
+  const binOne = (p, c) => {
+    const bm = fabric(c), bd = fabric(new THREE.Color(c).multiplyScalar(0.8).getStyle());
+    K.Bs(p, 0.76, 0.012, 0.31, bd, 0, 0, 0);
+    K.Bs(p, 0.76, 0.33, 0.012, bm, 0, 0, 0.15); K.Bs(p, 0.76, 0.33, 0.012, bd, 0, 0, -0.15);
+    for (const s of [-1, 1]) K.Bs(p, 0.012, 0.33, 0.31, bd, s * 0.375, 0, 0);
+    K.RB(p, 0.14, 0.035, 0.006, 0.012, black, 0, 0.25, 0.157);
+  };
+  for (let i = 0; i < 4; i++) if (i !== 1) binOne(K.G(sh, cell(i), 0.035, 0.02), binCols[i]);
+  const bin = K.G(r, cell(1), 0.035, SZ + 0.02);
+  binOne(bin, binCols[1]);
+  done(bin);
+  R.add('pr_bin', 'storage-bin', bin, { pull: A.slide(bin, 'z', 0.24, { labels: ['Pull out the bin', 'Push the bin back'], s: 'drawer' }) }, { say: 'the storage bin' });
+
+  // middle row: jack-in-the-box clown, stacking rings, helicopter, spaceship
+  const ROW1 = 0.425, ROW2 = 0.825, TOP = 1.22, FZ = SZ + 0.02;
+  // jack-in-the-box: turn the handle and the clown pops out of the box
+  const jb = K.G(r, cell(0) - 0.12, ROW1, FZ, 0.3);
+  const boxArt = art('jbox', '#1e88e5', (g, w, h) => { for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2) rect(g, i * w / 4, j * h / 4, w / 4, h / 4, '#fdd835'); circ(g, w / 2, h / 2, w * 0.22, '#e53935'); }, { w: 64, h: 64 });
+  K.Bs(jb, 0.18, 0.18, 0.18, boxArt, 0, 0, 0);
+  const crank = K.G(jb, 0.095, 0.09, 0); rod(crank, 0.006, 0.03, chromeM, 0.015, 0, 0, 'x'); rod(crank, 0.005, 0.06, chromeM, 0.03, -0.03, 0, 'y'); K.S(crank, 0.012, red, 0.03, -0.06, 0, 1, 1, 1, 8); nest(crank);
+  const lid = K.G(jb, 0, 0.18, -0.09); K.Bs(lid, 0.185, 0.015, 0.185, boxArt, 0, 0, 0.09); nest(lid);
+  const clown = K.G(jb, 0, 0.02, 0);
+  for (let i = 0; i < 5; i++) K.T(clown, 0.04, 0.008, chromeM, 0, 0.03 + i * 0.022, 0, PI * 2, PI / 2, 0);
+  K.C(clown, 0.05, 0.035, 0.06, M('#8e24aa', { r: 0.8 }), 0, 0.12, 0, 12);
+  K.T(clown, 0.05, 0.016, M('#ffffff', { r: 0.9 }), 0, 0.185, 0, PI * 2, PI / 2, 0);
+  K.S(clown, 0.045, M('#ffffff', { r: 0.5 }), 0, 0.225, 0, 1, 1, 1, 14);
+  K.S(clown, 0.012, red, 0, 0.222, 0.045, 1, 1, 1, 8);
+  for (const s of [-1, 1]) { K.S(clown, 0.006, black, s * 0.016, 0.238, 0.04, 1, 1, 0.5, 6); K.S(clown, 0.026, M('#fb8c00', { r: 0.95 }), s * 0.045, 0.24, -0.005, 1, 1, 1, 10); }
+  K.T(clown, 0.016, 0.004, red, 0, 0.205, 0.04, PI, PI, 0);
+  const hatC = K.C(clown, 0.002, 0.032, 0.07, yellow, 0, 0.265, 0, 10); K.S(clown, 0.01, red, 0, 0.34, 0, 1, 1, 1, 6);
+  clown.scale.set(1, 0.05, 1); clown.visible = true;
+  nest(clown);
+  done(jb);
+  const jbOpen = (v, eng, opts) => {
+    tw(eng, lid.rotation, { x: v ? -1.9 : 0 }, 250, opts);
+    tw(eng, clown.scale, { y: v ? 1 : 0.05 }, v ? 260 : 220, opts);
+  };
+  R.add('pr_clown', 'clown', jb, { turn: { type: 'toggle', labels: ['Turn the handle', 'Push the clown back in'], full: true,
+    apply(v, ob, eng, opts) {
+      if (!v) { snd(eng, opts, 'click'); jbOpen(false, eng, opts); return; }
+      if (!eng || opts.instant) { jbOpen(true, eng, opts); return; }
+      sound.one('tick'); eng.tween(crank.rotation, { x: crank.rotation.x + PI * 4 }, 900, () => { sound.one('boing'); jbOpen(true, eng, opts); wiggle(eng, clown, 'z', 0.25, 4, 90); });
+    } } }, { say: 'the clown', labelY: ROW1 + 0.42 });
+
+  // stacking rings: big to small on a pole; take them off and put them back
+  const sr = K.G(r, cell(1), ROW1, FZ);
+  K.C(sr, 0.075, 0.08, 0.03, woodM, 0, 0, 0, 16); K.C(sr, 0.012, 0.012, 0.27, woodM, 0, 0.03, 0, 8); K.S(sr, 0.025, red, 0, 0.3, 0, 1, 1, 1, 10);
+  const ringCols = [red, orange, yellow, green, blue];
+  const rings = ringCols.map((m, i) => { const t = K.T(sr, 0.064 - i * 0.008, 0.022 - i * 0.002, m, 0, 0.055 + i * 0.044, 0, PI * 2, PI / 2, 0); return keep(t); });
+  const ringHome = rings.map(t => t.position.clone());
+  const ringOff = [[-0.3, 0.05], [0.3, 0.05], [-0.17, -0.06], [0.17, -0.06], [0.16, 0.09]].map(([x, z], i) => V3(x, 0.022 - i * 0.002, z));
+  done(sr);
+  R.add('pr_rings', 'stacking-rings', sr, { stack: { type: 'toggle', labels: ['Take the rings off', 'Stack the rings'], full: true,
+    apply(v, ob, eng, opts) { snd(eng, opts, 'pop'); rings.forEach((t, i) => { const q = v ? ringOff[i] : ringHome[i]; if (!eng || opts.instant) t.position.copy(q); else setTimeout(() => eng.tween(t.position, { x: q.x, y: q.y, z: q.z }, 260), (v ? 4 - i : i) * 110); }); } } }, { say: 'the stacking rings' });
+
+  // helicopter: the blades spin and it lifts off
+  const hl = K.G(r, cell(2), ROW1, FZ, 0.35);
+  const heliM = P('#f4511e');
+  K.S(hl, 0.075, heliM, 0, 0.1, 0, 1.25, 0.9, 0.85, 16);
+  K.S(hl, 0.05, P('#bfe6ff', { r: 0.15 }), 0.055, 0.115, 0, 0.9, 0.8, 0.85, 12);
+  const boom = K.C(hl, 0.025, 0.012, 0.16, heliM, 0, 0, 0, 10); boom.position.set(-0.15, 0.115, 0); boom.rotation.z = PI / 2;
+  K.Bs(hl, 0.012, 0.06, 0.04, heliM, -0.23, 0.1, 0);
+  for (const s of [-1, 1]) { rod(hl, 0.006, 0.17, black, 0, 0.018, s * 0.05, 'x'); for (const x of [-0.04, 0.04]) K.C(hl, 0.004, 0.004, 0.03, black, x, 0.018, s * 0.05, 6); }
+  K.C(hl, 0.012, 0.012, 0.04, black, 0, 0.165, 0, 8);
+  const blades = K.G(hl, 0, 0.205, 0); for (const a of [0, PI / 2]) { const b = K.Bs(blades, 0.3, 0.004, 0.025, black, 0, 0, 0); b.rotation.y = a; } nest(blades);
+  const tailR = K.G(hl, -0.235, 0.13, 0.025); K.Bs(tailR, 0.07, 0.006, 0.004, black, 0, 0, 0); nest(tailR);
+  done(hl);
+  let heliSpin = 0;
+  R.tick(dt => { if (heliSpin > 0) { heliSpin -= dt; blades.rotation.y += dt * 30; tailR.rotation.z += dt * 40; } });
+  R.add('pr_heli', 'helicopter', hl, { fly: A.once('Fly the helicopter', (o, eng) => { if (!eng) return; heliSpin = 2.4; seq(eng, [[hl.position, { y: ROW1 + 0.12 }, 700], [hl.position, { y: ROW1 + 0.12 }, 600], [hl.position, { y: ROW1 }, 700]]); }, { s: 'buzz' }) }, { say: 'the helicopter' });
+
+  // spaceship: a flying saucer with a dome and lights
+  const ssp = K.G(r, cell(3), ROW1, FZ);
+  K.C(ssp, 0.05, 0.06, 0.03, grey, 0, 0, 0, 14);
+  K.S(ssp, 0.15, P('#b0bec5', { mt: 0.5, r: 0.3 }), 0, 0.075, 0, 1, 0.28, 1, 20);
+  K.S(ssp, 0.07, K.m('#9be7ff', { o: 0.55, r: 0.05 }), 0, 0.105, 0, 1, 0.85, 1, 14);
+  const alien = K.S(ssp, 0.03, P('#7ed957'), 0, 0.12, 0, 1, 1.1, 1, 10);
+  for (let i = 0; i < 8; i++) { const a = i * PI / 4; K.S(ssp, 0.011, M(['#fdd835', '#e53935', '#26a69a'][i % 3], { e: ['#fdd835', '#e53935', '#26a69a'][i % 3], ei: 0.6 }), Math.cos(a) * 0.125, 0.07, Math.sin(a) * 0.125, 1, 1, 1, 6); }
+  done(ssp);
+  R.add('pr_spaceship', 'spaceship', ssp, { fly: A.once('Fly the spaceship', (o, eng) => { if (!eng) return; seq(eng, [[ssp.position, { y: ROW1 + 0.1 }, 500], [ssp.rotation, { y: ssp.rotation.y + PI * 2 }, 700], [ssp.position, { y: ROW1 }, 500]]); }, { s: 'zip' }) }, { say: 'the spaceship' });
+
+  // top row: a jar of marbles, a kaleidoscope and a yo-yo, a spinning top and a rattle, goody bags
+  const mj = K.G(r, cell(0) - 0.05, ROW2, FZ);
+  K.C(mj, 0.075, 0.075, 0.17, K.m('#e8f6ff', { o: 0.3, r: 0.05 }), 0, 0, 0, 16);
+  K.C(mj, 0.078, 0.078, 0.03, red, 0, 0.17, 0, 16);
+  const mCols = ['#1e88e5', '#e53935', '#43a047', '#fdd835', '#8e24aa', '#26a69a', '#fb8c00'].map(c => P(c, { r: 0.12 }));
+  for (let i = 0; i < 26; i++) { const a = i * 2.4, rr = 0.025 + (i % 3) * 0.017, y = 0.018 + Math.floor(i / 6) * 0.03; K.S(mj, 0.016, mCols[i % 7], Math.cos(a) * rr, y, Math.sin(a) * rr, 1, 1, 1, 8); }
+  for (const [x, z, k] of [[0.17, 0.02, 1], [0.12, -0.04, 2]]) K.S(mj, 0.016, mCols[k], x, 0.016, z, 1, 1, 1, 8);
+  const loose = keep(K.S(mj, 0.016, mCols[0], 0.13, 0.016, 0.07, 1, 1, 1, 8));
+  done(mj);
+  R.add('pr_marbles', 'marbles', mj, { roll: A.once('Roll a marble', (o, eng) => { if (eng) seq(eng, [[loose.position, { x: 0.3 }, 450], [loose.position, { x: 0.13 }, 600]]); }, { s: 'tick' }) }, { say: 'the marbles' });
+  const kl = K.G(r, cell(1) - 0.12, ROW2, FZ + 0.02, 0.25);
+  const klM = art('kaleido', '#7b3fa0', (g, w, h) => { for (let i = 0; i < 8; i++) { g.fillStyle = ['#fdd835', '#26a69a', '#f06292', '#1e88e5'][i % 4]; g.beginPath(); g.moveTo(i * 8, 0); g.lineTo(i * 8 + 4, h); g.lineTo(i * 8 + 8, 0); g.fill(); } }, { w: 64, h: 32 });
+  const klT = K.G(kl, 0, 0.04, 0);
+  rod(klT, 0.035, 0.26, klM, 0, 0, 0, 'x', 14); rod(klT, 0.04, 0.03, goldM, 0.13, 0, 0, 'x', 14); rod(klT, 0.03, 0.02, black, -0.135, 0, 0, 'x', 12);
+  rod(klT, 0.036, 0.005, K.m('#d6f0ff', { o: 0.6 }), 0.147, 0, 0, 'x', 12);
+  nest(klT);
+  K.Bs(kl, 0.04, 0.006, 0.05, woodD, -0.08, 0, 0); K.Bs(kl, 0.04, 0.006, 0.05, woodD, 0.08, 0, 0);
+  done(kl);
+  R.add('pr_kaleido', 'kaleidoscope', kl, { turn: A.once('Turn the kaleidoscope', (o, eng) => { if (eng) eng.tween(klT.rotation, { x: klT.rotation.x + PI * 2 }, 1200); }, { s: 'chime' }) }, { say: 'the kaleidoscope' });
+  const yy = K.G(r, cell(1) + 0.2, ROW2 + 0.36, FZ + 0.06);
+  K.C(yy, 0.012, 0.012, 0.01, chromeM, 0, -0.008, 0, 8);
+  const ys = K.G(yy); K.C(ys, 0.0025, 0.0025, 1, M('#ffffff'), 0, -1, 0, 4); ys.scale.y = 0.06; nest(ys);
+  const yb = K.G(yy, 0, -0.1, 0);
+  for (const s of [-1, 1]) rod(yb, 0.045, 0.016, s < 0 ? red : P('#ff7043'), 0, 0, s * 0.012, 'z', 18);
+  rod(yb, 0.012, 0.012, white, 0, 0, 0, 'z', 8);
+  nest(yb);
+  done(yy);
+  const yoyo = (eng, y, ms) => { eng.tween(yb.position, { y }, ms); eng.tween(ys.scale, { y: -y - 0.04 }, ms); };
+  R.add('pr_yoyo', 'yo-yo', yy, { play: A.once('Play with the yo-yo', (o, eng) => {
+    if (!eng) return; let k = 0;
+    const go = () => { if (k++ >= 4) return; yoyo(eng, k % 2 ? -0.3 : -0.1, 380); setTimeout(go, 400); };
+    go(); eng.tween(yb.rotation, { z: yb.rotation.z + PI * 8 }, 1600);
+  }, { s: 'whoosh' }) }, { say: 'the yo-yo' });
+  const tp = K.G(r, cell(2) - 0.14, ROW2, FZ + 0.02);
+  const tpB = K.G(tp, 0, 0, 0);
+  const topM = art('top', '#ffffff', (g, w, h) => { for (let i = 0; i < 6; i++) { g.fillStyle = ['#e53935', '#fdd835', '#1e88e5'][i % 3]; g.fillRect(i * w / 6, 0, w / 6, h); } }, { w: 96, h: 16 });
+  K.C(tpB, 0.002, 0.07, 0.07, topM, 0, 0.005, 0, 18);
+  K.C(tpB, 0.07, 0.05, 0.03, topM, 0, 0.075, 0, 18);
+  K.C(tpB, 0.008, 0.008, 0.05, woodD, 0, 0.105, 0, 8);
+  nest(tpB);
+  done(tp);
+  R.add('pr_top', 'spinning-top', tp, { spin: A.once('Spin the top', (o, eng) => { if (!eng) return; eng.tween(tpB.rotation, { y: tpB.rotation.y + PI * 16 }, 2400); wiggle(eng, tpB, 'x', 0.08, 8, 150); }, { s: 'zip' }) }, { say: 'the spinning top' });
+  const rt = K.G(r, cell(2) + 0.16, ROW2, FZ + 0.03, -0.6);
+  const rtB = K.G(rt, 0, 0.0, 0);
+  const hd = K.C(rtB, 0.014, 0.014, 0.12, P('#f8bbd0'), 0, 0, 0, 10); hd.position.set(0, 0.022, 0); hd.rotation.z = PI / 2;
+  K.S(rtB, 0.05, P('#ffd54f'), 0.1, 0.05, 0, 1, 1, 1, 14); K.T(rtB, 0.035, 0.009, P('#4fc3f7'), 0.1, 0.05, 0, PI * 2, PI / 2, 0);
+  K.S(rtB, 0.02, P('#f06292'), -0.065, 0.022, 0, 1, 1, 1, 10);
+  nest(rtB);
+  done(rt);
+  R.add('pr_rattle', 'rattle', rt, { shake: A.once('Shake the rattle', (o, eng) => wiggle(eng, rtB, 'y', 0.35, 6, 80), { s: 'rattle' }) }, { say: 'the rattle' });
+  const gb = K.G(r, cell(3), ROW2, FZ);
+  const goody = (x, c, ry, picCol) => {
+    const g = K.G(gb, x, 0, 0, ry);
+    K.Bs(g, 0.14, 0.18, 0.08, art('goody' + c, c, (gg, w, h) => { for (let i = 0; i < 9; i++) circ(gg, (i * 23) % w, (i * 37) % h, 5, '#ffffff'); circ(gg, w / 2, h * 0.55, 13, picCol); }, { w: 48, h: 64 }), 0, 0, 0);
+    for (const s of [-1, 1]) { const tie = K.T(g, 0.025, 0.004, picCol === '#fdd835' ? red : yellow, s * 0.03, 0.18, 0, PI, 0, 0); tie.rotation.z = s * 0.2; }
+    K.S(g, 0.016, P(picCol), 0.02, 0.2, 0.01, 1, 1, 1, 8); K.S(g, 0.014, P('#ff7043'), -0.03, 0.195, -0.01, 1, 1, 1, 8);
+  };
+  goody(-0.16, '#7e57c2', 0.1, '#fdd835'); goody(0.02, '#26a69a', -0.15, '#f06292'); goody(0.2, '#ef5350', 0.2, '#fdd835');
+  done(gb);
+  R.add('pr_goody', 'goody-bag', gb, {}, { say: 'the goody bags' });
+
+  // on top of the shelf: a trophy, a medal on its stand, a dragon and a rocket
+  const tr = K.G(r, cell(0) - 0.1, TOP, FZ);
+  K.B(tr, 0.12, 0.05, 0.12, woodD, 0, 0, 0); K.B(tr, 0.09, 0.04, 0.09, M('#3e3e44'), 0, 0.05, 0);
+  K.Bs(tr, 0.07, 0.02, 0.002, M('#d8c28a', { mt: 0.6 }), 0, 0.012, 0.061);
+  K.C(tr, 0.012, 0.02, 0.07, goldM, 0, 0.09, 0, 10);
+  mesh(tr, new THREE.LatheGeometry([[0.0, 0], [0.02, 0.005], [0.05, 0.04], [0.065, 0.1], [0.068, 0.12], [0.06, 0.12]].map(([x, y]) => new THREE.Vector2(x, y)), 18), goldM, 0, 0.16, 0);
+  for (const s of [-1, 1]) { const hnd = K.T(tr, 0.028, 0.006, goldM, s * 0.07, 0.235, 0, PI, 0, 0); hnd.rotation.z = -s * PI / 2; }
+  done(tr);
+  R.add('pr_trophy', 'trophy', tr, { lift: A.once('Hold up the trophy', (o, eng) => bob(eng, tr, 0.08, 2, 220), { s: 'fanfare' }) }, { say: 'the trophy' });
+  const md = K.G(r, cell(0) + 0.22, TOP, FZ + 0.02);
+  K.Bs(md, 0.12, 0.012, 0.07, woodD, 0, 0, 0); rod(md, 0.004, 0.2, woodD, -0.045, 0.1, -0.02, 'y'); rod(md, 0.004, 0.2, woodD, 0.045, 0.1, -0.02, 'y'); rod(md, 0.004, 0.1, woodD, 0, 0.2, -0.02, 'x');
+  for (const s of [-1, 1]) { const rb = K.Bs(md, 0.022, 0.12, 0.003, M(s < 0 ? '#1e88e5' : '#e53935', { r: 0.9 }), 0, 0, 0); rb.position.set(s * 0.014, 0.14, -0.012); rb.rotation.z = s * 0.28; }
+  rod(md, 0.034, 0.008, goldM, 0, 0.085, -0.008, 'z', 18); K.Bs(md, 0.022, 0.022, 0.003, M('#c99a2e', { mt: 0.8 }), 0, 0.074, -0.003);
+  done(md);
+  R.add('pr_medal', 'medal', md, {}, { say: 'the medal' });
+  const dr = K.G(r, cell(2) - 0.15, TOP, FZ + 0.04, 0.4);
+  const dragM = P('#7cb342'), bellyM = P('#ffe082'), wingM = M('#ab47bc', { r: 0.6, side: true });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) K.C(dr, 0.02, 0.022, 0.07, dragM, sx * 0.06, 0, sz * 0.04, 8);
+  K.S(dr, 0.075, dragM, 0, 0.1, 0, 1.4, 0.9, 0.85, 14); K.S(dr, 0.055, bellyM, 0.04, 0.09, 0, 1.2, 0.8, 0.7, 12);
+  const dn = K.C(dr, 0.03, 0.04, 0.1, dragM, 0, 0, 0, 10); dn.position.set(0.1, 0.16, 0); dn.rotation.z = -0.6;
+  K.S(dr, 0.045, dragM, 0.15, 0.22, 0, 1.4, 0.9, 0.9, 12);
+  for (const s of [-1, 1]) { K.S(dr, 0.01, black, 0.17, 0.24, s * 0.03, 1, 1, 1, 6); const hn = K.C(dr, 0.001, 0.01, 0.035, bellyM, 0, 0, 0, 6); hn.position.set(0.13, 0.27, s * 0.02); hn.rotation.z = 0.5; }
+  const dtl = K.C(dr, 0.035, 0.004, 0.17, dragM, 0, 0, 0, 8); dtl.position.set(-0.14, 0.08, 0); dtl.rotation.z = PI / 2 - 0.35;
+  for (let i = 0; i < 4; i++) { const sp = K.C(dr, 0.001, 0.012, 0.025, P('#fb8c00'), 0, 0, 0, 4); sp.position.set(-0.04 + i * 0.035, 0.165 - Math.abs(i - 1.5) * 0.005, 0); }
+  const wings = [];
+  for (const s of [-1, 1]) { const wg = K.G(dr, -0.01, 0.14, s * 0.04); flat(wg, [[0, 0], [-0.04, 0.12], [-0.08, 0.06], [-0.1, 0.1], [-0.12, 0.02]], wingM, 0, 0, 0, 0.006, 0).rotation.y = s * PI / 2; wg.rotation.x = s * -0.5; nest(wg); wings.push(wg); }
+  done(dr);
+  R.add('pr_dragon', 'dragon', dr, { flap: A.once("Flap the dragon's wings", (o, eng) => { for (const wg of wings) wiggle(eng, wg, 'x', 0.35, 6, 140); }, { s: 'whoosh' }) }, { say: 'the dragon' });
+  const rkt = K.G(r, cell(3) + 0.05, TOP, FZ);
+  const rktB = K.G(rkt);
+  for (let i = 0; i < 3; i++) { const fn = K.Bs(rktB, 0.005, 0.1, 0.07, red, 0, 0, 0); const a = i * PI * 2 / 3; fn.position.set(Math.cos(a) * 0.05, 0.05, Math.sin(a) * 0.05); fn.rotation.y = -a; }
+  K.C(rktB, 0.035, 0.042, 0.05, grey, 0, 0, 0, 12);
+  K.C(rktB, 0.045, 0.045, 0.22, white, 0, 0.04, 0, 16);
+  K.C(rktB, 0.001, 0.045, 0.12, red, 0, 0.26, 0, 16);
+  rod(rktB, 0.022, 0.006, P('#4fc3f7', { r: 0.1 }), 0, 0.19, 0.043, 'z', 12); K.T(rktB, 0.022, 0.005, grey, 0, 0.19, 0.045, PI * 2, 0, 0);
+  const flame = K.C(rktB, 0.03, 0.001, 0.09, K.m('#ffb74d', { e: '#ff7043', ei: 1.2 }), 0, -0.09, 0, 10); flame.rotation.x = PI; flame.position.y = -0.045; keep(flame); flame.visible = false;
+  nest(rktB);
+  done(rkt);
+  R.add('pr_rocket', 'rocket', rkt, { launch: A.once('Launch the rocket', (o, eng) => {
+    if (!eng) return; flame.visible = true;
+    seq(eng, [[rktB.position, { y: 0.02 }, 400], [rktB.position, { y: 0.9 }, 900], [rktB.position, { y: 0 }, 900]]);
+    setTimeout(() => { flame.visible = false; }, 2200);
+  }, { s: 'whoosh' }) }, { say: 'the rocket' });
+
+  // ---------- sticker chart and the whistle on its hook (back wall, above the shelf)
+  const ch = K.G(r, -0.95, 1.45, -D / 2 + 0.012);
+  const chartM = art('chart', '#ffffff', (g, w, h) => {
+    rect(g, 0, 0, w, 26, '#26a69a');
+    for (let i = 0; i < 5; i++) { circ(g, 64 + i * 34, 13, 8, '#ffffff'); }
+    const icon = (k, y) => {
+      if (k === 0) { rect(g, 14, y - 2, 30, 5, '#1e88e5'); rect(g, 38, y - 7, 8, 8, '#ffffff'); g.strokeStyle = '#bbb'; g.lineWidth = 1; g.strokeRect(38, y - 7, 8, 8); }
+      if (k === 1) { rect(g, 12, y - 4, 34, 10, '#f06292'); rect(g, 12, y - 10, 10, 8, '#ffffff'); }
+      if (k === 2) { rect(g, 14, y - 8, 28, 16, '#f2b134'); rect(g, 20, y - 12, 8, 6, '#e53935'); circ(g, 34, y - 10, 4, '#1e88e5'); }
+      if (k === 3) { circ(g, 29, y, 10, '#ffffff'); g.strokeStyle = '#999'; g.lineWidth = 2; g.beginPath(); g.arc(29, y, 10, 0, PI * 2); g.stroke(); circ(g, 29, y, 5, '#fb8c00'); }
+    };
+    g.strokeStyle = '#d0d7de'; g.lineWidth = 2;
+    for (let j = 0; j < 4; j++) { const y = 46 + j * 30; icon(j, y); for (let i = 0; i < 5; i++) g.strokeRect(50 + i * 34, y - 13, 28, 26); }
+    const st = (x, y) => { g.fillStyle = '#fdd835'; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -PI / 2 + i * PI / 5, rr = i % 2 ? 5 : 11; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } g.closePath(); g.fill(); };
+    for (const [i, j] of [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [0, 2], [2, 2], [3, 2], [0, 3]]) st(64 + i * 34, 46 + j * 30);
+  }, { w: 224, h: 160 });
+  K.RB(ch, 0.74, 0.54, 0.012, 0.01, M('#f2b134'), 0, 0, 0);
+  K.Bs(ch, 0.7, 0.5, 0.004, chartM, 0, 0.02, 0.008);
+  const newStar = flat(ch, star5(0.026, 0.012), P('#fdd835', { r: 0.5 }), -0.35 + (50 + 1 * 34 + 14) / 224 * 0.7, 0.52 - (46 + 3 * 30) / 160 * 0.5, 0.013, 0.004, 0);
+  keep(newStar); newStar.visible = false;
+  done(ch);
+  R.add('pr_chart', 'sticker-chart', ch, {}, { say: 'the sticker chart', front: V3(0, 0, 1) });
+  const ws = K.G(r, -0.32, 1.5, -D / 2 + 0.02);
+  K.C(ws, 0.008, 0.008, 0.03, chromeM, 0, 0, 0, 6).rotation.x = PI / 2;
+  K.T(ws, 0.09, 0.004, M('#e53935', { r: 0.9 }), 0, -0.09, 0.02, PI * 2, 0, 0);
+  const wb = K.G(ws, 0, -0.2, 0.035);
+  K.C(wb, 0.028, 0.028, 0.04, silverM, 0, 0, 0, 14).rotation.x = PI / 2;
+  K.Bs(wb, 0.05, 0.018, 0.04, silverM, 0.035, 0.006, 0);
+  K.T(wb, 0.012, 0.003, silverM, -0.028, 0.03, 0, PI * 2, 0, 0);
+  nest(wb);
+  done(ws);
+  R.add('pr_whistle', 'whistle', ws, { blow: A.once('Blow the whistle', (o, eng) => wiggle(eng, wb, 'z', 0.2, 3, 90), { s: 'whistle' }) }, { say: 'the whistle', front: V3(0.2, 0.2, 1) });
+
+  // ---------- puppet theater (back right) with a frog puppet in the window
+  const pt = K.G(deco, 3.35, 0, -4.1);
+  const ptM = M('#4e7fc4', { r: 0.6 }), curtM = M('#c62828', { r: 0.95 });
+  K.Bs(pt, 1.15, 0.92, 0.3, ptM, 0, 0, 0);
+  for (const s of [-1, 1]) K.Bs(pt, 0.16, 0.55, 0.3, ptM, s * 0.495, 0.92, 0);
+  K.Bs(pt, 1.15, 0.24, 0.3, ptM, 0, 1.47, 0);
+  K.Bs(pt, 0.85, 0.55, 0.02, M('#1c2a44', { r: 0.9 }), 0, 0.92, -0.13);
+  K.Bs(pt, 1.19, 0.05, 0.34, M('#f2c23c', { r: 0.5 }), 0, 0.9, 0);
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) K.RB(pt, 0.07, 0.5, 0.03, 0.012, curtM, s * (0.39 - i * 0.055), 0.95, 0.12 + (i % 2) * 0.012);
+  for (let i = 0; i < 7; i++) K.S(pt, 0.065, curtM, -0.39 + i * 0.13, 1.47, 0.13, 1, 0.75, 0.4, 10);
+  K.Bs(pt, 0.9, 0.18, 0.006, art('ptsign', '#fdf6e3', (g, w, h) => { for (let i = 0; i < 5; i++) { g.fillStyle = ['#e53935', '#fdd835', '#43a047', '#1e88e5', '#8e24aa'][i]; g.beginPath(); for (let k = 0; k < 10; k++) { const a = -PI / 2 + k * PI / 5, rr = k % 2 ? 6 : 13; g.lineTo(18 + i * 31 + Math.cos(a) * rr, h / 2 + Math.sin(a) * rr); } g.closePath(); g.fill(); } }, { w: 160, h: 32 }), 0, 1.5, 0.152);
+  for (let i = 0; i < 4; i++) K.S(pt, 0.045, P(['#fdd835', '#43a047', '#e53935', '#1e88e5'][i], { r: 0.8 }), -0.42 + i * 0.28, 0.45, 0.16, 1, 1, 0.3, 10);
+  const pp = K.G(r, 3.35, 0.9, -4.02);
+  const frogM = M('#66bb6a', { r: 0.9 });
+  K.C(pp, 0.07, 0.085, 0.16, frogM, 0, -0.02, 0, 14);
+  K.S(pp, 0.085, frogM, 0, 0.2, 0, 1.15, 0.8, 0.95, 16);
+  for (const s of [-1, 1]) { K.S(pp, 0.035, M('#ffffff', { r: 0.5 }), s * 0.045, 0.27, 0.035, 1, 1, 1, 10); K.S(pp, 0.016, black, s * 0.045, 0.272, 0.064, 1, 1, 0.6, 8); const arm = K.C(pp, 0.018, 0.018, 0.09, frogM, 0, 0, 0, 8); arm.position.set(s * 0.085, 0.09, 0.02); arm.rotation.z = s * 0.9; }
+  K.T(pp, 0.05, 0.008, M('#ad1457'), 0, 0.185, 0.07, PI, PI, 0);
+  K.T(pp, 0.04, 0.01, M('#f06292', { r: 0.9 }), 0, 0.16, 0.0, PI * 2, PI / 2, 0);
+  done(pp);
+  R.add('pr_puppet', 'puppet', pp, { hello: A.once('Make the puppet say hello', (o, eng) => { bob(eng, pp, 0.08, 2, 160); wiggle(eng, pp, 'z', 0.2, 4, 120); }, { s: 'squeak' }) }, { say: 'the puppet' });
+
+  // ---------- robot and dinosaur on the floor in front of the shelf
+  const rb = K.G(r, -0.85, 0, -3.45, 0.25);
+  const rbB = K.G(rb);
+  const robM = P('#90a4ae', { mt: 0.4, r: 0.35 }), robD = P('#546e7a', { mt: 0.4, r: 0.4 });
+  for (const s of [-1, 1]) { K.RB(rbB, 0.06, 0.03, 0.09, 0.01, robD, s * 0.045, 0, 0.01); K.Bs(rbB, 0.035, 0.09, 0.035, robM, s * 0.045, 0.03, 0); }
+  K.RB(rbB, 0.16, 0.14, 0.1, 0.02, robM, 0, 0.12, 0);
+  K.Bs(rbB, 0.1, 0.07, 0.004, art('robot', '#37474f', (g, w, h) => { circ(g, 14, 14, 6, '#e53935'); circ(g, 34, 14, 6, '#fdd835'); rect(g, 8, 26, 36, 4, '#4fc3f7'); rect(g, 8, 34, 24, 4, '#4fc3f7'); }, { w: 48, h: 44 }), 0, 0.155, 0.051);
+  for (const s of [-1, 1]) { const ar = K.C(rbB, 0.016, 0.016, 0.11, robD, 0, 0, 0, 8); ar.position.set(s * 0.1, 0.19, 0); ar.rotation.z = s * 0.25; K.T(rbB, 0.018, 0.006, robD, s * 0.115, 0.13, 0.0, PI * 1.4, 0, PI / 2); }
+  K.C(rbB, 0.022, 0.022, 0.02, robD, 0, 0.26, 0, 10);
+  K.RB(rbB, 0.13, 0.1, 0.1, 0.02, robM, 0, 0.28, 0);
+  const eyeM = K.m('#7ff3ff', { e: '#46e6ff', ei: 0.35, r: 0.2 });
+  for (const s of [-1, 1]) K.C(rbB, 0.017, 0.017, 0.01, eyeM, s * 0.03, 0.33, 0.051, 12).rotation.x = PI / 2;
+  K.Bs(rbB, 0.06, 0.012, 0.004, M('#263238'), 0, 0.3, 0.051);
+  K.C(rbB, 0.004, 0.004, 0.06, chromeM, 0, 0.38, 0, 6); K.S(rbB, 0.013, red, 0, 0.445, 0, 1, 1, 1, 8);
+  const key = K.G(rbB, 0, 0.18, -0.055);
+  rod(key, 0.005, 0.03, goldM, 0, 0, -0.015, 'z'); K.T(key, 0.022, 0.006, goldM, 0, 0.0, -0.035, PI * 2, 0, PI / 2);
+  nest(key);
+  nest(rbB);
+  done(rb);
+  R.add('pr_robot', 'robot', rb, { wind: A.once('Wind up the robot', (o, eng) => {
+    if (!eng) return;
+    eng.tween(key.rotation, { z: key.rotation.z + PI * 6 }, 900);
+    eyeM.emissiveIntensity = 1.6;
+    setTimeout(() => {
+      seq(eng, [[rbB.position, { z: 0.35 }, 1300], [rbB.rotation, { y: PI }, 400], [rbB.position, { z: 0 }, 1300], [rbB.rotation, { y: 0 }, 400]]);
+      wiggle(eng, rbB, 'z', 0.08, 16, 105);
+      setTimeout(() => { eyeM.emissiveIntensity = 0.35; }, 3500);
+    }, 900);
+  }, { s: 'key' }) }, { say: 'the robot' });
+
+  const dn0 = K.G(r, 1.05, 0, -3.5, -0.45);
+  const dinoM = P('#4caf50', { r: 0.5 }), dinoB = P('#c5e1a5', { r: 0.6 });
+  for (const s of [-1, 1]) { K.C(dn0, 0.04, 0.035, 0.12, dinoM, -0.02, 0, s * 0.055, 10); K.RB(dn0, 0.08, 0.025, 0.06, 0.01, dinoM, 0.0, 0, s * 0.055); }
+  K.S(dn0, 0.11, dinoM, -0.02, 0.18, 0, 1.25, 0.95, 0.78, 16);
+  K.S(dn0, 0.08, dinoB, 0.03, 0.17, 0, 1.05, 0.95, 0.6, 12);
+  const dtail = K.C(dn0, 0.07, 0.008, 0.28, dinoM, 0, 0, 0, 12); dtail.position.set(-0.2, 0.13, 0); dtail.rotation.z = PI / 2 + 0.35;
+  for (const s of [-1, 1]) { const arm = K.C(dn0, 0.012, 0.01, 0.06, dinoM, 0, 0, 0, 6); arm.position.set(0.1, 0.2, s * 0.05); arm.rotation.z = -1.1; }
+  const dneck = K.C(dn0, 0.055, 0.065, 0.1, dinoM, 0, 0, 0, 12); dneck.position.set(0.07, 0.28, 0); dneck.rotation.z = -0.4;
+  const head = K.G(dn0, 0.12, 0.33, 0);
+  K.RB(head, 0.15, 0.07, 0.1, 0.03, dinoM, 0.03, 0, 0);
+  for (const s of [-1, 1]) { K.S(head, 0.014, M('#ffffff'), 0.03, 0.06, s * 0.045, 1, 1, 1, 8); K.S(head, 0.008, black, 0.036, 0.062, s * 0.052, 1, 1, 1, 6); }
+  for (let i = 0; i < 4; i++) K.C(head, 0.001, 0.007, 0.014, M('#ffffff'), 0.06 + i * 0.022, -0.012, 0.03, 4).rotation.x = PI;
+  const jaw = K.G(head, -0.03, 0.0, 0); K.RB(jaw, 0.12, 0.03, 0.085, 0.012, dinoM, 0.07, -0.025, 0); nest(jaw);
+  for (let i = 0; i < 5; i++) { const pl = K.C(dn0, 0.001, 0.02, 0.04, P('#fb8c00'), 0, 0, 0, 4); pl.position.set(-0.14 + i * 0.05, 0.27 - Math.abs(i - 1.5) * 0.02, 0); }
+  nest(head);
+  done(dn0);
+  R.add('pr_dino', 'dinosaur', dn0, { roar: A.once('Make the dinosaur roar', (o, eng) => {
+    if (!eng) return; seq(eng, [[jaw.rotation, { z: -0.6 }, 200], [jaw.rotation, { z: -0.6 }, 700], [jaw.rotation, { z: 0 }, 250]]); wiggle(eng, head, 'y', 0.25, 4, 140);
+  }, { s: 'roar' }) }, { say: 'the dinosaur' });
+
+  // ================= left wall: art table under the window, easel, pinwheel on the windowsill
+  // Things against the left wall are built facing +z and turned a quarter (ry = PI/2), so they face the room.
+  const LW = PI / 2;
+  const TX = -4.0, TZ = -1.2, TH = 0.52;
+  const tb = K.G(r, TX, 0, TZ);
+  K.RB(tb, 0.8, 0.035, 1.6, 0.015, M('#fbfbf7', { r: 0.4 }), 0, TH - 0.035, 0);
+  K.Bs(tb, 0.78, 0.04, 1.58, M('#f2b134'), 0, TH - 0.075, 0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) K.C(tb, 0.026, 0.026, TH - 0.075, [red, blue, green, yellow][(sx + 1) + (sz + 1) / 2], sx * 0.33, 0, sz * 0.72, 10);
+  done(tb);
+  R.add('pr_table', 'table', tb, {}, { say: 'the table', labelY: TH + 0.04 });
+  const kidChair = (p, mat) => {
+    K.RB(p, 0.3, 0.03, 0.3, 0.01, mat, 0, 0.27, 0);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) K.C(p, 0.014, 0.014, 0.27, mat, sx * 0.12, 0, sz * 0.12, 8);
+    K.RB(p, 0.03, 0.28, 0.3, 0.012, mat, 0.135, 0.3, 0);
+  };
+  const chA = K.G(r, -3.42, 0, -1.65); kidChair(chA, blue); done(chA);
+  R.add('pr_chair', 'chair', chA, {}, { say: 'the chair' });
+  kidChair(K.G(deco, -3.42, 0, -0.75), red);
+
+  // paper: a stack of coloured sheets
+  const pa = K.G(r, TX - 0.18, TH, TZ - 0.6, LW + 0.15);
+  ['#ffffff', '#fff59d', '#90caf9', '#f48fb1', '#a5d6a7'].forEach((c, i) => { const s = K.Bs(pa, 0.2, 0.003, 0.28, M(c, { r: 0.9 }), 0, i * 0.003, 0); s.rotation.y = (i - 2) * 0.07; });
+  done(pa);
+  R.add('pr_paper', 'paper', pa, {}, { say: 'the paper' });
+  // a maze to solve, with a pencil
+  const mz = K.G(r, TX + 0.2, TH, TZ - 0.62, LW - 0.2);
+  K.P(mz, 0.19, 0.25, art('maze', '#ffffff', (g, w, h) => {
+    g.strokeStyle = '#1e3a8a'; g.lineWidth = 3; g.lineCap = 'square';
+    for (let k = 0; k < 5; k++) {
+      const x = 8 + k * 9, y = 10 + k * 11, ww = w - 2 * x, hh = h - 2 * y, gap = 12, s = k % 4;
+      g.beginPath();
+      if (s === 0) { g.moveTo(x + gap, y); g.lineTo(x + ww, y); g.lineTo(x + ww, y + hh); g.lineTo(x, y + hh); g.lineTo(x, y); }
+      if (s === 1) { g.moveTo(x + ww, y + gap); g.lineTo(x + ww, y + hh); g.lineTo(x, y + hh); g.lineTo(x, y); g.lineTo(x + ww, y); }
+      if (s === 2) { g.moveTo(x + ww - gap, y + hh); g.lineTo(x, y + hh); g.lineTo(x, y); g.lineTo(x + ww, y); g.lineTo(x + ww, y + hh); }
+      if (s === 3) { g.moveTo(x, y + hh - gap); g.lineTo(x, y); g.lineTo(x + ww, y); g.lineTo(x + ww, y + hh); g.lineTo(x, y + hh); }
+      g.stroke();
+      if (k > 0) { g.beginPath(); g.moveTo(x - 9 + (k * 13) % (ww || 1), y - 11); g.lineTo(x - 9 + (k * 13) % (ww || 1), y); g.stroke(); }
+    }
+    circ(g, 9, 6, 4, '#43a047');
+    g.fillStyle = '#fdd835'; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -PI / 2 + i * PI / 5, rr = i % 2 ? 4 : 9; g.lineTo(w / 2 + Math.cos(a) * rr, h / 2 + Math.sin(a) * rr); } g.closePath(); g.fill();
+    g.strokeStyle = '#e53935'; g.lineWidth = 2; g.beginPath(); g.moveTo(9, 6); g.lineTo(20, 6); g.lineTo(20, 26); g.lineTo(30, 26); g.stroke();
+  }, { w: 96, h: 128 }), 0, 0.002, 0, 0, -PI / 2);
+  rod(mz, 0.004, 0.15, P('#fdd835'), 0.11, 0.005, 0.02, 'z', 6);
+  const ptip = K.C(mz, 0.0005, 0.004, 0.012, M('#3a3a3a'), 0.11, 0, -0.061, 6); ptip.rotation.x = -PI / 2; ptip.position.y = 0.005;
+  done(mz);
+  R.add('pr_maze', 'maze', mz, {}, { say: 'the maze', front: V3(0, 1, 0.5) });
+  // an open colouring book: draw the outlines, or the coloured-in picture
+  const cb = K.G(r, TX + 0.14, TH, TZ - 0.24, LW + 0.08);
+  const page = colored => art('colorbook' + colored, '#ffffff', (g, w, h) => {
+    g.lineWidth = 2.5; g.strokeStyle = '#222';
+    const fill = (c, path) => { g.beginPath(); path(); if (colored) { g.fillStyle = c; g.fill(); } g.stroke(); };
+    // left page: a sun and a flower
+    fill('#fdd835', () => g.arc(48, 34, 16, 0, PI * 2));
+    for (let i = 0; i < 8; i++) { const a = i * PI / 4; g.beginPath(); g.moveTo(48 + Math.cos(a) * 21, 34 + Math.sin(a) * 21); g.lineTo(48 + Math.cos(a) * 28, 34 + Math.sin(a) * 28); g.stroke(); }
+    for (let i = 0; i < 5; i++) { const a = i * PI * 2 / 5; fill('#f06292', () => g.ellipse(48 + Math.cos(a) * 12, 92 + Math.sin(a) * 12, 9, 6, a, 0, PI * 2)); }
+    fill('#fb8c00', () => g.arc(48, 92, 6, 0, PI * 2));
+    g.beginPath(); g.moveTo(48, 104); g.lineTo(48, 124); g.stroke();
+    // right page: a house with a door and a window
+    fill('#90caf9', () => g.rect(116, 60, 56, 50));
+    fill('#e53935', () => { g.moveTo(110, 60); g.lineTo(144, 30); g.lineTo(178, 60); g.closePath(); });
+    fill('#8d6e63', () => g.rect(136, 82, 16, 28));
+    fill('#fff59d', () => g.rect(122, 68, 12, 12));
+    if (colored) { rect(g, 96, 112, 96, 16, '#a5d6a7'); }
+    rect(g, w / 2 - 1, 0, 2, h, '#d8d8d8');
+  }, { w: 192, h: 128 });
+  K.RB(cb, 0.32, 0.012, 0.22, 0.004, M('#1e88e5'), 0, 0, 0);
+  const pagePlain = keep(K.P(cb, 0.3, 0.2, page(false), 0, 0.0135, 0, 0, -PI / 2));
+  const pageCol = keep(K.P(cb, 0.3, 0.2, page(true), 0, 0.0136, 0, 0, -PI / 2)); pageCol.visible = false;
+  done(cb);
+  R.add('pr_coloring', 'coloring-book', cb, { color: { type: 'toggle', labels: ['Color the picture', 'Turn to a new page'], full: true,
+    apply(v, ob, eng, opts) { snd(eng, opts, v ? 'sweep' : 'tick'); pageCol.visible = v; pagePlain.visible = !v; } } }, { say: 'the coloring book', front: V3(0, 1, 0.45) });
+  // colored pencils in a cup
+  const pc = K.G(r, TX - 0.24, TH, TZ - 0.28, LW);
+  K.C(pc, 0.038, 0.034, 0.09, M('#26a69a'), 0, 0, 0, 14);
+  ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#3949ab', '#8e24aa', '#f06292', '#6d4c41', '#212121'].forEach((c, i) => {
+    const a = i * 2.39, tilt = 0.12 + (i % 3) * 0.06, pg = K.G(pc, Math.cos(a) * 0.016, 0.01, Math.sin(a) * 0.016);
+    K.C(pg, 0.0045, 0.0045, 0.16, P(c), 0, 0, 0, 6); K.C(pg, 0.0001, 0.0045, 0.018, M('#e8c99a'), 0, 0.16, 0, 6); K.C(pg, 0.0001, 0.0016, 0.007, P(c), 0, 0.171, 0, 6);
+    pg.rotation.set(Math.sin(a) * tilt, 0, -Math.cos(a) * tilt);
+  });
+  done(pc);
+  R.add('pr_pencils', 'colored-pencils', pc, {}, { say: 'the colored pencils' });
+  // a box of crayons
+  const cr = K.G(r, TX - 0.05, TH, TZ - 0.02, LW + 0.25);
+  K.Bs(cr, 0.13, 0.075, 0.035, art('crayonbox', '#2e7d32', (g, w, h) => { rect(g, 0, 0, w, h * 0.3, '#fdd835'); for (let i = 0; i < 4; i++) rect(g, 10 + i * 20, h * 0.5, 12, h * 0.36, ['#e53935', '#1e88e5', '#fb8c00', '#8e24aa'][i]); }, { w: 96, h: 64 }), 0, 0, 0);
+  ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa', '#f06292', '#6d4c41'].forEach((c, i) => { const x = -0.052 + i * 0.015, y = 0.075 + (i % 2) * 0.008; K.C(cr, 0.0065, 0.0065, 0.022, P(c, { r: 0.7 }), x, y - 0.01, 0, 8); K.C(cr, 0.001, 0.0065, 0.012, P(c, { r: 0.7 }), x, y + 0.012, 0, 8); });
+  done(cr);
+  R.add('pr_crayons', 'crayons', cr, {}, { say: 'the crayons' });
+  // safety scissors
+  const sc = K.G(r, TX - 0.28, TH, TZ + 0.02, LW - 0.5);
+  for (const s of [-1, 1]) { const bl = K.Bs(sc, 0.11, 0.004, 0.014, silverM, 0, 0.001, 0); bl.position.set(0.05, 0.002, s * 0.004); bl.rotation.y = s * 0.12; K.T(sc, 0.022, 0.006, P(s < 0 ? '#1e88e5' : '#26a69a'), -0.03, 0.006, s * 0.026, PI * 2, PI / 2, 0); }
+  K.C(sc, 0.004, 0.004, 0.008, chromeM, 0.0, 0.002, 0, 8);
+  done(sc);
+  R.add('pr_scissors', 'scissors', sc, { cut: A.once('Cut the paper', (o, eng) => wiggle(eng, sc, 'y', 0.18, 4, 90), { s: 'tick' }) }, { say: 'the scissors', front: V3(0, 1, 0.5) });
+  // play dough: two tubs, a ball of dough and a little rolling pin
+  const pd = K.G(r, TX + 0.16, TH, TZ + 0.12, LW);
+  for (const [x, z, c] of [[-0.09, -0.04, '#e53935'], [-0.09, 0.05, '#1e88e5']]) { K.C(pd, 0.035, 0.035, 0.06, M('#ffffff', { r: 0.5 }), x, 0, z, 14); K.C(pd, 0.038, 0.038, 0.015, P(c), x, 0.06, z, 14); }
+  const blob = keep(K.S(pd, 0.04, M('#ffd54f', { r: 0.85 }), 0.05, 0.026, 0, 1.2, 0.65, 1, 12));
+  const pin = K.G(pd, 0.05, 0.07, 0); rod(pin, 0.012, 0.11, M('#f8bbd0'), 0, 0, 0, 'z', 10); for (const s of [-1, 1]) rod(pin, 0.006, 0.03, woodD, 0, 0, s * 0.07, 'z', 8); nest(pin);
+  done(pd);
+  R.add('pr_dough', 'play-dough', pd, { roll: A.once('Roll the play dough', (o, eng) => {
+    if (!eng) return;
+    seq(eng, [[pin.position, { y: 0.04, x: 0.02 }, 250], [pin.position, { x: 0.09 }, 300], [pin.position, { x: 0.02 }, 300], [pin.position, { x: 0.09 }, 300], [pin.position, { y: 0.07, x: 0.05 }, 250]]);
+    seq(eng, [[blob.scale, { x: 1.7, y: 0.35, z: 1.35 }, 900], [blob.scale, { x: 1.7, y: 0.35, z: 1.35 }, 700], [blob.scale, { x: 1.2, y: 0.65, z: 1 }, 500]]);
+  }, { s: 'squeak' }) }, { say: 'the play dough' });
+  // stickers: put one on the sticker chart
+  const st = K.G(r, TX - 0.2, TH, TZ + 0.3, LW - 0.1);
+  K.P(st, 0.12, 0.16, art('stickers', '#ffffff', (g, w, h) => {
+    const star = (x, y, c) => { g.fillStyle = c; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -PI / 2 + i * PI / 5, rr = i % 2 ? 5 : 11; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } g.closePath(); g.fill(); };
+    const heart = (x, y, c) => { g.fillStyle = c; g.beginPath(); g.moveTo(x, y + 8); g.bezierCurveTo(x - 14, y - 2, x - 6, y - 12, x, y - 4); g.bezierCurveTo(x + 6, y - 12, x + 14, y - 2, x, y + 8); g.fill(); };
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 3; i++) { const x = 16 + i * 32, y = 18 + j * 30; if ((i + j) % 2) heart(x, y, ['#f06292', '#e53935'][j % 2]); else if (!(i === 1 && j === 0)) star(x, y, ['#fdd835', '#26a69a', '#1e88e5'][i]); }
+  }, { w: 96, h: 128 }), 0, 0.002, 0, 0, -PI / 2);
+  done(st);
+  R.add('pr_stickers', 'stickers', st, { stick: { type: 'toggle', labels: ['Put a sticker on the chart', 'Take the sticker off'], full: true,
+    apply(v, ob, eng, opts) { snd(eng, opts, v ? 'pop' : 'tick'); newStar.visible = true; tw(eng, newStar.scale, v ? { x: 1, y: 1, z: 1 } : { x: 0.01, y: 0.01, z: 0.01 }, 300, opts, () => { newStar.visible = v; }); } } },
+  { say: 'the stickers', front: V3(0, 1, 0.5) });
+  newStar.scale.set(0.01, 0.01, 0.01);
+  // glitter in a shaker tube; shake it and it sparkles
+  const gl = K.G(r, TX - 0.3, TH, TZ + 0.5, LW);
+  const glB = K.G(gl);
+  K.C(glB, 0.02, 0.02, 0.11, K.m('#e1f5fe', { o: 0.35, r: 0.05 }), 0, 0, 0, 12);
+  K.C(glB, 0.017, 0.017, 0.06, K.m('#ce93d8', { mt: 0.9, r: 0.25 }), 0, 0.004, 0, 12);
+  K.C(glB, 0.022, 0.022, 0.02, P('#ab47bc'), 0, 0.11, 0, 12);
+  nest(glB);
+  const sparkles = K.G(gl, 0, 0.16, 0);
+  const sparkM = K.m('#fff59d', { e: '#ffeb3b', ei: 1.4 });
+  for (let i = 0; i < 9; i++) { const a = i * 0.7, rr = 0.03 + (i % 3) * 0.02; K.S(sparkles, 0.006, sparkM, Math.cos(a) * rr, (i % 4) * 0.02, Math.sin(a) * rr, 1, 1, 1, 6); }
+  nest(sparkles); sparkles.visible = false;
+  done(gl);
+  R.add('pr_glitter', 'glitter', gl, { shake: A.once('Shake the glitter', (o, eng) => {
+    if (!eng) return; wiggle(eng, glB, 'z', 0.4, 6, 80); sparkles.visible = true; sparkles.position.y = 0.14;
+    eng.tween(sparkles.position, { y: 0.3 }, 900, () => { sparkles.visible = false; });
+  }, { s: 'rattle' }) }, { say: 'the glitter' });
+  // a bottle of school glue
+  const gu = K.G(r, TX - 0.14, TH, TZ + 0.48, LW);
+  K.C(gu, 0.022, 0.024, 0.085, art('glue', '#ffffff', (g, w, h) => { rect(g, 0, h * 0.35, w, h * 0.4, '#fb8c00'); circ(g, w * 0.25, h * 0.55, 6, '#ffffff'); circ(g, w * 0.75, h * 0.55, 6, '#ffffff'); }, { w: 96, h: 64 }), 0, 0, 0, 14);
+  K.C(gu, 0.012, 0.022, 0.015, M('#ffffff', { r: 0.4 }), 0, 0.085, 0, 12);
+  K.C(gu, 0.003, 0.01, 0.03, P('#fb8c00'), 0, 0.1, 0, 10);
+  done(gu);
+  R.add('pr_glue', 'glue', gu, { squeeze: A.once('Squeeze the glue', (o, eng) => { if (eng) seq(eng, [[gu.scale, { x: 0.85, z: 0.85 }, 180], [gu.scale, { x: 1, z: 1 }, 220]]); }, { s: 'squeak' }) }, { say: 'the glue' });
+  // beads in a tray, and a necklace in progress
+  const bd = K.G(r, TX + 0.16, TH, TZ + 0.55, LW);
+  K.RB(bd, 0.2, 0.02, 0.13, 0.006, M('#f5f5f5', { r: 0.4 }), 0, 0, 0);
+  for (let i = 0; i < 3; i++) K.Bs(bd, 0.004, 0.022, 0.12, M('#e0e0e0'), -0.033 + i * 0.033 - 0.033, 0, 0);
+  const beadMs = ['#e53935', '#fdd835', '#1e88e5', '#43a047', '#8e24aa', '#fb8c00', '#f06292'].map(c => P(c, { r: 0.3 }));
+  for (let i = 0; i < 28; i++) { const cl = i % 4, x = -0.08 + cl * 0.05 + ((i * 7) % 5) * 0.006, z = -0.045 + ((i * 3) % 7) * 0.014; K.C(bd, 0.006, 0.006, 0.008, beadMs[(i + cl) % 7], x, 0.014, z, 8); }
+  const neck = []; for (let i = 0; i <= 14; i++) { const a = PI * 0.15 + i / 14 * PI * 1.5; neck.push(V3(0.19 + Math.cos(a) * 0.07, 0.006, Math.sin(a) * 0.07)); }
+  mesh(bd, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(neck), 30, 0.0015, 4), M('#ffffff'));
+  for (let i = 0; i < 9; i++) { const q = neck[i]; K.S(bd, 0.008, beadMs[i % 7], q.x, 0.008, q.z, 1, 1, 1, 8); }
+  done(bd);
+  R.add('pr_beads', 'beads', bd, {}, { say: 'the beads', front: V3(0, 1, 0.6) });
+  // a paper airplane: throw it across the room
+  const pl = K.G(r, TX + 0.02, TH + 0.005, TZ + 0.72, -PI / 4);
+  const plB = K.G(pl);
+  const plM = M('#4fc3f7', { r: 0.7, side: true });
+  for (const s of [-1, 1]) { const wg = flat(plB, [[0, 0], [-0.22, 0], [-0.22, s * 0.1]], plM, 0, 0.03, 0, 0.002, 0); wg.rotation.x = PI / 2 - s * 0.32; }
+  flat(plB, [[0, 0.03], [-0.22, 0.03], [-0.2, 0]], M('#0288d1', { r: 0.7, side: true }), 0, 0, 0, 0.002, 0);
+  nest(plB);
+  done(pl);
+  R.add('pr_paperplane', 'paper-airplane', pl, { throw: A.once('Throw the paper airplane', (o, eng) => {
+    if (!eng) return; const hp = plB.position.clone(), hr = plB.rotation.clone();
+    seq(eng, [[plB.position, { x: 0.8, y: 0.5, z: 0 }, 500], [plB.position, { x: 1.8, y: 0.35, z: 0.3 }, 700], [plB.position, { x: 2.4, y: -TH + 0.01, z: 0.3 }, 500]]);
+    eng.tween(plB.rotation, { z: -0.25 }, 1200, () => eng.tween(plB.rotation, { z: 0.1 }, 400));
+    setTimeout(() => { eng.tween(plB.position, { x: hp.x, y: hp.y, z: hp.z }, 700); eng.tween(plB.rotation, { x: hr.x, y: hr.y, z: hr.z }, 700); }, 2600);
+  }, { s: 'whoosh' }) }, { say: 'the paper airplane', front: V3(-0.75, 0.45, 0.55) });
+  // yarn balls in a basket on the floor
+  const yb0 = K.G(r, -4.55, 0, -0.05, LW);
+  const basketM = K.m('#ffffff', { map: K.canvasTex('pr-wicker', 64, 32, (g, w, h) => { rect(g, 0, 0, w, h, '#c89b62'); g.strokeStyle = '#a77a45'; g.lineWidth = 2; for (let i = 0; i < 8; i++) { g.beginPath(); g.moveTo(0, i * 4 + 2); g.lineTo(w, i * 4 + 2); g.stroke(); } for (let i = 0; i < 8; i++) rect(g, i * 8, 0, 2, h, '#b0844e'); }, [4, 1]), r: 0.9, side: true });
+  K.C(yb0, 0.17, 0.14, 0.15, basketM, 0, 0, 0, 16, true); K.C(yb0, 0.14, 0.14, 0.01, M('#a77a45'), 0, 0.005, 0, 14);
+  const yarnM = c => K.m('#ffffff', { map: K.canvasTex('pr-yarn' + c, 32, 32, (g, w, h) => { rect(g, 0, 0, w, h, c); g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 1.5; for (let i = -h; i < w; i += 4) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + h, h); g.stroke(); } }, [3, 2]), r: 0.95 });
+  for (const [x, y, z, c, rr] of [[-0.05, 0.13, 0.02, '#e53935', 0.07], [0.06, 0.14, -0.04, '#fdd835', 0.065], [0.02, 0.17, 0.07, '#26a69a', 0.06]]) K.S(yb0, rr, yarnM(c), x, y, z, 1, 1, 1, 12);
+  const yarnBall = K.G(yb0, 0.22, 0.055, 0.12); K.S(yarnBall, 0.055, yarnM('#7e57c2'), 0, 0, 0, 1, 1, 1, 12); nest(yarnBall);
+  const ytail = []; for (let i = 0; i <= 8; i++) ytail.push(V3(0.22 - i * 0.03, 0.006 + (i === 0 ? 0.04 : 0), 0.12 - Math.sin(i) * 0.03));
+  mesh(yb0, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ytail), 16, 0.003, 4), M('#7e57c2', { r: 0.95 }));
+  done(yb0);
+  R.add('pr_yarn', 'yarn', yb0, { roll: A.once('Roll the ball of yarn', (o, eng) => { if (eng) seq(eng, [[yarnBall.position, { z: 0.6 }, 700], [yarnBall.position, { z: 0.12 }, 700]]); if (eng) eng.tween(yarnBall.rotation, { x: yarnBall.rotation.x + PI * 4 }, 1400); }, { s: 'whoosh' }) }, { say: 'the yarn' });
+
+  // ---------- pinwheel in a little pot on the windowsill: blow on it and it spins
+  const sillY = (R.windowSill && R.windowSill.y) || 0.925;
+  const pw = K.G(r, -4.88, sillY, -0.3, LW);
+  K.C(pw, 0.04, 0.032, 0.07, M('#e57373'), 0, 0, 0, 14); K.C(pw, 0.036, 0.036, 0.005, M('#5d4037', { r: 0.95 }), 0, 0.066, 0, 12);
+  K.C(pw, 0.004, 0.004, 0.32, P('#43a047'), 0, 0.06, 0, 6);
+  const pwH = K.G(pw, 0, 0.37, 0.012);
+  ['#e53935', '#fdd835', '#1e88e5', '#43a047'].forEach((c, i) => { const bl = flat(pwH, [[0, 0], [0.075, 0.0], [0.0, 0.075]], P(c, { r: 0.6, side: true }), 0, 0, 0, 0.002, 0); bl.rotation.z = i * PI / 2; bl.rotation.x = 0.25; });
+  K.S(pwH, 0.01, P('#ffffff'), 0, 0, 0.01, 1, 1, 1, 8);
+  nest(pwH);
+  done(pw);
+  R.add('pr_pinwheel', 'pinwheel', pw, { blow: A.once('Blow on the pinwheel', (o, eng) => { if (eng) eng.tween(pwH.rotation, { z: pwH.rotation.z - PI * 8 }, 2200); }, { s: 'whoosh' }) }, { say: 'the pinwheel' });
+
+  // ---------- easel: paint a picture (the paint and the paintbrush sit on its tray)
+  const es = K.G(r, -4.25, 0, 0.95, LW - 0.25);
+  for (const s of [-1, 1]) { const lg = K.Bs(es, 0.035, 1.4, 0.03, woodM, 0, 0, 0); lg.position.set(s * 0.25, 0.7, 0.13); lg.rotation.set(-0.16, 0, s * 0.13); }
+  const rl = K.Bs(es, 0.035, 1.38, 0.03, woodM, 0, 0, 0); rl.position.set(0, 0.68, -0.1); rl.rotation.x = 0.3;
+  K.Bs(es, 0.68, 0.03, 0.1, woodM, 0, 0.6, 0.19); K.Bs(es, 0.68, 0.04, 0.012, woodM, 0, 0.62, 0.245);
+  const board = K.G(es, 0, 0.635, 0.15); board.rotation.x = -0.16;
+  K.Bs(board, 0.62, 0.52, 0.02, M('#ffffff', { r: 0.6 }), 0, 0, 0);
+  K.Bs(board, 0.06, 0.03, 0.05, woodM, 0, 0.52, 0.0);
+  const painting = keep(K.P(board, 0.58, 0.48, art('easelpic', '#ffffff', (g, w, h) => {
+    [['#e53935', 52], ['#fb8c00', 46], ['#fdd835', 40], ['#43a047', 34], ['#1e88e5', 28], ['#8e24aa', 22]].forEach(([c, rr]) => { g.strokeStyle = c; g.lineWidth = 6; g.beginPath(); g.arc(w * 0.38, h * 0.62, rr, PI, 0); g.stroke(); });
+    circ(g, w * 0.82, h * 0.2, 13, '#fdd835');
+    rect(g, 0, h * 0.82, w, h * 0.18, '#7cc47f');
+    rect(g, w * 0.7, h * 0.55, 26, 24, '#f48fb1'); g.fillStyle = '#c62828'; g.beginPath(); g.moveTo(w * 0.7 - 4, h * 0.55); g.lineTo(w * 0.7 + 13, h * 0.42); g.lineTo(w * 0.7 + 30, h * 0.55); g.fill();
+  }, { w: 128, h: 106 }), 0, 0.26, 0.0115));
+  painting.visible = false;
+  nest(board);
+  const paint = K.G(es, -0.12, 0.63, 0.2);
+  ['#e53935', '#fdd835', '#1e88e5', '#43a047'].forEach((c, i) => { K.C(paint, 0.022, 0.02, 0.035, M('#ffffff', { r: 0.3 }), -0.15 + i * 0.055, 0, 0, 12); K.C(paint, 0.019, 0.019, 0.004, M(c, { r: 0.25 }), -0.15 + i * 0.055, 0.031, 0, 12); });
+  nest(paint);
+  const brush = K.G(es, 0.2, 0.63, 0.2, 0.2);
+  rod(brush, 0.005, 0.18, P('#e53935'), 0, 0.008, 0, 'x', 8); rod(brush, 0.006, 0.025, silverM, -0.1, 0.008, 0, 'x', 8);
+  const tip = K.C(brush, 0.006, 0.002, 0.03, M('#1e88e5', { r: 0.9 }), 0, 0, 0, 8); tip.position.set(-0.126, 0.008, 0); tip.rotation.z = PI / 2;
+  nest(brush);
+  done(es);
+  R.add('pr_easel', 'easel', es, { paint: { type: 'toggle', labels: ['Paint a picture', 'Clean the easel'], full: true,
+    apply(v, ob, eng, opts) {
+      snd(eng, opts, v ? 'sweep' : 'splash');
+      if (!eng || opts.instant) { painting.visible = v; return; }
+      if (v) { const hp = brush.position.clone(); seq(eng, [[brush.position, { y: 0.95, z: 0.22, x: 0 }, 350], [brush.position, { x: -0.15, y: 0.85 }, 250], [brush.position, { x: 0.15, y: 1.0 }, 250], [brush.position, { x: hp.x, y: hp.y, z: hp.z }, 400]]); setTimeout(() => { painting.visible = true; }, 600); }
+      else painting.visible = false;
+    } } }, { say: 'the easel', labelY: 1.42 });
+  R.add('pr_paint', 'paint', paint, {}, { say: 'the paint', ctx: es });
+  R.add('pr_brush', 'paintbrush', brush, {}, { say: 'the paintbrush', ctx: es });
+
+  // ================= the little stage (front left) with a spotlight, a microphone and instruments
+  // stage frame: x across its width (world z), +z towards the audience (world +x)
+  const stg = K.G(r, -4.2, 0, 3.25, LW), SH = 0.22;
+  const plank = K.m('#ffffff', { map: K.tex.wood('#c58b55', '#b57d4a', [2, 1]), r: 0.55 });
+  K.Bs(stg, 2.1, SH - 0.02, 1.6, M('#7b1fa2', { r: 0.7 }), 0, 0, 0);
+  K.Bs(stg, 2.12, 0.025, 1.62, plank, 0, SH - 0.025, 0);
+  for (let i = 0; i < 7; i++) flat(stg, star5(0.045, 0.02), P('#fdd835', { r: 0.6 }), -0.9 + i * 0.3, 0.1, 0.801, 0.004, 0);
+  K.RB(stg, 0.5, 0.11, 0.26, 0.012, plank, 0.6, 0, 0.92);
+  // curtains and a starry backdrop on the wall behind
+  const valM = M('#f2c23c', { r: 0.6 });
+  K.Bs(stg, 1.3, 2.2, 0.02, art('backdrop', '#1a237e', (g, w, h) => { for (let i = 0; i < 26; i++) circ(g, (i * 37) % w, (i * 53) % h, 1.5 + (i % 3), '#fff9c4'); circ(g, w * 0.75, h * 0.2, 12, '#fff59d'); circ(g, w * 0.75 + 6, h * 0.2 - 4, 11, '#1a237e'); }, { w: 96, h: 160 }), 0, SH, -0.79);
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) K.RB(stg, 0.11, 2.3, 0.07, 0.03, curtM, s * (1.0 - i * 0.1), SH, -0.74 + (i % 2) * 0.03);
+  K.RB(stg, 2.15, 0.22, 0.09, 0.03, valM, 0, 2.42, -0.72);
+  for (let i = 0; i < 9; i++) K.S(stg, 0.12, curtM, -0.96 + i * 0.24, 2.4, -0.66, 1, 0.55, 0.35, 10);
+  // the spotlight hangs from a bar on two posts at the front of the stage
+  const postM = M('#37474f', { r: 0.5 });
+  for (const s of [-1, 1]) K.C(stg, 0.022, 0.022, 2.35 - SH, postM, s * 1.0, SH, 0.74, 8);
+  rod(stg, 0.022, 2.06, postM, 0, 2.36, 0.74, 'x', 8);
+  const lamp = K.G(stg, 0, 2.31, 0.74);
+  rod(lamp, 0.07, 0.16, M('#263238', { r: 0.4 }), 0, -0.02, -0.02, 'z', 14); lamp.rotation.x = -0.35;
+  const lensM = K.m('#fffde7', { e: '#fff59d', ei: 0 });
+  const lens = rod(lamp, 0.06, 0.01, lensM, 0, -0.02, -0.1, 'z', 14);
+  nest(lamp);
+  const beamTo = V3(0, SH + 0.01, -0.05), beamFrom = V3(0, 2.25, 0.62), beamDir = beamFrom.clone().sub(beamTo), beamLen = beamDir.length();
+  const beam = keep(K.C(stg, 0.06, 0.55, beamLen, K.m('#fff8d6', { basic: true, o: 0.13, side: true }), 0, 0, 0, 20, true));
+  beam.position.copy(beamTo.clone().add(beamFrom).multiplyScalar(0.5)); beam.quaternion.setFromUnitVectors(V3(0, 1, 0), beamDir.normalize());
+  beam.castShadow = false; beam.visible = false;
+  const pool = keep(K.C(stg, 0.55, 0.55, 0.004, K.m('#fff59d', { basic: true, o: 0.35 }), 0, SH + 0.001, -0.05, 24)); pool.castShadow = false; pool.visible = false;
+  const spot = v => { beam.visible = v; pool.visible = v; lensM.emissiveIntensity = v ? 1.6 : 0; };
+
+  // microphone on a stand
+  const mic = K.G(stg, 0.2, SH, 0.25);
+  K.C(mic, 0.11, 0.12, 0.02, M('#263238', { r: 0.4 }), 0, 0, 0, 16);
+  K.C(mic, 0.01, 0.01, 0.92, chromeM, 0, 0.02, 0, 8);
+  const micH = K.G(mic, 0, 0.94, 0.0); micH.rotation.x = 0.55;
+  K.C(micH, 0.016, 0.012, 0.12, M('#212121', { r: 0.4 }), 0, 0, 0, 10);
+  K.S(micH, 0.03, K.m('#b0bec5', { mt: 0.7, r: 0.35 }), 0, 0.14, 0, 1, 1, 1, 12);
+  K.T(micH, 0.031, 0.004, chromeM, 0, 0.14, 0, PI * 2, PI / 2, 0);
+  nest(micH);
+  const notes = K.G(mic, 0, 1.15, 0.12), noteM = P('#8e24aa', { r: 0.5, side: true });
+  for (const [x, y] of [[-0.08, 0], [0.1, 0.12]]) { const n = K.G(notes, x, y, 0); flat(n, [[0, 0], [0.012, 0.012], [0.025, 0], [0.012, -0.012]].map(([a, b]) => [a - 0.012, b]), noteM, 0, 0, 0, 0.004, 0); K.Bs(n, 0.005, 0.07, 0.004, noteM, 0.01, 0, 0); K.Bs(n, 0.03, 0.006, 0.004, noteM, 0.024, 0.065, 0); }
+  nest(notes); notes.visible = false;
+  done(mic);
+  R.add('pr_mic', 'microphone', mic, { sing: A.once('Sing into the microphone', (o, eng) => {
+    if (!eng) return; wiggle(eng, micH, 'z', 0.12, 4, 160);
+    notes.visible = true; notes.position.y = 1.1; eng.tween(notes.position, { y: 1.45 }, 1300, () => { notes.visible = false; });
+  }, { s: 'sing' }) }, { say: 'the microphone', ctx: stg });
+
+  // a drum with two sticks
+  const drm = K.G(stg, -0.4, SH, -0.3);
+  const drumShell = art('drum', '#d32f2f', (g, w, h) => { g.strokeStyle = '#ffffff'; g.lineWidth = 2; g.beginPath(); for (let i = 0; i <= 12; i++) g.lineTo(i * w / 12, i % 2 ? h * 0.2 : h * 0.8); g.stroke(); rect(g, 0, 0, w, 5, '#f2c23c'); rect(g, 0, h - 5, w, 5, '#f2c23c'); }, { w: 128, h: 40 });
+  K.C(drm, 0.18, 0.18, 0.22, drumShell, 0, 0, 0, 20);
+  const drumHead = keep(K.C(drm, 0.176, 0.176, 0.004, M('#fafafa', { r: 0.7 }), 0, 0.22, 0, 20));
+  const sticks = [];
+  for (const s of [-1, 1]) { const sg = K.G(drm, s * 0.07, 0.23, 0.16); const sk = K.C(sg, 0.007, 0.006, 0.3, woodM, 0, 0, 0, 8); sk.rotation.x = -1.35; sk.position.set(0, 0.01, -0.12); K.S(sg, 0.011, woodM, 0, 0.043, -0.27, 1, 1, 1, 8); sg.rotation.y = s * 0.25; nest(sg); sticks.push(sg); }
+  done(drm);
+  R.add('pr_drum', 'drum', drm, { bang: A.once('Bang the drum', (o, eng) => {
+    if (!eng) return; sticks.forEach((sg, i) => setTimeout(() => seq(eng, [[sg.rotation, { x: 0.5 }, 110], [sg.rotation, { x: 0 }, 90], [sg.rotation, { x: 0.5 }, 110], [sg.rotation, { x: 0 }, 90]]), i * 200));
+    setTimeout(() => sound.one('drum'), 400); bob(eng, drumHead, -0.004, 3, 80);
+  }, { s: 'drum' }) }, { say: 'the drum', ctx: stg });
+
+  // a toy piano: its keys go down when you play it
+  const pia = K.G(stg, 0.62, SH, -0.38, -0.2);
+  const piaM = P('#e91e63', { r: 0.35 });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) K.C(pia, 0.018, 0.015, 0.28, piaM, sx * 0.2, 0, sz * 0.1, 8);
+  K.RB(pia, 0.5, 0.2, 0.3, 0.03, piaM, 0, 0.28, 0);
+  K.RB(pia, 0.48, 0.16, 0.02, 0.008, piaM, 0, 0.48, -0.13);
+  K.Bs(pia, 0.36, 0.06, 0.004, art('pianosheet', '#ffffff', (g, w, h) => { for (let i = 0; i < 5; i++) rect(g, 4, 6 + i * 6, w - 8, 1, '#888'); for (let i = 0; i < 6; i++) circ(g, 14 + i * 18, 10 + (i * 7) % 20, 3.5, '#222'); }, { w: 128, h: 40 }), 0, 0.53, -0.115);
+  K.Bs(pia, 0.46, 0.02, 0.1, M('#fafafa'), 0, 0.48, 0.1);
+  const keys = [];
+  // only the keys of the little tune move; the others merge with the piano
+  for (let i = 0; i < 12; i++) { const kk = K.Bs(pia, 0.034, 0.02, 0.09, M('#ffffff', { r: 0.3 }), -0.205 + i * 0.0373, 0.5, 0.105); if ([0, 4, 7, 11].includes(i)) keep(kk); keys.push(kk); }
+  for (let i = 0; i < 11; i++) if (![2, 6, 9].includes(i)) K.Bs(pia, 0.02, 0.02, 0.055, M('#212121', { r: 0.3 }), -0.186 + i * 0.0373, 0.52, 0.083);
+  done(pia);
+  R.add('pr_piano', 'piano', pia, { play: A.once('Play the piano', (o, eng) => {
+    if (!eng) return; [0, 4, 7, 11, 7].forEach((k, i) => setTimeout(() => { const kk = keys[k]; seq(eng, [[kk.position, { y: 0.505 }, 80], [kk.position, { y: 0.51 }, 120]]); }, i * 180));
+  }, { s: 'piano' }) }, { say: 'the piano', ctx: stg });
+
+  // the guitar, on a stand in the corner of the stage
+  const gt = K.G(stg, -0.85, SH, -0.45, 0.35);
+  K.C(gt, 0.012, 0.012, 0.05, postM, -0.12, 0, 0.05, 6); K.C(gt, 0.012, 0.012, 0.05, postM, 0.12, 0, 0.05, 6);
+  rod(gt, 0.012, 0.3, postM, 0, 0.05, 0.05, 'x', 6); K.C(gt, 0.01, 0.01, 0.7, postM, 0, 0.05, -0.05, 6).rotation.x = -0.1;
+  const gtB = K.G(gt, 0, 0.06, 0.04); gtB.rotation.x = -0.18;
+  const ell = (yy, c, ry, rx) => { const q = (yy - c) / ry; return Math.abs(q) < 1 ? rx * Math.sqrt(1 - q * q) : 0; };
+  const half = []; for (let i = 0; i <= 24; i++) { const yy = i / 24 * 0.36; half.push([Math.max(ell(yy, 0.12, 0.12, 0.19), ell(yy, 0.27, 0.09, 0.145), 0.002), yy + 0.02]); }
+  flat(gtB, [...half, ...half.slice(1, -1).reverse().map(([x, y]) => [-x, y])], M('#d08b45', { r: 0.4 }), 0, 0, 0, 0.08, 0.008);
+  const hole = K.C(gtB, 0.045, 0.045, 0.004, M('#3e2723'), 0, 0, 0, 18); hole.rotation.x = PI / 2; hole.position.set(0, 0.27, 0.049);
+  K.Bs(gtB, 0.045, 0.38, 0.025, M('#5d4037'), 0, 0.4, 0.02);
+  K.Bs(gtB, 0.07, 0.11, 0.025, M('#4e342e'), 0, 0.78, 0.02);
+  K.Bs(gtB, 0.09, 0.015, 0.012, M('#3e2723'), 0, 0.1, 0.046);
+  for (let i = 0; i < 6; i++) K.Bs(gtB, 0.0015, 0.68, 0.002, silverM, -0.016 + i * 0.0064, 0.1, 0.05);
+  nest(gtB);
+  done(gt);
+  R.add('pr_guitar', 'guitar', gt, { strum: A.once('Strum the guitar', (o, eng) => wiggle(eng, gtB, 'z', 0.04, 4, 90), { s: 'strum' }) }, { say: 'the guitar', ctx: stg });
+
+  // balloons: a bunch tied to the front post, and a hand pump with a balloon to blow up
+  const bal = K.G(stg, 0.82, SH, 0.5);
+  const balloonOne = (p, x, y, z, c, rr = 0.12) => { K.S(p, rr, P(c, { r: 0.25 }), x, y, z, 1, 1.18, 1, 16); K.C(p, 0.012, 0.004, 0.025, P(c, { r: 0.25 }), x, y - rr * 1.18 - 0.02, z, 8); };
+  const anchor = V3(0.18, 0.0, 0.24);
+  for (const [x, y, z, c] of [[0.05, 1.62, 0.2, '#e53935'], [0.3, 1.52, 0.3, '#1e88e5'], [0.18, 1.78, 0.4, '#fdd835']]) {
+    balloonOne(bal, x, y, z, c);
+    const pts = [anchor, V3((x + anchor.x) / 2 + 0.03, (y - 0.15) / 2, (z + anchor.z) / 2), V3(x, y - 0.165, z)];
+    mesh(bal, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.0015, 3), M('#eeeeee'));
+  }
+  K.C(bal, 0.03, 0.035, 0.05, P('#9e9e9e'), anchor.x, 0, anchor.z, 10);
+  K.C(bal, 0.035, 0.04, 0.24, P('#1e88e5'), -0.12, 0, 0.0, 12);
+  const plunger = K.G(bal, -0.12, 0.24, 0); K.C(plunger, 0.008, 0.008, 0.12, chromeM, 0, 0, 0, 6); rod(plunger, 0.012, 0.12, P('#fdd835'), 0, 0.12, 0, 'x', 8); nest(plunger);
+  const hose = [V3(-0.1, 0.05, 0.03), V3(-0.02, 0.04, 0.1), V3(0.05, 0.07, 0.08), V3(0.06, 0.12, 0.05)];
+  mesh(bal, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hose), 12, 0.008, 6), P('#26a69a'));
+  const pumpB = K.G(bal, 0.06, 0.13, 0.05); K.S(pumpB, 0.12, P('#f06292', { r: 0.25 }), 0, 0.14, 0, 1, 1.18, 1, 16); K.C(pumpB, 0.012, 0.006, 0.03, P('#f06292', { r: 0.25 }), 0, -0.02, 0, 8);
+  pumpB.scale.setScalar(0.22); nest(pumpB);
+  done(bal);
+  R.add('pr_balloon', 'balloon', bal, { blow: { type: 'toggle', labels: ['Blow up the balloon', 'Let the air out'], full: true,
+    apply(v, ob, eng, opts) {
+      snd(eng, opts, v ? 'pump' : 'whoosh');
+      if (v && eng && !opts.instant) seq(eng, [[plunger.position, { y: 0.14 }, 220], [plunger.position, { y: 0.24 }, 220], [plunger.position, { y: 0.14 }, 220], [plunger.position, { y: 0.24 }, 220]]);
+      tw(eng, pumpB.scale, v ? { x: 1, y: 1, z: 1 } : { x: 0.22, y: 0.22, z: 0.22 }, v ? 900 : 500, opts);
+    } } }, { say: 'the balloon', ctx: stg, labelY: 1.0 });
+  done(stg);
+  R.add('pr_stage', 'stage', stg, { light: A.power(v => spot(v), { labels: ['Turn on the spotlight', 'Turn off the spotlight'] }) }, { say: 'the stage', labelY: 0.5, front: V3(0, 0.45, 1) });
+
+  // ---------- in front of the stage: a xylophone on the floor, a bench with maracas, a trumpet and a flute, a violin
+  const xy = K.G(r, -2.75, 0, 2.75, LW + 0.35);
+  for (const s of [-1, 1]) { const rl2 = K.Bs(xy, 0.5, 0.04, 0.03, woodD, 0, 0, 0); rl2.position.set(0, 0.02, s * 0.07); rl2.rotation.y = -s * 0.1; }
+  ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#26a69a', '#1e88e5', '#5e35b1', '#d81b60'].forEach((c, i) => { const x = -0.2 + i * 0.057, L = 0.2 - i * 0.012; K.RB(xy, 0.045, 0.014, L, 0.004, K.m(c, { mt: 0.5, r: 0.3 }), x, 0.06, 0); K.S(xy, 0.004, silverM, x, 0.075, L / 2 - 0.02, 1, 1, 1, 6); K.S(xy, 0.004, silverM, x, 0.075, -L / 2 + 0.02, 1, 1, 1, 6); });
+  const mallets = [];
+  for (const s of [-1, 1]) { const mg = K.G(xy, s * 0.06, 0.08, 0.17); rod(mg, 0.004, 0.2, woodM, 0, 0, 0.02, 'z', 6); K.S(mg, 0.014, P(s < 0 ? '#e53935' : '#1e88e5'), 0, 0, -0.08, 1, 1, 1, 8); nest(mg); mallets.push(mg); }
+  done(xy);
+  R.add('pr_xylo', 'xylophone', xy, { play: A.once('Play the xylophone', (o, eng) => {
+    if (!eng) return; mallets.forEach((mg, i) => { const hx = mg.position.x; setTimeout(() => seq(eng, [[mg.position, { x: hx + 0.08 * (i ? 1 : -1) }, 200], [mg.rotation, { x: -0.3 }, 90], [mg.rotation, { x: 0 }, 90], [mg.position, { x: hx }, 200]]), i * 300); });
+  }, { s: 'xylo' }) }, { say: 'the xylophone' });
+  const bench = K.G(deco, -2.6, 0, 3.75);
+  K.RB(bench, 0.95, 0.04, 0.3, 0.012, M('#4db6ac'), 0, 0.28, 0);
+  for (const s of [-1, 1]) K.RB(bench, 0.04, 0.28, 0.26, 0.01, M('#26a69a'), s * 0.42, 0, 0);
+  const BY = 0.32;
+  const mar = K.G(r, -2.88, BY, 3.72, 0.3);
+  const marB = [];
+  for (const [s, c] of [[-1, '#fdd835'], [1, '#e53935']]) { const mg = K.G(mar, s * 0.05, 0.047, 0, 0); mg.rotation.set(0, s * 0.3, PI / 2 - 0.05); K.S(mg, 0.045, art('maraca' + c, c, (g, w, h) => { for (let i = 0; i < 6; i++) rect(g, i * w / 6, h * 0.45, w / 12, h * 0.1, '#ffffff'); }, { w: 64, h: 32 }), 0, 0.12, 0, 1, 1.12, 1, 12); K.C(mg, 0.011, 0.014, 0.1, woodM, 0, 0, 0, 8); nest(mg); marB.push(mg); }
+  done(mar);
+  R.add('pr_maracas', 'maracas', mar, { shake: A.once('Shake the maracas', (o, eng) => { for (const mg of marB) wiggle(eng, mg, 'x', 0.4, 6, 90); }, { s: 'rattle' }) }, { say: 'the maracas' });
+  const tru = K.G(r, -2.58, BY + 0.02, 3.74, -0.5);
+  const brass = K.m('#f2c23c', { mt: 0.85, r: 0.28 });
+  rod(tru, 0.008, 0.26, brass, 0, 0.03, 0, 'x', 8);
+  mesh(tru, new THREE.LatheGeometry([[0.008, 0], [0.012, 0.03], [0.025, 0.07], [0.05, 0.1]].map(([x, y]) => new THREE.Vector2(x, y)), 16), brass, 0.13, 0.03, 0).rotation.z = -PI / 2;
+  K.T(tru, 0.03, 0.007, brass, -0.02, 0.06, 0, PI, 0, 0);
+  for (let i = 0; i < 3; i++) { K.C(tru, 0.006, 0.006, 0.04, brass, -0.04 + i * 0.022, 0.035, 0, 8); K.C(tru, 0.009, 0.009, 0.006, M('#fafafa'), -0.04 + i * 0.022, 0.075, 0, 8); }
+  const mpc = K.C(tru, 0.008, 0.012, 0.025, brass, -0.14, 0, 0, 8); mpc.rotation.z = PI / 2; mpc.position.y = 0.03;
+  done(tru);
+  R.add('pr_trumpet', 'trumpet', tru, { toot: A.once('Toot the trumpet', (o, eng) => bob(eng, tru, 0.03, 2, 120), { s: 'toot' }) }, { say: 'the trumpet' });
+  const flu = K.G(r, -2.3, BY, 3.7, 0.25);
+  rod(flu, 0.011, 0.34, P('#81d4fa', { r: 0.3 }), 0, 0.013, 0, 'x', 12);
+  rod(flu, 0.013, 0.05, P('#0288d1', { r: 0.3 }), -0.15, 0.013, 0, 'x', 12);
+  for (let i = 0; i < 6; i++) K.C(flu, 0.004, 0.004, 0.003, M('#01579b'), -0.07 + i * 0.03, 0.022, 0, 8);
+  done(flu);
+  R.add('pr_flute', 'flute', flu, { play: A.once('Play the flute', (o, eng) => wiggle(eng, flu, 'z', 0.06, 4, 140), { s: 'flute' }) }, { say: 'the flute' });
+  const vi = K.G(r, -1.95, 0, 3.95, -0.5);
+  for (let i = 0; i < 3; i++) { const a = i * PI * 2 / 3, lg = K.C(vi, 0.008, 0.008, 0.36, postM, 0, 0, 0, 6); lg.position.set(Math.cos(a) * 0.1, 0.17, Math.sin(a) * 0.1); lg.rotation.set(Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3); }
+  K.C(vi, 0.01, 0.01, 0.42, postM, 0, 0.34, 0, 6);
+  const viB = K.G(vi, 0, 0.76, 0.03); viB.rotation.x = -0.3;
+  const viShape = []; for (let i = 0; i <= 40; i++) { const a = i / 40 * PI * 2, x = Math.cos(a), y = Math.sin(a); const waist = 1 - 0.45 * Math.exp(-Math.pow(y * 3, 2)); viShape.push([x * 0.1 * waist * (y < 0 ? 1.08 : 0.92), y * 0.18]); }
+  flat(viB, viShape, M('#a0522d', { r: 0.35 }), 0, 0, 0, 0.05, 0.006);
+  K.Bs(viB, 0.028, 0.24, 0.018, M('#212121', { r: 0.4 }), 0, 0.08, 0.03);
+  K.Bs(viB, 0.022, 0.06, 0.02, M('#6d3a1c'), 0, 0.32, 0.02); K.S(viB, 0.016, M('#6d3a1c'), 0, 0.39, 0.02, 1, 1, 0.7, 8);
+  K.Bs(viB, 0.05, 0.012, 0.012, M('#f5deb3'), 0, -0.07, 0.035);
+  for (let i = 0; i < 4; i++) K.Bs(viB, 0.0012, 0.38, 0.0015, silverM, -0.006 + i * 0.004, -0.06, 0.043);
+  for (const s of [-1, 1]) K.Bs(viB, 0.004, 0.05, 0.003, M('#1a1a1a'), s * 0.04, -0.03, 0.026);
+  const bow = K.G(viB, 0.02, 0.0, 0.07); bow.rotation.z = 1.1;
+  rod(bow, 0.004, 0.5, M('#4e342e'), 0, 0, 0, 'x', 6); K.Bs(bow, 0.46, 0.003, 0.006, M('#f5f5dc'), 0, -0.012, 0); nest(bow);
+  done(vi);
+  R.add('pr_violin', 'violin', vi, { play: A.once('Play the violin', (o, eng) => { if (eng) seq(eng, [[bow.position, { x: 0.14 }, 300], [bow.position, { x: -0.1 }, 400], [bow.position, { x: 0.14 }, 400], [bow.position, { x: 0.02 }, 300]]); }, { s: 'violin' }) }, { say: 'the violin', labelY: 1.2 });
+
+  // ================= right wall: play kitchen, toy shop, tea party, doctor kit, dress-up corner, pirate corner, tent
+  // Things against the right wall are built facing +z and turned to face the room (ry = -PI/2): their local +x runs to world +z.
+  const RW = -PI / 2;
+  const symP = half => [...half, ...half.filter(q => q[0] !== 0).reverse().map(([x, y]) => [-x, y])];
+  const teePts = symP([[0, -0.075], [0.045, -0.05], [0.075, -0.005], [0.2, -0.035], [0.32, -0.15], [0.265, -0.24], [0.2, -0.19], [0.205, -0.68], [0, -0.68]]).map(([x, y]) => [x * 0.7, y * 0.75]);
+  const teddy = (p, x, y, z, ry, c = '#a1734a', s = 1) => {
+    const t = K.G(p, x, y, z, ry), fur = M(c, { r: 0.95 }), light = M('#e8cfae', { r: 0.95 });
+    t.scale.setScalar(s);
+    K.S(t, 0.1, fur, 0, 0.1, 0, 1, 1.1, 0.9, 12); K.S(t, 0.06, light, 0, 0.09, 0.06, 1, 1.1, 0.6, 10);
+    K.S(t, 0.075, fur, 0, 0.27, 0, 1, 0.95, 0.95, 12); K.S(t, 0.032, light, 0, 0.255, 0.065, 1.1, 0.8, 0.8, 8);
+    K.S(t, 0.012, black, 0, 0.265, 0.092, 1, 0.8, 0.8, 6);
+    for (const sx of [-1, 1]) {
+      K.S(t, 0.028, fur, sx * 0.06, 0.34, -0.005, 1, 1, 0.6, 8); K.S(t, 0.009, black, sx * 0.028, 0.29, 0.066, 1, 1, 0.6, 6);
+      const arm = K.S(t, 0.03, fur, sx * 0.1, 0.15, 0.02, 0.8, 1.6, 0.8, 8); arm.rotation.z = sx * 0.5;
+      K.S(t, 0.038, fur, sx * 0.055, 0.03, 0.07, 0.9, 0.8, 1.5, 8);
+    }
+    return t;
+  };
+
+  // ---------- play kitchen: turn on the stove, open the oven
+  const kt = K.G(r, 4.73, 0, -3.3, RW);
+  const kitM = M('#f8f4ec', { r: 0.45 }), kitA = P('#f48fb1', { r: 0.45 }), kitB = P('#80cbc4', { r: 0.45 });
+  K.RB(kt, 0.9, 0.53, 0.42, 0.02, kitM, 0, 0, 0);
+  K.RB(kt, 0.94, 0.03, 0.46, 0.012, kitB, 0, 0.53, 0.01);
+  K.Bs(kt, 0.9, 0.62, 0.03, kitA, 0, 0.56, -0.2);
+  K.Bs(kt, 0.9, 0.025, 0.12, kitM, 0, 0.98, -0.14);
+  for (const [x, c] of [[-0.3, '#ffcc80'], [-0.18, '#c5e1a5'], [0.25, '#ef9a9a']]) { K.C(kt, 0.03, 0.03, 0.07, K.m('#ffffff', { o: 0.5, r: 0.1 }), x, 1.005, -0.14, 10); K.C(kt, 0.032, 0.032, 0.015, P(c), x, 1.075, -0.14, 10); }
+  K.C(kt, 0.07, 0.07, 0.02, P('#ffffff'), 0.25, 0.87, -0.185, 18).rotation.x = PI / 2;
+  K.Bs(kt, 0.005, 0.05, 0.004, black, 0.25, 0.88, -0.17); K.Bs(kt, 0.035, 0.005, 0.004, black, 0.265, 0.903, -0.17);
+  for (const [x, c] of [[-0.1, '#90a4ae'], [0.02, '#ffb74d']]) { rod(kt, 0.004, 0.15, M(c), x, 0.85, -0.175, 'y', 6); K.RB(kt, 0.04, 0.05, 0.008, 0.004, M(c), x, 0.72, -0.175); }
+  const ovenPv = K.G(kt, -0.2, 0.07, 0.212);
+  K.RB(ovenPv, 0.38, 0.34, 0.025, 0.01, kitA, 0, 0, 0.0125);
+  K.Bs(ovenPv, 0.26, 0.15, 0.004, K.m('#263238', { r: 0.15 }), 0, 0.1, 0.027);
+  rod(ovenPv, 0.008, 0.24, chromeM, 0, 0.3, 0.045, 'x', 8);
+  nest(ovenPv);
+  K.Bs(kt, 0.36, 0.32, 0.004, M('#3e2723'), -0.2, 0.08, 0.209);
+  K.Bs(kt, 0.38, 0.42, 0.012, kitB, 0.22, 0.07, 0.214); K.S(kt, 0.014, white, 0.08, 0.36, 0.225, 1, 1, 0.6, 8);
+  const burnerM = K.m('#3a3a3a', { e: '#ff3d00', ei: 0, r: 0.5 });
+  for (const x of [-0.31, -0.1]) { K.C(kt, 0.075, 0.075, 0.008, M('#212121'), x, 0.56, 0.05, 18); K.T(kt, 0.05, 0.007, burnerM, x, 0.57, 0.05, PI * 2, PI / 2, 0); K.C(kt, 0.022, 0.022, 0.03, P('#ffffff'), x, 0.44, 0.215, 12).rotation.x = PI / 2; }
+  K.C(kt, 0.11, 0.1, 0.03, K.m('#cfd8dc', { mt: 0.6, r: 0.3 }), 0.24, 0.535, 0.04, 18);
+  K.C(kt, 0.012, 0.012, 0.16, chromeM, 0.24, 0.56, -0.1, 8); rod(kt, 0.01, 0.1, chromeM, 0.24, 0.72, -0.05, 'z', 8);
+  const pot = K.G(kt, -0.31, 0.578, 0.05);
+  K.C(pot, 0.065, 0.06, 0.085, P('#e53935'), 0, 0, 0, 16); for (const s of [-1, 1]) rod(pot, 0.008, 0.03, P('#e53935'), s * 0.075, 0.07, 0, 'x', 6);
+  const potLid = K.G(pot, 0, 0.085, 0); K.C(potLid, 0.068, 0.068, 0.012, P('#ef5350'), 0, 0, 0, 16); K.S(potLid, 0.013, white, 0, 0.02, 0, 1, 1, 1, 8); nest(potLid);
+  nest(pot);
+  const pan = K.G(kt, -0.1, 0.578, 0.05, 0.6);
+  K.C(pan, 0.07, 0.062, 0.022, M('#37474f', { r: 0.4 }), 0, 0, 0, 16); rod(pan, 0.01, 0.14, woodD, 0.13, 0.016, 0, 'x', 8);
+  K.C(pan, 0.04, 0.04, 0.004, M('#ffffff', { r: 0.6 }), 0, 0.022, 0, 12); K.S(pan, 0.017, M('#fbc02d', { r: 0.5 }), 0.005, 0.027, 0, 1, 0.5, 1, 8);
+  done(kt);
+  let stoveOn = false;
+  R.tick((dt, t) => { if (stoveOn) potLid.position.y = 0.085 + Math.abs(Math.sin(t * 11)) * 0.008; });
+  R.add('pr_kitchen', 'play-kitchen', kt, {
+    stove: A.power(v => { stoveOn = v; burnerM.emissiveIntensity = v ? 1.3 : 0; if (!v) potLid.position.y = 0.085; }, { labels: ['Turn on the stove', 'Turn off the stove'], s: 'sizzle' }),
+    oven: A.hinge(ovenPv, 'x', 1.35, { labels: ['Open the oven', 'Close the oven'], s: 'drawer', sc: 'drawer' }),
+  }, { say: 'the play kitchen', labelY: 1.15 });
+
+  // ---------- toy shop: a market stall with an awning, toy fruit and a cash register
+  const shp = K.G(r, 4.62, 0, -2.08, RW);
+  const awnM = K.m('#ffffff', { map: K.tex.stripes('#e53935', '#ffffff', [3, 1]), r: 0.8, side: true });
+  K.RB(shp, 0.84, 0.62, 0.38, 0.02, woodM, 0, 0, 0);
+  K.Bs(shp, 0.8, 0.5, 0.004, art('shopfront', '#fff3e0', (g, w, h) => { circ(g, 22, 40, 13, '#e53935'); rect(g, 21, 24, 3, 6, '#5d4037'); g.fillStyle = '#fdd835'; g.beginPath(); g.ellipse(58, 42, 18, 8, -0.4, 0, PI * 2); g.fill(); circ(g, 96, 40, 13, '#fb8c00'); g.fillStyle = '#fb8c00'; g.beginPath(); g.moveTo(122, 30); g.lineTo(150, 40); g.lineTo(122, 50); g.fill(); for (let i = 0; i < 3; i++) rect(g, 30 + i * 40, 66, 24, 18, ['#43a047', '#1e88e5', '#8e24aa'][i]); }, { w: 160, h: 100 }), 0, 0.06, 0.192);
+  for (const s of [-1, 1]) K.C(shp, 0.018, 0.018, 1.15, woodD, s * 0.4, 0.62, -0.16, 8);
+  const awn = K.Bs(shp, 0.9, 0.012, 0.5, awnM, 0, 0, 0); awn.position.set(0, 1.72, 0.04); awn.rotation.x = 0.32;
+  for (let i = 0; i < 9; i++) K.S(shp, 0.05, P(i % 2 ? '#ffffff' : '#e53935', { r: 0.8 }), -0.4 + i * 0.1, 1.63, 0.27, 1, 0.6, 0.3, 8);
+  const crate = (x, z, fruit) => {
+    const c = K.G(shp, x, 0.62, z);
+    for (const s of [-1, 1]) { K.Bs(c, 0.22, 0.07, 0.01, woodM, 0, 0, s * 0.075); K.Bs(c, 0.01, 0.07, 0.15, woodM, s * 0.105, 0, 0); }
+    K.Bs(c, 0.22, 0.008, 0.15, woodD, 0, 0, 0);
+    fruit(c);
+  };
+  crate(0.22, 0.07, c => { for (let i = 0; i < 6; i++) K.S(c, 0.03, P(i % 2 ? '#e53935' : '#c62828', { r: 0.45 }), -0.06 + (i % 3) * 0.06, 0.055, -0.03 + Math.floor(i / 3) * 0.06, 1, 1, 1, 8); });
+  crate(0.22, -0.11, c => { for (let i = 0; i < 4; i++) { const cr = K.C(c, 0.016, 0.001, 0.12, P('#fb8c00', { r: 0.6 }), -0.07 + i * 0.045, 0.04, 0, 8); cr.rotation.z = PI / 2; cr.position.y = 0.04; } });
+  K.Bs(shp, 0.06, 0.04, 0.004, sign('price', 48, 32, '#ffffff', '#1e88e5', [['$1', 22, 16]]), 0.22, 0.63, 0.153);
+  // the cash register sits on the counter on the left
+  const reg = K.G(shp, -0.18, 0.62, 0.02);
+  K.RB(reg, 0.26, 0.1, 0.2, 0.015, P('#42a5f5'), 0, 0, -0.01);
+  const keysTop = K.G(reg, 0, 0.1, 0.02); keysTop.rotation.x = 0.35;
+  K.RB(keysTop, 0.24, 0.04, 0.14, 0.012, P('#42a5f5'), 0, 0, 0);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) K.C(keysTop, 0.011, 0.011, 0.012, P(['#e53935', '#fdd835', '#43a047', '#ffffff'][j]), -0.08 + j * 0.05, 0.04, -0.04 + i * 0.04, 8);
+  K.Bs(reg, 0.12, 0.06, 0.06, P('#1565c0'), 0, 0.12, -0.08);
+  K.Bs(reg, 0.1, 0.035, 0.004, K.m('#b2ff59', { e: '#76ff03', ei: 0.35 }), 0, 0.135, -0.048);
+  const rdr = K.G(reg, 0, 0.012, 0.02); K.RB(rdr, 0.22, 0.05, 0.2, 0.01, P('#fdd835'), 0, 0, 0); K.S(rdr, 0.012, P('#e53935'), 0, 0.025, 0.104, 1, 1, 0.6, 8);
+  for (let i = 0; i < 4; i++) K.C(rdr, 0.012, 0.012, 0.004, goldM, -0.06 + i * 0.04, 0.05, 0.03, 10);
+  nest(rdr);
+  done(reg);
+  R.add('pr_register', 'cash-register', reg, { open: A.slide(rdr, 'z', 0.13, { labels: ['Open the cash register', 'Close the cash register'], s: 'ding' }) }, { say: 'the cash register' });
+  done(shp);
+
+  // ---------- a tea party: a little round table, two teddy bears and a doll's chair; the tea set is on the table
+  const tpG = K.G(r, 3.35, 0, -2.6);
+  K.C(tpG, 0.03, 0.03, 0.42, M('#ffffff'), 0, 0, 0, 10); K.C(tpG, 0.16, 0.18, 0.02, M('#ffffff'), 0, 0, 0, 16);
+  K.C(tpG, 0.36, 0.36, 0.025, M('#ffffff', { r: 0.5 }), 0, 0.42, 0, 24);
+  K.C(tpG, 0.385, 0.42, 0.16, art('cloth', '#f8bbd0', (g, w, h) => { for (let i = 0; i < 12; i++) for (let j = 0; j < 3; j++) circ(g, i * 11 + (j % 2) * 5, 8 + j * 14, 2.5, '#ffffff'); }, { w: 128, h: 40, rep: [3, 1] }), 0, 0.29, 0, 24, true).material.side = THREE.DoubleSide;
+  K.C(tpG, 0.385, 0.385, 0.006, M('#f8bbd0', { r: 0.9 }), 0, 0.445, 0, 24);
+  const tChair = (a, c) => { const cg = K.G(tpG, Math.sin(a) * 0.52, 0, Math.cos(a) * 0.52, a + PI); const m = P(c); K.RB(cg, 0.26, 0.03, 0.26, 0.01, m, 0, 0.24, 0); for (const sx of [-1, 1]) for (const sz of [-1, 1]) K.C(cg, 0.012, 0.012, 0.24, m, sx * 0.1, 0, sz * 0.1, 6); K.RB(cg, 0.26, 0.24, 0.025, 0.01, m, 0, 0.27, -0.12); return cg; };
+  teddy(tChair(PI * 0.15, '#ffcc80'), 0, 0.27, -0.02, 0, '#a1734a', 1.05);
+  teddy(tChair(PI * 0.85, '#b39ddb'), 0, 0.27, -0.02, 0, '#e8e0d0', 0.95);
+  tChair(PI * 1.5, '#a5d6a7');
+  // the tea set: teapot, cups and saucers, a sugar bowl and a plate of cookies
+  const ts = K.G(tpG, 0, 0.452, 0);
+  const china = M('#ffffff', { r: 0.25 }), dots = art('china', '#ffffff', (g, w, h) => { for (let i = 0; i < 8; i++) circ(g, 4 + i * 8, h / 2, 2.5, '#ec407a'); rect(g, 0, 0, w, 2, '#ec407a'); }, { w: 64, h: 16, r: 0.25 });
+  const pot0 = K.G(ts, -0.05, 0, -0.05, 0.4);
+  K.S(pot0, 0.07, dots, 0, 0.06, 0, 1, 0.85, 1, 16); K.C(pot0, 0.04, 0.04, 0.012, china, 0, 0, 0, 14);
+  K.C(pot0, 0.035, 0.04, 0.018, china, 0, 0.11, 0, 14); K.S(pot0, 0.013, P('#ec407a'), 0, 0.138, 0, 1, 1, 1, 8);
+  const spout = K.C(pot0, 0.008, 0.016, 0.09, china, 0, 0, 0, 8); spout.position.set(0.085, 0.08, 0); spout.rotation.z = -0.9;
+  K.T(pot0, 0.035, 0.008, china, -0.075, 0.065, 0, PI * 1.3, 0, 0).rotation.z = PI * 0.35;
+  nest(pot0);
+  for (let i = 0; i < 3; i++) { const a = 0.8 + i * 1.9, x = Math.sin(a) * 0.24, z = Math.cos(a) * 0.24; K.C(ts, 0.045, 0.045, 0.006, china, x, 0, z, 16); K.C(ts, 0.032, 0.022, 0.04, dots, x, 0.006, z, 14); K.T(ts, 0.014, 0.004, china, x + 0.035, 0.03, z, PI * 2, 0, 0); K.C(ts, 0.029, 0.029, 0.002, M('#a1662f', { r: 0.2 }), x, 0.04, z, 12); }
+  K.C(ts, 0.035, 0.03, 0.045, dots, 0.12, 0, -0.12, 14); K.C(ts, 0.037, 0.037, 0.01, china, 0.12, 0.045, -0.12, 14);
+  K.C(ts, 0.08, 0.075, 0.008, china, 0.06, 0, 0.12, 18);
+  for (let i = 0; i < 5; i++) K.C(ts, 0.022, 0.022, 0.008, M('#c8955c', { r: 0.8 }), 0.06 + Math.cos(i * 1.26) * 0.035, 0.008 + (i % 2) * 0.004, 0.12 + Math.sin(i * 1.26) * 0.035, 12);
+  done(ts);
+  R.add('pr_teaset', 'tea-set', ts, { pour: A.once('Pour the tea', (o, eng) => { if (eng) seq(eng, [[pot0.rotation, { z: -0.65 }, 450], [pot0.rotation, { z: -0.65 }, 700], [pot0.rotation, { z: 0 }, 400]]); }, { s: 'pour' }) }, { say: 'the tea set', ctx: tpG });
+  done(tpG);
+  R.add('pr_teaparty', 'tea-party', tpG, {}, { say: 'the tea party', labelY: 0.85 });
+
+  // ---------- doctor kit on the floor: open it
+  const dk = K.G(r, 2.55, 0, -1.85, -0.5);
+  const dkM = P('#e53935', { r: 0.4 });
+  K.Bs(dk, 0.32, 0.01, 0.2, dkM, 0, 0, 0);
+  for (const s of [-1, 1]) { K.Bs(dk, 0.32, 0.1, 0.01, dkM, 0, 0.01, s * 0.095); K.Bs(dk, 0.01, 0.1, 0.2, dkM, s * 0.155, 0.01, 0); }
+  K.Bs(dk, 0.3, 0.002, 0.18, M('#ffffff', { r: 0.9 }), 0, 0.012, 0);
+  const syr = K.C(dk, 0.012, 0.012, 0.12, P('#90caf9', { r: 0.2 }), -0.07, 0, 0, 8); syr.rotation.x = PI / 2; syr.position.y = 0.026;
+  K.C(dk, 0.018, 0.018, 0.04, P('#fff59d'), 0.06, 0.012, -0.03, 10); K.C(dk, 0.014, 0.014, 0.012, P('#43a047'), 0.06, 0.052, -0.03, 10);
+  K.Bs(dk, 0.06, 0.018, 0.04, P('#f8bbd0'), 0.07, 0.012, 0.04);
+  const dkLid = K.G(dk, 0, 0.11, -0.1);
+  K.Bs(dkLid, 0.33, 0.015, 0.21, dkM, 0, 0, 0.105);
+  K.Bs(dkLid, 0.08, 0.004, 0.025, M('#ffffff'), 0, 0.015, 0.105); K.Bs(dkLid, 0.025, 0.004, 0.08, M('#ffffff'), 0, 0.015, 0.105);
+  rod(dkLid, 0.006, 0.1, black, 0, 0.03, 0.2, 'x', 6);
+  nest(dkLid);
+  // a stethoscope and a thermometer next to it
+  const steth = [V3(0.2, 0.006, 0.04), V3(0.28, 0.006, 0.12), V3(0.36, 0.006, 0.05), V3(0.32, 0.006, -0.05), V3(0.24, 0.006, -0.06)];
+  mesh(dk, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(steth), 20, 0.006, 6), P('#1e88e5'));
+  K.C(dk, 0.022, 0.022, 0.012, silverM, 0.2, 0, 0.04, 14); K.S(dk, 0.008, black, 0.24, 0.008, -0.06, 1, 1, 1, 6);
+  rod(dk, 0.005, 0.11, white, 0.0, 0.005, 0.18, 'x', 6); K.S(dk, 0.007, red, 0.055, 0.005, 0.18, 1, 1, 1, 6);
+  done(dk);
+  R.add('pr_doctor', 'doctor-kit', dk, { open: A.hinge(dkLid, 'x', -1.7, { labels: ['Open the doctor kit', 'Close the doctor kit'], s: 'drawer', sc: 'drawer' }) }, { say: 'the doctor kit' });
+
+  // ---------- dress-up corner: a costume rack, a mirror, a trunk with a crown and a magic wand, a mask on a hook
+  const rack = K.G(deco, 4.62, 0, -0.8, RW);
+  for (const s of [-1, 1]) { K.C(rack, 0.014, 0.014, 1.18, chromeM, s * 0.62, 0, 0, 8); rod(rack, 0.012, 0.36, chromeM, s * 0.62, 0.012, 0, 'z', 8); for (const z of [-1, 1]) K.S(rack, 0.02, black, s * 0.62, 0.02, z * 0.18, 1, 1, 1, 6); }
+  rod(rack, 0.012, 1.26, chromeM, 0, 1.18, 0, 'x', 8);
+  const hanger = (p, x) => { K.T(p, 0.02, 0.003, chromeM, x, 1.2, 0, PI * 1.3, 0, 0); const bar = K.G(p, x, 1.14, 0); for (const s of [-1, 1]) { const b = rod(bar, 0.004, 0.2, woodM, s * 0.09, 0.0, 0, 'x', 6); b.rotation.z = PI / 2 - s * 0.35; } return bar; };
+  const garment = (p, x, pts, mat, z = 0, s = 1) => { hanger(p, x); const g0 = flat(p, pts, mat, x, 1.14, z, 0.012, 0.004); g0.scale.set(s, s, 1); return g0; };
+  const dressPts = [[0, -0.02], [0.07, -0.02], [0.09, -0.15], [0.07, -0.25], [0.2, -0.68], [-0.2, -0.68], [-0.07, -0.25], [-0.09, -0.15], [-0.07, -0.02]];
+  const vestPts = [[0.06, -0.02], [0.16, -0.06], [0.17, -0.48], [0.02, -0.48], [0.0, -0.2], [-0.02, -0.48], [-0.17, -0.48], [-0.16, -0.06], [-0.06, -0.02], [0, -0.12]];
+  const onesiePts = [[0.07, -0.02], [0.2, -0.06], [0.3, -0.3], [0.24, -0.33], [0.17, -0.2], [0.17, -0.55], [0.15, -0.85], [0.03, -0.85], [0.0, -0.6], [-0.03, -0.85], [-0.15, -0.85], [-0.17, -0.55], [-0.17, -0.2], [-0.24, -0.33], [-0.3, -0.3], [-0.2, -0.06], [-0.07, -0.02]];
+  garment(rack, -0.5, dressPts, art('dress', '#ce93d8', (g, w, h) => { for (let i = 0; i < 30; i++) circ(g, (i * 29) % w, (i * 41) % h, 1.6, '#fff9c4'); rect(g, 0, h * 0.3, w, 6, '#ab47bc'); }, { w: 64, h: 96, rep: [3, 3] }), 0.02);
+  garment(rack, 0.28, vestPts, M('#3e2723', { r: 0.9 }), 0.035);
+  for (let i = 0; i < 3; i++) K.S(rack, 0.008, goldM, 0.31, 1.06 - i * 0.1, 0.05, 1, 1, 0.5, 6);
+  garment(rack, 0.45, onesiePts, art('dino', '#66bb6a', (g, w, h) => { g.fillStyle = '#c5e1a5'; g.beginPath(); g.ellipse(w / 2, h * 0.45, w * 0.18, h * 0.22, 0, 0, PI * 2); g.fill(); for (let i = 0; i < 14; i++) circ(g, (i * 23) % w, (i * 37) % h, 3, '#388e3c'); }, { w: 64, h: 96 }), -0.035, 0.72);
+  // the superhero costume (cape and suit) is the one you can put on
+  const cos = K.G(r, 4.62, 0, -0.88, RW);
+  hanger(cos, 0);
+  flat(cos, [[-0.09, -0.02], [0.09, -0.02], [0.26, -0.8], [-0.26, -0.8]], M('#c62828', { r: 0.8, side: true }), 0, 1.14, -0.02, 0.008, 0);
+  flat(cos, teePts, M('#1e88e5', { r: 0.85 }), 0, 1.14, 0.012, 0.014, 0.004);
+  flat(cos, star5(0.07, 0.03), P('#fdd835'), 0, 0.93, 0.024, 0.006, 0);
+  done(cos);
+  R.add('pr_costume', 'costume', cos, { wear: A.take(cos, V3(3.7, 1.0, -0.88), { labels: ['Put on the costume', 'Take off the costume'], hide: true }) }, { say: 'the costume', labelY: 1.32 });
+  // a mirror on the wall: look in it and it shines
+  const mr = K.G(r, 4.96, 0.25, 0.3, RW);
+  K.RB(mr, 0.56, 1.16, 0.03, 0.02, P('#4fc3f7'), 0, 0, 0);
+  for (let i = 0; i < 6; i++) K.S(mr, 0.03, P(['#fdd835', '#f06292', '#81c784'][i % 3]), (i % 2 ? 1 : -1) * 0.27, 0.15 + Math.floor(i / 2) * 0.43, 0.02, 1, 1, 0.5, 8);
+  const glassMr = keep(K.P(mr, 0.46, 1.06, K.m('#e6eef3', { mt: 1, r: 0.04 }), 0, 0.58, 0.017));
+  const shine = keep(K.P(mr, 0.12, 1.06, K.m('#ffffff', { basic: true, o: 0.35 }), -0.2, 0.58, 0.019)); shine.visible = false; shine.rotation.z = 0.25; shine.scale.y = 0.95;
+  done(mr);
+  R.add('pr_mirror', 'mirror', mr, { look: A.once('Look in the mirror', (o, eng) => { if (!eng) return; shine.visible = true; shine.position.x = -0.18; eng.tween(shine.position, { x: 0.18 }, 650, () => { shine.visible = false; }); }, { s: 'chime' }) }, { say: 'the mirror', focus: glassMr });
+  // the dress-up trunk (open), with fabric spilling out
+  const trk = K.G(deco, 4.62, 0, 1.0, RW);
+  const trkM = M('#8d5a3b', { r: 0.7 }), bandM = goldM;
+  K.Bs(trk, 0.7, 0.02, 0.38, trkM, 0, 0, 0);
+  for (const s of [-1, 1]) { K.Bs(trk, 0.7, 0.36, 0.02, trkM, 0, 0.02, s * 0.18); K.Bs(trk, 0.02, 0.36, 0.38, trkM, s * 0.34, 0.02, 0); for (const y of [0.06, 0.3]) K.Bs(trk, 0.72, 0.02, 0.005, bandM, 0, y, s * 0.193); }
+  const tlid = K.G(trk, 0, 0.38, -0.19); tlid.rotation.x = -1.75; K.Bs(tlid, 0.72, 0.03, 0.39, trkM, 0, 0, 0.195); K.Bs(tlid, 0.74, 0.032, 0.02, bandM, 0, -0.001, 0.36);
+  for (const [x, z, c, s] of [[-0.18, 0.02, '#ce93d8', 1.4], [0.08, -0.05, '#4fc3f7', 1.2], [0.2, 0.08, '#ef5350', 1], [-0.02, 0.1, '#fff176', 1.1]]) K.S(trk, 0.12, fabric(c), x, 0.33, z, s, 0.4, 1, 10);
+  // the crown sits on the fabric
+  const crn = K.G(r, 4.55, 0.4, 1.12, RW);
+  const crPts = []; for (let i = 0; i <= 10; i++) crPts.push([-0.09 + i * 0.018, i % 2 ? 0.05 : 0.09]);
+  for (let k = 0; k < 4; k++) { const side = K.G(crn, 0, 0, 0, k * PI / 2); flat(side, [[-0.09, 0], [0.09, 0], ...crPts.slice().reverse()], goldM, 0, 0, 0.09, 0.006, 0); }
+  for (let k = 0; k < 4; k++) { const a = k * PI / 2; K.S(crn, 0.012, P(['#e53935', '#1e88e5', '#43a047', '#8e24aa'][k], { r: 0.15 }), Math.sin(a) * 0.096, 0.03, Math.cos(a) * 0.096, 1, 1, 0.5, 8); }
+  done(crn);
+  R.add('pr_crown', 'crown', crn, { wear: A.take(crn, V3(3.8, 1.5, 1.1), { labels: ['Put on the crown', 'Take off the crown'], hide: true }) }, { say: 'the crown' });
+  // the magic wand leans out of the trunk
+  const wnd = K.G(r, 4.47, 0.38, 0.78, RW);
+  const wndB = K.G(wnd); wndB.rotation.z = 0.45;
+  K.C(wndB, 0.006, 0.006, 0.34, P('#ec407a'), 0, -0.1, 0, 8);
+  flat(wndB, star5(0.05, 0.022), P('#fdd835', { r: 0.3 }), 0, 0.27, 0, 0.012, 0.003);
+  for (let i = 0; i < 2; i++) { const rb = K.Bs(wndB, 0.006, 0.12, 0.002, M(['#4fc3f7', '#b39ddb'][i], { r: 0.9 }), 0, 0, 0); rb.position.set(-0.01 + i * 0.02, 0.17, 0); rb.rotation.z = (i ? -1 : 1) * 0.25; }
+  const wsp = K.G(wndB, 0, 0.27, 0); for (let i = 0; i < 6; i++) { const a = i * PI / 3; flat(wsp, star5(0.016, 0.007), K.m('#fff59d', { e: '#ffeb3b', ei: 1.2 }), Math.cos(a) * 0.09, Math.sin(a) * 0.09, 0, 0.004, 0); } nest(wsp); wsp.visible = false;
+  nest(wndB);
+  done(wnd);
+  R.add('pr_wand', 'magic-wand', wnd, { wave: A.once('Wave the magic wand', (o, eng) => {
+    if (!eng) return; wiggle(eng, wndB, 'z', 0.35, 4, 130); wsp.visible = true; wsp.scale.setScalar(0.3); eng.tween(wsp.scale, { x: 1.3, y: 1.3, z: 1.3 }, 700, () => { wsp.visible = false; });
+  }, { s: 'chime' }) }, { say: 'the magic wand' });
+  // a mask on a hook above the trunk
+  const msk = K.G(r, 4.975, 1.32, 1.0, RW);
+  K.C(msk, 0.006, 0.006, 0.03, chromeM, 0, 0.1, -0.01, 6).rotation.x = PI / 2;
+  const mskPts = []; for (let i = 0; i <= 28; i++) { const a = i / 28 * PI * 2, x = Math.cos(a) * 0.12, y = Math.sin(a) * (0.05 + 0.015 * Math.cos(2 * a)); mskPts.push([x, y + (Math.abs(x) < 0.025 && y < 0 ? 0.02 : 0)]); }
+  flat(msk, mskPts, P('#7e57c2', { r: 0.5 }), 0, 0.05, 0.008, 0.01, 0.004);
+  for (const s of [-1, 1]) K.S(msk, 0.025, black, s * 0.055, 0.055, 0.016, 1.3, 0.8, 0.2, 10);
+  for (let i = 0; i < 5; i++) { const ft = K.S(msk, 0.02, M(['#fdd835', '#f06292', '#4fc3f7', '#f06292', '#fdd835'][i], { r: 0.8 }), (i - 2) * 0.03, 0.125, 0.005, 0.5, 1.8, 0.2, 6); ft.rotation.z = (i - 2) * -0.25; }
+  for (const sd of [-1, 1]) { const el = K.C(msk, 0.0015, 0.0015, 0.122, M('#212121'), 0, 0, 0, 4); el.rotation.z = PI / 2 - sd * 0.334; el.position.set(sd * 0.0575, 0.08, -0.002); }
+  done(msk);
+  R.add('pr_mask', 'mask', msk, { wear: A.take(msk, V3(3.9, 1.45, 1.0), { labels: ['Put on the mask', 'Take off the mask'], hide: true }) }, { say: 'the mask' });
+
+  // ---------- sword and shield leaning on the wall
+  const swd = K.G(r, 4.86, 0, 1.55, RW);
+  const swdB = K.G(swd, 0, 0, 0); swdB.rotation.x = -0.18;
+  K.Bs(swdB, 0.05, 0.48, 0.012, K.m('#cfd8dc', { mt: 0.6, r: 0.3 }), 0, 0.18, 0);
+  flat(swdB, [[-0.025, 0], [0.025, 0], [0, 0.06]], K.m('#cfd8dc', { mt: 0.6, r: 0.3 }), 0, 0.66, 0, 0.012, 0);
+  K.Bs(swdB, 0.18, 0.025, 0.03, goldM, 0, 0.155, 0); K.C(swdB, 0.016, 0.016, 0.13, M('#5d4037', { r: 0.8 }), 0, 0.025, 0, 8); K.S(swdB, 0.022, goldM, 0, 0.02, 0, 1, 1, 1, 8);
+  nest(swdB);
+  done(swd);
+  R.add('pr_sword', 'sword', swd, { swing: A.once('Swing the sword', (o, eng) => wiggle(eng, swdB, 'z', 0.45, 4, 150), { s: 'swing' }) }, { say: 'the sword' });
+  const shd = K.G(r, 4.84, 0, 1.92, RW);
+  const shdB = K.G(shd, 0, 0.27, 0); shdB.rotation.x = -0.22;
+  K.C(shdB, 0.24, 0.24, 0.03, art('shield', '#1565c0', (g, w, h) => { g.fillStyle = '#fdd835'; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -PI / 2 + i * PI / 5, rr = i % 2 ? 9 : 22; g.lineTo(w / 2 + Math.cos(a) * rr, h / 2 + Math.sin(a) * rr); } g.closePath(); g.fill(); }, { w: 64, h: 64 }), 0, -0.015, 0, 24).rotation.x = PI / 2;
+  K.T(shdB, 0.24, 0.016, K.m('#cfd8dc', { mt: 0.7, r: 0.3 }), 0, 0, 0.0, PI * 2, 0, 0);
+  K.S(shdB, 0.045, K.m('#cfd8dc', { mt: 0.7, r: 0.3 }), 0, 0, 0.02, 1, 1, 0.5, 12);
+  nest(shdB);
+  done(shd);
+  R.add('pr_shield', 'shield', shd, { hold: A.once('Hold up the shield', (o, eng) => bob(eng, shdB, 0.12, 1, 260), { s: 'swing' }) }, { say: 'the shield' });
+
+  // ---------- treasure chest: open it to see the gold
+  const chs = K.G(r, 4.32, 0, 2.15, RW);
+  const chW = K.m('#ffffff', { map: K.tex.wood('#8d5a3b', '#7a4b30', [1, 1]), r: 0.7 });
+  K.Bs(chs, 0.5, 0.02, 0.32, chW, 0, 0, 0);
+  for (const s of [-1, 1]) { K.Bs(chs, 0.5, 0.26, 0.02, chW, 0, 0.02, s * 0.15); K.Bs(chs, 0.02, 0.26, 0.32, chW, s * 0.24, 0.02, 0); }
+  for (const x of [-0.17, 0.17]) K.Bs(chs, 0.03, 0.27, 0.33, bandM, x, 0.0, 0);
+  K.Bs(chs, 0.46, 0.15, 0.28, M('#4e342e'), 0, 0.02, 0);
+  const coinM = K.m('#ffd54f', { mt: 0.85, r: 0.25, e: '#ff8f00', ei: 0.12 });
+  for (let i = 0; i < 26; i++) { const a = i * 2.4, rr = (i % 5) * 0.035; K.C(chs, 0.02, 0.02, 0.006, coinM, Math.cos(a) * rr * 1.4, 0.17 + (4 - (i % 5)) * 0.008, Math.sin(a) * rr * 0.8, 12); }
+  for (const [x, z, c] of [[-0.1, 0.05, '#e53935'], [0.08, -0.04, '#1e88e5'], [0.14, 0.06, '#43a047'], [-0.04, -0.07, '#ab47bc']]) K.S(chs, 0.02, K.m(c, { r: 0.08, mt: 0.2 }), x, 0.215, z, 1, 0.8, 1, 8);
+  const pearl = []; for (let i = 0; i <= 10; i++) { const a = i / 10 * PI; pearl.push(V3(-0.15 + i * 0.03, 0.22 + Math.sin(a) * 0.05, 0.13)); }
+  for (const q of pearl) K.S(chs, 0.009, M('#fafafa', { r: 0.2 }), q.x, q.y, q.z, 1, 1, 1, 6);
+  const chLid = K.G(chs, 0, 0.28, -0.16);
+  mesh(chLid, new THREE.CylinderGeometry(0.16, 0.16, 0.5, 14, 1, false, 0, PI), chW, 0, 0, 0.16).rotation.z = PI / 2;
+  for (const x of [-0.17, 0.17]) mesh(chLid, new THREE.CylinderGeometry(0.168, 0.168, 0.03, 14, 1, false, 0, PI), bandM, x, 0, 0.16).rotation.z = PI / 2;
+  K.Bs(chLid, 0.06, 0.07, 0.02, bandM, 0, -0.04, 0.325);
+  nest(chLid);
+  done(chs);
+  R.add('pr_chest', 'treasure-chest', chs, { open: A.hinge(chLid, 'x', -1.85, { labels: ['Open the treasure chest', 'Close the treasure chest'], s: 'door', sc: 'doorClose' }) }, { say: 'the treasure chest' });
+
+  // ---------- pirate ship on the floor: it rocks on the waves
+  const shpG = K.G(r, 3.55, 0, 1.4, -0.9);
+  const shipB = K.G(shpG);
+  const hullPts = [[-0.32, 0.2], [0.36, 0.2], [0.3, 0.08], [0.2, 0.0], [-0.24, 0.0], [-0.3, 0.07]];
+  flat(shipB, hullPts, M('#6d4c41', { r: 0.6 }), 0, 0, 0, 0.2, 0.02);
+  K.Bs(shipB, 0.66, 0.02, 0.2, M('#a1887f'), 0, 0.19, 0);
+  K.Bs(shipB, 0.66, 0.03, 0.004, M('#fdd835'), 0, 0.15, 0.121); K.Bs(shipB, 0.66, 0.03, 0.004, M('#fdd835'), 0, 0.15, -0.121);
+  for (const x of [-0.14, 0.02, 0.18]) for (const s of [-1, 1]) { K.C(shipB, 0.018, 0.018, 0.006, black, x, 0.1, s * 0.122, 10).rotation.x = PI / 2; rod(shipB, 0.012, 0.05, M('#263238'), x, 0.1, s * 0.13, 'z', 8); }
+  K.Bs(shipB, 0.16, 0.12, 0.18, M('#8d6e63'), -0.22, 0.21, 0);
+  K.C(shipB, 0.012, 0.014, 0.62, woodD, 0.04, 0.21, 0, 8);
+  const sailM = M('#fffde7', { r: 0.9, side: true });
+  for (const [y, w, h] of [[0.33, 0.3, 0.2], [0.56, 0.22, 0.15]]) { const sl = K.Bs(shipB, w, h, 0.006, sailM, 0.04, y, 0.015); sl.scale.z = 1; rod(shipB, 0.006, w + 0.04, woodD, 0.04, y + h, 0.0, 'x', 6); }
+  K.Bs(shipB, 0.1, 0.06, 0.003, art('jolly', '#1a1a1a', (g, w, h) => { circ(g, w / 2, h * 0.42, 8, '#ffffff'); circ(g, w / 2 - 3, h * 0.38, 2, '#1a1a1a'); circ(g, w / 2 + 3, h * 0.38, 2, '#1a1a1a'); g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.beginPath(); g.moveTo(w / 2 - 12, h * 0.7); g.lineTo(w / 2 + 12, h * 0.9); g.moveTo(w / 2 + 12, h * 0.7); g.lineTo(w / 2 - 12, h * 0.9); g.stroke(); }, { w: 48, h: 32 }), 0.1, 0.77, 0);
+  rod(shipB, 0.008, 0.2, woodD, 0.42, 0.22, 0, 'x', 6);
+  nest(shipB);
+  done(shpG);
+  R.add('pr_ship', 'ship', shpG, { rock: A.once('Rock the ship', (o, eng) => wiggle(eng, shipB, 'x', 0.18, 6, 260), { s: 'splash' }) }, { say: 'the ship', front: V3(0, 0.35, 1) });
+
+  // ---------- water table with a boat and a submarine
+  const wt = K.G(deco, 2.8, 0, 0.42);
+  const wtM = P('#4fc3f7', { r: 0.35 }), wtD = P('#0288d1', { r: 0.4 });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) K.C(wt, 0.022, 0.022, 0.38, P('#fdd835'), sx * 0.36, 0, sz * 0.2, 8);
+  K.Bs(wt, 0.82, 0.015, 0.52, wtD, 0, 0.37, 0);
+  for (const s of [-1, 1]) { K.RB(wt, 0.82, 0.17, 0.025, 0.01, wtM, 0, 0.385, s * 0.25); K.RB(wt, 0.025, 0.17, 0.52, 0.01, wtM, s * 0.4, 0.385, 0); }
+  const water = K.Bs(wt, 0.78, 0.004, 0.48, K.m('#4fc3f7', { o: 0.45, r: 0.05 }), 0, 0.5, 0); water.castShadow = false;
+  K.S(wt, 0.03, P('#fdd835'), 0.28, 0.505, 0.14, 1, 0.8, 1, 8); K.S(wt, 0.015, P('#fdd835'), 0.31, 0.53, 0.14, 1, 1, 1, 6);
+  const bt = K.G(r, 2.62, 0.495, 0.32, 0.2);
+  K.RB(bt, 0.18, 0.05, 0.08, 0.02, P('#e53935'), 0, 0, 0); flat(bt, [[0.09, 0], [0.13, 0.05], [0.09, 0.05]], P('#e53935'), 0, 0, 0, 0.08, 0.005);
+  K.RB(bt, 0.07, 0.05, 0.06, 0.01, white, -0.02, 0.05, 0); K.C(bt, 0.003, 0.003, 0.12, woodD, 0.04, 0.05, 0, 6);
+  flat(bt, [[0, 0], [0.06, 0.03], [0, 0.06]], P('#fdd835', { side: true }), 0.04, 0.1, 0, 0.002, 0);
+  done(bt);
+  R.add('pr_boat', 'boat', bt, { sail: A.once('Sail the boat', (o, eng) => { if (eng) seq(eng, [[bt.position, { x: 2.78, z: 0.55 }, 1100], [bt.position, { x: 2.62, z: 0.32 }, 1100]]); wiggle(eng, bt, 'x', 0.1, 6, 180); }, { s: 'splash' }) }, { say: 'the boat' });
+  const sb = K.G(r, 2.98, 0.47, 0.32, 2.4);
+  const subM = P('#fdd835', { r: 0.35 });
+  K.S(sb, 0.05, subM, 0, 0.0, 0, 2, 1, 1, 12); K.RB(sb, 0.06, 0.04, 0.035, 0.012, subM, 0.0, 0.035, 0);
+  K.C(sb, 0.005, 0.005, 0.06, grey, 0.015, 0.07, 0, 6); rod(sb, 0.005, 0.02, grey, 0.025, 0.13, 0, 'x', 6);
+  for (let i = 0; i < 3; i++) for (const s of [-1, 1]) K.C(sb, 0.012, 0.012, 0.004, P('#4fc3f7', { r: 0.1 }), -0.05 + i * 0.04, 0.005, s * 0.049, 10).rotation.x = PI / 2;
+  const prop = K.G(sb, -0.105, 0, 0); for (let i = 0; i < 3; i++) { const b = K.Bs(prop, 0.004, 0.035, 0.012, P('#e53935'), 0, -0.017, 0); b.rotation.x = i * PI * 2 / 3; } nest(prop);
+  done(sb);
+  R.add('pr_sub', 'submarine', sb, { dive: A.once('Dive the submarine', (o, eng) => { if (!eng) return; seq(eng, [[sb.position, { y: 0.44 }, 700], [sb.position, { y: 0.44 }, 600], [sb.position, { y: 0.47 }, 700]]); eng.tween(prop.rotation, { x: prop.rotation.x + PI * 10 }, 2000); }, { s: 'splash' }) }, { say: 'the submarine' });
+
+  // ---------- play tent (a teepee) in the front right corner: open the door flap
+  const tnt = K.G(r, 4.05, 0, 3.45, RW - 0.25);
+  const tentM = K.m('#ffffff', { map: K.canvasTex('pr-tent', 128, 128, (g, w, h) => { rect(g, 0, 0, w, h, '#fff8e1'); for (let i = 0; i < 4; i++) rect(g, 0, 18 + i * 30, w, 8, ['#26a69a', '#ef6f6c', '#f2b134', '#7e57c2'][i]); for (let i = 0; i < 16; i++) { g.fillStyle = '#ef6f6c'; g.beginPath(); g.moveTo(i * 8, 120); g.lineTo(i * 8 + 4, 112); g.lineTo(i * 8 + 8, 120); g.fill(); } }, [3, 1]), r: 0.95, side: true });
+  K.C(tnt, 0.06, 0.62, 1.5, tentM, 0, 0, 0, 24, true);
+  for (let i = 0; i < 5; i++) { const a = i * PI * 2 / 5 + 0.3, pole = K.C(tnt, 0.008, 0.008, 1.9, woodM, 0, 0, 0, 6); pole.position.set(Math.sin(a) * 0.3, 0.95, Math.cos(a) * 0.3); pole.rotation.set(-Math.cos(a) * 0.36, 0, Math.sin(a) * 0.36); }
+  const DOOR_W = 0.2, DOOR_H = 0.9, slope = Math.atan(0.56 / 1.5);
+  const doorway = K.G(tnt, 0, DOOR_H, 0.62 - DOOR_H * Math.tan(slope) + 0.008); doorway.rotation.x = -slope;
+  flat(doorway, [[-DOOR_W, -DOOR_H / Math.cos(slope)], [DOOR_W, -DOOR_H / Math.cos(slope)], [0, 0]], M('#3e2f2a', { r: 1 }), 0, 0, -0.004, 0.002, 0);
+  const flap = K.G(doorway, 0, 0, 0.004);
+  flat(flap, [[-DOOR_W - 0.02, -DOOR_H / Math.cos(slope)], [DOOR_W + 0.02, -DOOR_H / Math.cos(slope)], [0, 0]], M('#26a69a', { r: 0.95, side: true }), 0, 0, 0, 0.004, 0);
+  K.T(flap, 0.02, 0.004, P('#fdd835'), 0, -0.25, 0.006, PI * 2, 0, 0);
+  nest(flap);
+  nest(doorway);
+  K.S(tnt, 0.1, M('#ffcc80', { r: 0.95 }), 0.0, 0.08, 0.1, 2.2, 0.5, 2.2, 12);
+  done(tnt);
+  R.add('pr_tent', 'play-tent', tnt, { open: { type: 'toggle', labels: ['Open the tent', 'Close the tent'], full: true,
+    apply(v, ob, eng, opts) { snd(eng, opts, 'zip'); tw(eng, flap.scale, { y: v ? 0.12 : 1 }, 500, opts); } } }, { say: 'the play tent', labelY: 1.6 });
+
+  // ================= middle of the room: the play mat, a wooden train set, a block tower, games and vehicles
+  const mat = K.G(r, 0.2, 0, 0);
+  K.Bs(mat, 3.4, 0.012, 3.4, K.m('#ffffff', { map: K.canvasTex('pr-mat', 256, 256, (g, w, h) => {
+    const cols = ['#ef9a9a', '#fff59d', '#90caf9', '#a5d6a7', '#ffcc80', '#ce93d8'], n = 6, s = w / n;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) rect(g, i * s, j * s, s, s, cols[(i + j * 2) % 6]);
+    g.strokeStyle = 'rgba(0,0,0,0.12)'; g.lineWidth = 1.5;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { g.strokeRect(i * s, j * s, s, s); g.beginPath(); g.arc(i * s + s, j * s + s / 2, 4, 0, PI * 2); g.stroke(); }
+  }), r: 0.85 }), 0, 0, 0);
+  done(mat);
+  R.add('pr_mat', 'play-mat', mat, {}, { say: 'the play mat', aim: R.aimFloor(0.01) });
+  const MT = 0.012;   // top of the mat
+
+  // the wooden train set: an oval track and a train you can start and stop
+  const TRX = 0.95, TRZ = 0.62;
+  const trn = K.G(r, 0.15, MT, 0.05);
+  const ring = (ro, ri, dep, mat_, y) => { const s = new THREE.Shape(); s.absellipse(0, 0, TRX + ro, TRZ + ro, 0, PI * 2, false, 0); const hole = new THREE.Path(); hole.absellipse(0, 0, TRX + ri, TRZ + ri, 0, PI * 2, true, 0); s.holes.push(hole); const geo = new THREE.ExtrudeGeometry(s, { depth: dep, bevelEnabled: false, curveSegments: 48 }); geo.rotateX(-PI / 2); return mesh(trn, geo, mat_, 0, y, 0); };
+  ring(0.045, -0.045, 0.014, K.m('#ffffff', { map: K.tex.wood('#e5c48f', '#d9b67f', [4, 1]), r: 0.6 }), 0);
+  for (const off of [-0.02, 0.02]) ring(off + 0.004, off - 0.004, 0.001, M('#a1764b', { r: 0.8 }), 0.014);
+  // tunnel over one end of the track
+  const tun = K.G(trn, -TRX, 0, 0);
+  mesh(tun, new THREE.CylinderGeometry(0.17, 0.17, 0.22, 16, 1, true, -PI / 2, PI), M('#66bb6a', { r: 0.8, side: true }), 0, 0, 0).rotation.x = -PI / 2;
+  for (const s of [-1, 1]) mesh(tun, new THREE.CylinderGeometry(0.185, 0.185, 0.02, 16, 1, false, -PI / 2, PI), M('#8d6e63'), 0, 0, s * 0.11).rotation.x = -PI / 2;
+  // the train: an engine, a coal car and a wagon with blocks, all following the track
+  const NS = 360, eTh = [], eS = [0];
+  for (let i = 0; i <= NS; i++) eTh.push(i / NS * PI * 2);
+  for (let i = 1; i <= NS; i++) { const a = eTh[i - 1], b = eTh[i]; eS.push(eS[i - 1] + Math.hypot(TRX * (Math.cos(b) - Math.cos(a)), TRZ * (Math.sin(b) - Math.sin(a)))); }
+  const eL = eS[NS];
+  const thAt = s => { s = ((s % eL) + eL) % eL; let lo = 0, hi = NS; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (eS[mid] <= s) lo = mid; else hi = mid; } return eTh[lo] + (eTh[hi] - eTh[lo]) * (s - eS[lo]) / (eS[hi] - eS[lo]); };
+  const cars = [], carsG = K.G(trn);
+  const car = (build) => { const g = K.G(carsG); build(g); for (const x of [-0.05, 0.05]) for (const s of [-1, 1]) wheel(g, x, 0.022, s * 0.036, 0.02, 0.01, black, P('#fdd835')); nest(g); cars.push(g); return g; };
+  car(g => { K.RB(g, 0.17, 0.03, 0.07, 0.008, P('#1e88e5'), 0, 0.02, 0); rod(g, 0.03, 0.1, P('#e53935'), 0.03, 0.08, 0, 'x', 14); K.RB(g, 0.06, 0.08, 0.075, 0.01, P('#e53935'), -0.05, 0.05, 0); K.RB(g, 0.075, 0.015, 0.085, 0.006, P('#1e88e5'), -0.05, 0.13, 0); K.C(g, 0.014, 0.02, 0.05, black, 0.06, 0.1, 0, 10); K.S(g, 0.012, P('#fdd835'), 0.085, 0.08, 0, 1, 1, 1, 8); });
+  car(g => { K.RB(g, 0.13, 0.03, 0.07, 0.008, P('#43a047'), 0, 0.02, 0); K.RB(g, 0.11, 0.05, 0.065, 0.008, P('#43a047'), 0, 0.05, 0); for (let i = 0; i < 6; i++) K.S(g, 0.016, M('#263238', { r: 0.9 }), -0.035 + (i % 3) * 0.035, 0.105, (i > 2 ? 1 : -1) * 0.012, 1, 0.8, 1, 6); });
+  car(g => { K.RB(g, 0.13, 0.03, 0.07, 0.008, P('#fdd835'), 0, 0.02, 0); K.Bs(g, 0.12, 0.04, 0.005, P('#fb8c00'), 0, 0.05, 0.03); K.Bs(g, 0.12, 0.04, 0.005, P('#fb8c00'), 0, 0.05, -0.03); for (const [x, c] of [[-0.03, red], [0.0, blue], [0.03, purple]]) K.Bs(g, 0.028, 0.028, 0.028, c, x, 0.05, 0); });
+  let trainS = 0.6, trainOn = false;
+  const placeTrain = () => cars.forEach((g, k) => { const th = thAt(trainS - k * 0.2); g.position.set(TRX * Math.cos(th), 0.014, TRZ * Math.sin(th)); g.rotation.y = Math.atan2(-TRZ * Math.cos(th), -TRX * Math.sin(th)); });
+  placeTrain(); nest(carsG);
+  R.tick(dt => { if (trainOn) { trainS += dt * 0.34; placeTrain(); } });
+  done(trn);
+  R.add('pr_train', 'train', trn, { go: A.power(v => { trainOn = v; }, { labels: ['Start the train', 'Stop the train'], s: 'choo' }) }, { say: 'the train', whole: carsG, front: V3(0.2, 0.5, 1) });
+
+  // the block tower: knock it down and build it again
+  const tw0 = K.G(r, -1.05, MT, -1.2, 0.3);
+  const tBlocks = [], tCols = [red, yellow, blue, green, orange, purple, teal, pink];
+  const tHome = [], tDown = [];
+  for (let i = 0; i < 8; i++) {
+    const bl = keep(K.RB(tw0, 0.09, 0.09, 0.09, 0.01, tCols[i], 0, i * 0.09, 0)); bl.rotation.y = (i % 2) * 0.25; tBlocks.push(bl);
+    tHome.push([bl.position.clone(), bl.rotation.clone()]);
+    const a = i * 0.8 + 0.3, d = 0.14 + i * 0.045;
+    tDown.push([V3(Math.cos(a) * d, 0.045, Math.sin(a) * d + 0.05), new THREE.Euler((i % 3) * PI / 2, a, (i % 2) * PI / 2)]);
+  }
+  done(tw0);
+  R.add('pr_tower', 'tower', tw0, { fall: { type: 'toggle', labels: ['Knock down the tower', 'Build the tower'], full: true,
+    apply(v, ob, eng, opts) {
+      snd(eng, opts, v ? 'tumble' : 'pop');
+      tBlocks.forEach((bl, i) => {
+        const [p, e] = v ? tDown[i] : tHome[i];
+        const go = () => { tw(eng, bl.position, { x: p.x, y: p.y, z: p.z }, 450, opts); tw(eng, bl.rotation, { x: e.x, y: e.y, z: e.z }, 450, opts); };
+        if (!eng || opts.instant) go(); else setTimeout(go, v ? (7 - i) * 40 : i * 110);
+      });
+    } } }, { say: 'the tower', labelY: 0.8 });
+  // building blocks in a little pile
+  const bp = K.G(r, -1.1, MT, -0.5, -0.4);
+  for (const [x, y, z, c, w, h, d, ry] of [[0, 0, 0, red, 0.18, 0.045, 0.09, 0], [0.12, 0, 0.08, blue, 0.09, 0.09, 0.09, 0.4], [-0.1, 0, 0.12, yellow, 0.09, 0.09, 0.09, -0.2], [0.02, 0.045, 0, green, 0.09, 0.09, 0.09, 0.15], [0.16, 0, -0.08, orange, 0.18, 0.045, 0.09, 1.1], [-0.12, 0, -0.06, purple, 0.09, 0.045, 0.09, 0.7]]) K.RB(bp, w, h, d, 0.008, c, x, y, z).rotation.y = ry;
+  const arch = K.G(bp, -0.02, 0, 0.22, 0.3); for (const s of [-1, 1]) K.RB(arch, 0.04, 0.08, 0.06, 0.006, teal, s * 0.05, 0, 0); K.RB(arch, 0.16, 0.04, 0.06, 0.006, pink, 0, 0.08, 0);
+  flat(bp, [[-0.045, 0], [0.045, 0], [0, 0.06]], red, 0.02, 0.135, 0, 0.09, 0.004);
+  // one cube waits on the floor: build, and it goes up on the arch
+  const topB = keep(K.RB(bp, 0.06, 0.06, 0.06, 0.008, purple, 0.2, 0, 0.27)); topB.rotation.y = 0.3;
+  done(bp);
+  R.add('pr_blocks', 'building-blocks', bp, { build: { type: 'toggle', labels: ['Build a house with the blocks', 'Take the top block off'], full: true,
+    apply(v, ob, eng, opts) {
+      snd(eng, opts, v ? 'pop' : 'click');
+      const to = v ? { x: -0.02, y: 0.15, z: 0.22 } : { x: 0.2, y: 0.03, z: 0.27 };
+      if (eng && !opts.instant) seq(eng, [[topB.position, { y: 0.24 }, 260], [topB.position, to, 320]]); else topB.position.set(to.x, to.y, to.z);
+    } } }, { say: 'the building blocks' });
+  // a board game with counters, and the dice
+  const bg = K.G(r, 1.45, MT, -1.15, -0.2);
+  K.RB(bg, 0.44, 0.012, 0.44, 0.004, M('#ffffff'), 0, 0, 0);
+  K.P(bg, 0.42, 0.42, art('boardgame', '#fffde7', (g, w, h) => {
+    const n = 8, s = w / n;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) rect(g, i * s + 1, j * s + 1, s - 2, s - 2, (i + j) % 2 ? '#c5e1a5' : '#fff59d');
+    g.strokeStyle = '#43a047'; g.lineWidth = 5; g.beginPath(); g.moveTo(s * 1.5, s * 6.5); g.lineTo(s * 3.5, s * 2.5); g.stroke();
+    g.strokeStyle = '#e53935'; g.lineWidth = 4; g.beginPath(); g.moveTo(s * 6.5, s * 1.5); g.bezierCurveTo(s * 4, s * 3, s * 7, s * 4, s * 5.5, s * 6.5); g.stroke();
+    g.strokeStyle = '#8d6e63'; g.lineWidth = 2; for (let k = 0; k < 6; k++) { g.beginPath(); g.moveTo(s * 5 + k * 4, s * 4.2 - k * 6); g.lineTo(s * 5.8 + k * 4, s * 4.4 - k * 6); g.stroke(); }
+    circ(g, s * 0.5, s * 7.5, s * 0.3, '#1e88e5'); g.fillStyle = '#fdd835'; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -PI / 2 + i * PI / 5, rr = i % 2 ? s * 0.15 : s * 0.35; g.lineTo(s * 7.5 + Math.cos(a) * rr, s * 0.5 + Math.sin(a) * rr); } g.closePath(); g.fill();
+  }, { w: 128, h: 128 }), 0, 0.0125, 0, 0, -PI / 2);
+  for (const [x, z, c] of [[-0.12, 0.1, red], [-0.04, 0.03, blue], [0.08, -0.1, green]]) { K.C(bg, 0.014, 0.018, 0.03, c, x, 0.012, z, 10); K.S(bg, 0.013, c, x, 0.05, z, 1, 1, 1, 8); }
+  done(bg);
+  R.add('pr_boardgame', 'board-game', bg, {}, { say: 'the board game', front: V3(0, 1, 0.5) });
+  const dice = [];
+  const dc = K.G(r, 1.15, MT, -0.82);
+  const dieM = art('die', '#ffffff', (g, w, h) => { const d = (x, y) => circ(g, x, y, 5, '#212121'); d(16, 16); d(48, 48); d(32, 32); }, { w: 64, h: 64 });
+  for (const [x, z, ry] of [[0, 0, 0.3], [0.07, 0.04, -0.4]]) { const dg = K.G(dc, x, 0.02, z, ry); K.RB(dg, 0.04, 0.04, 0.04, 0.008, dieM, 0, -0.02, 0); nest(dg); dice.push(dg); }
+  done(dc);
+  R.add('pr_dice', 'dice', dc, { roll: A.once('Roll the dice', (o, eng) => {
+    if (!eng) return; dice.forEach((dg, i) => { const k = 1 + Math.floor(Math.random() * 3); seq(eng, [[dg.position, { y: 0.14, x: dg.position.x + 0.05 }, 220], [dg.position, { y: 0.02, x: dg.position.x + 0.1 }, 260], [dg.position, { x: dg.position.x }, 300]]); eng.tween(dg.rotation, { x: dg.rotation.x + k * PI / 2, z: dg.rotation.z + (i + 1) * PI / 2 }, 480); });
+  }, { s: 'tumble' }) }, { say: 'the dice' });
+  // playing cards: a deck to shuffle, some cards spread out and a little house of cards
+  const cd = K.G(r, 0.88, MT, -1.38, 0.25);
+  const cardBack = art('cardback', '#c62828', (g, w, h) => { g.strokeStyle = '#ffffff'; g.lineWidth = 2; g.strokeRect(4, 4, w - 8, h - 8); for (let i = 0; i < 6; i++) for (let j = 0; j < 9; j++) circ(g, 10 + i * 9, 10 + j * 9, 2, '#ffcdd2'); }, { w: 64, h: 96 });
+  const cardFace = (k, c, sym) => art('cardface' + k, '#ffffff', (g, w, h) => {
+    g.fillStyle = c; const sh = (x, y, s) => { g.beginPath(); if (sym === 0) { g.moveTo(x, y - s); g.lineTo(x + s * 0.8, y); g.lineTo(x, y + s); g.lineTo(x - s * 0.8, y); } else { g.moveTo(x, y + s); g.bezierCurveTo(x - s * 1.6, y - s * 0.2, x - s * 0.6, y - s * 1.4, x, y - s * 0.4); g.bezierCurveTo(x + s * 0.6, y - s * 1.4, x + s * 1.6, y - s * 0.2, x, y + s); } g.fill(); };
+    sh(w / 2, h / 2, 16); sh(12, 14, 6); sh(w - 12, h - 14, 6);
+  }, { w: 64, h: 96 });
+  const deck = K.G(cd, 0, 0, 0);
+  const deckA = K.G(deck); K.Bs(deckA, 0.063, 0.012, 0.088, M('#fafafa'), 0, 0, 0); K.P(deckA, 0.063, 0.088, cardBack, 0, 0.0125, 0, 0, -PI / 2); nest(deckA);
+  const deckB = K.G(deck, 0, 0.0125, 0); K.Bs(deckB, 0.063, 0.01, 0.088, M('#fafafa'), 0, 0, 0); K.P(deckB, 0.063, 0.088, cardBack, 0, 0.0105, 0, 0, -PI / 2); nest(deckB);
+  [['h', '#e53935', 1], ['d', '#e53935', 0], ['h2', '#212121', 1]].forEach(([k, c, sym], i) => { const cg = K.G(cd, 0.1 + i * 0.045, 0.001 + i * 0.0006, 0.02 + i * 0.012, -0.3 + i * 0.25); K.P(cg, 0.063, 0.088, cardFace(k, c, sym), 0, 0, 0, 0, -PI / 2); });
+  const hoc = K.G(cd, -0.13, 0, 0.05, 0.4);
+  for (const x of [-0.035, 0.035]) for (const s of [-1, 1]) { const c0 = K.Bs(hoc, 0.001, 0.088, 0.063, M('#fafafa'), 0, 0, 0); c0.position.set(x + s * 0.017, 0.041, 0); c0.rotation.z = s * 0.37; }
+  K.Bs(hoc, 0.14, 0.001, 0.063, cardBack, 0, 0.084, 0);
+  for (const s of [-1, 1]) { const c0 = K.Bs(hoc, 0.001, 0.088, 0.063, M('#fafafa'), 0, 0, 0); c0.position.set(s * 0.017, 0.126, 0); c0.rotation.z = s * 0.37; }
+  done(cd);
+  R.add('pr_cards', 'cards', cd, { shuffle: A.once('Shuffle the cards', (o, eng) => {
+    if (!eng) return; seq(eng, [[deckB.position, { x: 0.07, y: 0.002 }, 250], [deckB.position, { x: 0.07, y: 0.002 }, 150], [deckB.position, { x: 0, y: 0.0125 }, 300]]); wiggle(eng, deckA, 'z', 0.15, 3, 100);
+  }, { s: 'sweep' }) }, { say: 'the cards', front: V3(0, 0.9, 0.6) });
+
+  // dominoes standing in a line on the floor: knock them over, one after another
+  const dmn = K.G(r, -1.55, 0, -2.25, 0.08);
+  const domM = art('domino', '#fafafa', (g, w, h) => { rect(g, 4, h / 2 - 1, w - 8, 2, '#212121'); for (const [x, y] of [[w / 2, h * 0.25], [w * 0.3, h * 0.65], [w * 0.7, h * 0.85]]) circ(g, x, y, 5, '#212121'); }, { w: 32, h: 64 });
+  const doms = [];
+  const domA = K.G(dmn);   // the first four: the review picture shows them, the rest as an outline
+  for (let i = 0; i < 10; i++) { const pv = K.G(i < 4 ? domA : dmn, -0.45 + i * 0.1, 0, Math.sin(i * 0.7) * 0.05); K.RB(pv, 0.022, 0.1, 0.05, 0.004, domM, -0.011, 0, 0); pv.rotation.y = Math.cos(i * 0.7) * 0.25; nest(pv); doms.push(pv); }
+  nest(domA);
+  done(dmn);
+  R.add('pr_dominoes', 'dominoes', dmn, { fall: { type: 'toggle', labels: ['Knock over the dominoes', 'Stand the dominoes up'], full: true,
+    apply(v, ob, eng, opts) {
+      snd(eng, opts, v ? 'tick' : 'pop');
+      doms.forEach((pv, i) => { const go = () => { tw(eng, pv.rotation, { z: v ? (i === 9 ? -1.45 : -0.9) : 0 }, 160, opts); if (v && eng && !opts.instant) sound.one('tick'); }; if (!eng || opts.instant) go(); else setTimeout(go, v ? i * 110 : (9 - i) * 60); });
+    } } }, { say: 'the dominoes', whole: domA, front: V3(-0.5, 0.45, 1) });
+
+  // the toys on the floor: clean them up and they fly into the storage bin
+  const ty = K.G(r, 0.35, 0, -2.35);
+  const toyPieces = [];
+  const toy = (x, z, ry, build) => { const g = K.G(ty, x, 0, z, ry); build(g); nest(g); toyPieces.push([g, g.position.clone()]); return g; };
+  toy(0, 0, 0, g => { K.S(g, 0.08, art('beachball', '#ffffff', (gg, w, h) => { ['#e53935', '#fdd835', '#1e88e5', '#ffffff', '#43a047', '#ffffff'].forEach((c, i) => rect(gg, i * w / 6, 0, w / 6, h, c)); }, { w: 96, h: 16 }), 0, 0.08, 0, 1, 1, 1, 14); });
+  toy(0.2, 0.12, 0.5, g => { K.RB(g, 0.14, 0.05, 0.07, 0.015, P('#ff7043'), 0, 0.02, 0); K.RB(g, 0.07, 0.04, 0.06, 0.012, P('#4fc3f7', { r: 0.2 }), -0.01, 0.07, 0); for (const x of [-0.045, 0.045]) for (const s of [-1, 1]) wheel(g, x, 0.02, s * 0.038, 0.02, 0.012); });
+  toy(-0.2, 0.1, 0.3, g => { K.S(g, 0.05, P('#fdd835'), 0, 0.045, 0, 1.25, 0.9, 1, 12); K.S(g, 0.035, P('#fdd835'), 0.045, 0.1, 0, 1, 1, 1, 10); K.S(g, 0.016, P('#fb8c00'), 0.085, 0.095, 0, 1.4, 0.5, 1, 8); for (const s of [-1, 1]) K.S(g, 0.006, black, 0.065, 0.112, s * 0.018, 1, 1, 1, 6); });
+  toy(-0.12, -0.15, 0.8, g => { flat(g, star5(0.08, 0.04), M('#f06292', { r: 0.95 }), 0, 0.03, 0, 0.05, 0.015).rotation.x = -PI / 2; g.children[g.children.length - 1].position.y = 0.04; });
+  toy(0.22, -0.12, -0.3, g => { K.RB(g, 0.08, 0.08, 0.08, 0.01, P('#43a047'), 0, 0, 0); K.RB(g, 0.08, 0.08, 0.08, 0.01, P('#1e88e5'), 0.09, 0, 0.02); });
+  toy(0.05, 0.22, 0, g => { K.T(g, 0.05, 0.015, P('#8e24aa'), 0, 0.015, 0, PI * 2, PI / 2, 0); });
+  toy(-0.3, -0.05, 1.2, g => { K.C(g, 0.012, 0.012, 0.22, P('#e53935'), 0, 0.012, 0, 8).rotation.z = PI / 2; g.children[0].position.set(0, 0.012, 0); K.S(g, 0.03, P('#fdd835'), 0.12, 0.03, 0, 1, 1, 1, 10); });
+  done(ty);
+  const binTo = V3(cell(1) - 0.35, 0.32, SZ + 0.05 - ty.position.z);
+  R.add('pr_toys', 'toy', ty, { clean: { type: 'toggle', labels: ['Clean up the toys', 'Take the toys out'], full: true,
+    apply(v, ob, eng, opts) {
+      snd(eng, opts, v ? 'whoosh' : 'pop');
+      toyPieces.forEach(([g, home], i) => {
+        if (v) {
+          const to = V3(binTo.x + ((i % 3) - 1) * 0.15, binTo.y, binTo.z + ((i % 2) - 0.5) * 0.08);
+          const go = () => { tw(eng, g.position, { x: (to.x + home.x) / 2, y: 0.9, z: (to.z + home.z) / 2 }, 300, opts, () => tw(eng, g.position, { x: to.x, y: to.y, z: to.z }, 300, opts, () => { g.visible = false; })); };
+          if (!eng || opts.instant) { g.position.copy(to); g.visible = false; } else setTimeout(go, i * 120);
+        } else { g.visible = true; tw(eng, g.position, { x: home.x, y: home.y, z: home.z }, 500, opts); }
+      });
+    } } }, { say: 'the toys', labelY: 0.4 });
+
+  // the dump truck has lost a wheel: put it back on, then the truck can drive and dump its load
+  const trk0 = K.G(r, -1.05, MT, 0.62, 0.25);
+  const trkB = K.G(trk0);
+  const truckM = P('#fdd835'), cabM = P('#e53935');
+  K.RB(trkB, 0.4, 0.04, 0.16, 0.01, M('#424242'), 0, 0.045, 0);
+  K.RB(trkB, 0.13, 0.13, 0.16, 0.02, cabM, 0.13, 0.08, 0);
+  K.Bs(trkB, 0.004, 0.06, 0.12, P('#bbdefb', { r: 0.1 }), 0.196, 0.13, 0);
+  for (const s of [-1, 1]) K.Bs(trkB, 0.06, 0.05, 0.004, P('#bbdefb', { r: 0.1 }), 0.14, 0.135, s * 0.081);
+  const bedPv = K.G(trkB, -0.2, 0.085, 0);
+  K.Bs(bedPv, 0.27, 0.012, 0.17, truckM, 0.135, 0, 0);
+  for (const s of [-1, 1]) K.Bs(bedPv, 0.27, 0.08, 0.012, truckM, 0.135, 0.012, s * 0.08);
+  K.Bs(bedPv, 0.012, 0.09, 0.17, truckM, 0.27, 0.012, 0); K.Bs(bedPv, 0.012, 0.07, 0.17, truckM, 0.0, 0.012, 0);
+  for (const [x, z, c] of [[0.07, -0.04, red], [0.14, 0.03, blue], [0.2, -0.03, green], [0.1, 0.04, yellow]]) K.RB(bedPv, 0.05, 0.05, 0.05, 0.006, c, x, 0.012, z);
+  nest(bedPv);
+  const tWheels = [];
+  // the wheels are plain discs, so they don't need to turn; only the one that comes off is its own piece
+  for (const [x, s] of [[-0.12, -1], [-0.12, 1], [0.13, -1], [0.13, 1]]) { const wg = K.G(trkB, x, 0.045, s * 0.095); wheel(wg, 0, 0, 0, 0.045, 0.03); tWheels.push(wg); }
+  nest(tWheels[3]);
+  const missing = tWheels[3]; missing.visible = false;
+  nest(trkB);
+  done(trk0);
+  const wheelTo = V3(0.13, 0.045, 0.095).applyAxisAngle(V3(0, 1, 0), 0.25).add(trk0.position);
+  const lw = K.G(r, -0.55, 0.0, 1.08, 0.6);
+  wheel(lw, 0, 0, 0, 0.045, 0.03); lw.rotation.x = PI / 2; lw.position.y = 0.015 + MT;
+  done(lw);
+  R.add('pr_wheel', 'wheel', lw, { fix: A.take(lw, wheelTo, { labels: ['Put the wheel back on', 'Take the wheel off'], rot: { x: 0, y: 0.25, z: 0 },
+    after: (v, ob, eng, opts) => { const sw = () => { missing.visible = v; lw.visible = !v; }; if (!eng || opts.instant || !v) sw(); else setTimeout(sw, 620); } }) }, { say: 'the wheel' });
+  R.add('pr_truck', 'truck', trk0, {
+    drive: A.once('Drive the truck', (o, eng) => {
+      if (!eng) return; seq(eng, [[trkB.position, { x: 0.45 }, 900], [trkB.position, { x: 0 }, 900]]);
+    }, { s: 'honk', needs: () => byId('pr_wheel').st.fix, needsMsg: 'wheel' }),
+    dump: A.hinge(bedPv, 'z', 0.7, { labels: ['Dump the blocks', 'Put the bed down'], s: 'tumble', sc: 'click' }),
+  }, { say: 'the truck' });
+
+  // a race car on a ramp: let it go and it races down
+  const rmp = K.G(r, 0.68, MT, 1.3);
+  const rampAng = Math.atan(0.24 / 0.95);
+  const rp = K.G(rmp, -0.5, 0.24, 0); rp.rotation.z = -rampAng;
+  K.Bs(rp, 0.98, 0.012, 0.14, P('#ff7043', { r: 0.5 }), 0.49, -0.012, 0);
+  for (const s of [-1, 1]) K.Bs(rp, 0.98, 0.025, 0.008, P('#fdd835'), 0.49, -0.012, s * 0.072);
+  K.Bs(rp, 0.98, 0.0015, 0.008, M('#ffffff'), 0.49, 0.0, 0);
+  for (const x of [-0.5, -0.38]) for (const s of [-1, 1]) K.C(rmp, 0.012, 0.012, 0.24 - (x + 0.5) * 0.25, P('#ff7043'), x + 0.02, 0, s * 0.06, 8);
+  K.RB(rmp, 0.12, 0.25, 0.16, 0.01, P('#1e88e5'), -0.53, 0, 0);
+  flat(rmp, [[0, 0], [0.09, 0.03], [0, 0.06]], P('#43a047', { side: true }), -0.53, 0.3, 0, 0.002, 0);
+  K.C(rmp, 0.003, 0.003, 0.12, M('#eeeeee'), -0.53, 0.25, 0, 6);
+  const rc = K.G(r, 0.27, MT + 0.217, 1.3);
+  const rcB = K.G(rc); rcB.rotation.z = -rampAng;
+  K.RB(rcB, 0.15, 0.03, 0.065, 0.012, P('#d50000'), 0, 0.012, 0);
+  K.S(rcB, 0.03, P('#263238', { r: 0.2 }), -0.01, 0.042, 0, 1.3, 0.6, 0.9, 10);
+  K.Bs(rcB, 0.03, 0.035, 0.075, P('#d50000'), -0.065, 0.03, 0); K.Bs(rcB, 0.04, 0.006, 0.08, P('#212121'), -0.07, 0.065, 0);
+  K.Bs(rcB, 0.004, 0.025, 0.04, M('#ffffff'), 0.03, 0.035, 0.0335); K.Bs(rcB, 0.004, 0.025, 0.04, M('#ffffff'), 0.03, 0.035, -0.0335);
+  for (const x of [-0.05, 0.05]) for (const s of [-1, 1]) wheel(rcB, x, 0.016, s * 0.035, 0.016, 0.014);
+  nest(rcB);
+  done(rmp); done(rc);
+  R.add('pr_racecar', 'race-car', rc, { race: A.once('Race the car', (o, eng) => {
+    if (!eng) return; const hp = rcB.position.clone();
+    seq(eng, [[rcB.position, { x: 0.86, y: -0.217 }, 600], [rcB.rotation, { z: 0 }, 80], [rcB.position, { x: 1.45 }, 450], [rcB.position, { x: 1.45 }, 500], [rcB.position, { x: hp.x, y: hp.y }, 700], [rcB.rotation, { z: -rampAng }, 100]]);
+  }, { s: 'zip' }) }, { say: 'the race car' });
+
+  // fire truck with a ladder you can raise
+  const ft = K.G(r, 1.62, MT, 0.38, -1.25);
+  K.RB(ft, 0.38, 0.1, 0.15, 0.015, P('#e53935'), 0, 0.03, 0);
+  K.RB(ft, 0.12, 0.08, 0.15, 0.015, P('#e53935'), 0.12, 0.13, 0);
+  K.Bs(ft, 0.004, 0.05, 0.12, P('#bbdefb', { r: 0.1 }), 0.182, 0.15, 0);
+  K.Bs(ft, 0.04, 0.02, 0.06, K.m('#2979ff', { e: '#2979ff', ei: 0.6 }), 0.12, 0.21, 0);
+  K.Bs(ft, 0.2, 0.025, 0.152, M('#eeeeee'), -0.07, 0.07, 0);
+  for (const x of [-0.12, 0.12]) for (const s of [-1, 1]) wheel(ft, x, 0.035, s * 0.08, 0.035, 0.025);
+  rod(ft, 0.006, 0.36, chromeM, -0.0, 0.13, 0, 'x', 6);
+  const lad = K.G(ft, -0.16, 0.15, 0);
+  for (const s of [-1, 1]) K.Bs(lad, 0.34, 0.012, 0.012, silverM, 0.17, 0, s * 0.03);
+  for (let i = 0; i < 8; i++) K.Bs(lad, 0.006, 0.008, 0.06, silverM, 0.02 + i * 0.042, 0, 0);
+  K.C(lad, 0.02, 0.02, 0.03, M('#9e9e9e'), 0, -0.015, 0, 10);
+  nest(lad);
+  done(ft);
+  R.add('pr_firetruck', 'fire-truck', ft, { ladder: A.hinge(lad, 'z', 0.85, { labels: ['Raise the ladder', 'Lower the ladder'], s: 'squeak', sc: 'click' }) }, { say: 'the fire truck' });
+  // police car with a siren
+  const pc0 = K.G(r, -0.45, MT, 1.45, 0.4);
+  K.RB(pc0, 0.24, 0.05, 0.11, 0.015, P('#fafafa'), 0, 0.02, 0);
+  K.RB(pc0, 0.12, 0.045, 0.1, 0.015, P('#263238', { r: 0.25 }), -0.01, 0.065, 0);
+  K.Bs(pc0, 0.24, 0.02, 0.112, P('#1565c0'), 0, 0.04, 0);
+  for (const x of [-0.075, 0.075]) for (const s of [-1, 1]) wheel(pc0, x, 0.024, s * 0.056, 0.024, 0.016);
+  const sirR = K.m('#ff1744', { e: '#ff1744', ei: 0.1 }), sirB = K.m('#2979ff', { e: '#2979ff', ei: 0.1 });
+  K.Bs(pc0, 0.03, 0.02, 0.03, sirR, -0.01, 0.11, -0.025); K.Bs(pc0, 0.03, 0.02, 0.03, sirB, -0.01, 0.11, 0.025);
+  done(pc0);
+  let sirenOn = false;
+  R.tick((dt, t) => { if (sirenOn) { const a = Math.floor(t * 6) % 2; sirR.emissiveIntensity = a ? 1.8 : 0.1; sirB.emissiveIntensity = a ? 0.1 : 1.8; } });
+  R.add('pr_police', 'police-car', pc0, { siren: A.power(v => { sirenOn = v; if (!v) { sirR.emissiveIntensity = 0.1; sirB.emissiveIntensity = 0.1; } }, { labels: ['Turn on the siren', 'Turn off the siren'], s: 'siren' }) }, { say: 'the police car' });
+  // a van
+  const vn = K.G(r, 1.65, MT, -0.45, -1.5);
+  const vnB = K.G(vn);
+  K.RB(vnB, 0.26, 0.14, 0.12, 0.025, P('#26a69a'), 0, 0.02, 0);
+  K.Bs(vnB, 0.004, 0.05, 0.1, P('#bbdefb', { r: 0.1 }), 0.131, 0.1, 0);
+  for (const s of [-1, 1]) { K.Bs(vnB, 0.14, 0.045, 0.004, P('#bbdefb', { r: 0.1 }), -0.02, 0.1, s * 0.061); K.Bs(vnB, 0.004, 0.08, 0.004, M('#37474f'), 0.02, 0.05, s * 0.0615); }
+  for (const x of [-0.08, 0.08]) for (const s of [-1, 1]) wheel(vnB, x, 0.025, s * 0.06, 0.025, 0.018);
+  nest(vnB);
+  done(vn);
+  R.add('pr_van', 'van', vn, { drive: A.once('Drive the van', (o, eng) => { if (eng) seq(eng, [[vnB.position, { x: 0.35 }, 800], [vnB.position, { x: 0 }, 800]]); }, { s: 'honk' }) }, { say: 'the van' });
+  // a tractor with big back wheels
+  const tr0 = K.G(r, -1.3, MT, 0.0, 1.35);
+  const trB = K.G(tr0);
+  K.RB(trB, 0.22, 0.07, 0.09, 0.012, P('#43a047'), 0.03, 0.05, 0);
+  K.RB(trB, 0.09, 0.11, 0.1, 0.012, P('#43a047'), -0.05, 0.1, 0); K.RB(trB, 0.1, 0.012, 0.11, 0.004, P('#fdd835'), -0.05, 0.21, 0);
+  for (const s of [-1, 1]) K.C(trB, 0.004, 0.004, 0.1, black, -0.05 + s * 0.04, 0.12, 0.045, 4);
+  K.C(trB, 0.008, 0.008, 0.07, black, 0.1, 0.12, 0, 6);
+  for (const s of [-1, 1]) { const bw = K.G(trB, -0.06, 0.06, s * 0.065); wheel(bw, 0, 0, 0, 0.06, 0.035, black, P('#fdd835')); const fw = K.G(trB, 0.1, 0.035, s * 0.055); wheel(fw, 0, 0, 0, 0.035, 0.025, black, P('#fdd835')); }
+  nest(trB);
+  done(tr0);
+  R.add('pr_tractor', 'tractor', tr0, { drive: A.once('Drive the tractor', (o, eng) => { if (eng) seq(eng, [[trB.position, { x: 0.3 }, 1000], [trB.position, { x: 0 }, 1000]]); }, { s: 'honk' }) }, { say: 'the tractor' });
+  // an action figure (a superhero) inside the train track
+  const af = K.G(r, 0.55, MT, 0.12, 0.3);
+  const afB = K.G(af);
+  const suit = P('#1e88e5', { r: 0.4 }), capeM = P('#e53935', { r: 0.6, side: true });
+  for (const s of [-1, 1]) { K.C(afB, 0.012, 0.011, 0.08, suit, s * 0.016, 0.0, 0, 8); K.RB(afB, 0.022, 0.015, 0.03, 0.005, P('#e53935'), s * 0.016, 0, 0.005); }
+  K.RB(afB, 0.06, 0.07, 0.035, 0.012, suit, 0, 0.08, 0);
+  flat(afB, star5(0.014, 0.006), P('#fdd835'), 0, 0.12, 0.019, 0.003, 0);
+  const afArms = [];
+  for (const s of [-1, 1]) { const ag = K.G(afB, s * 0.037, 0.145, 0); K.C(ag, 0.009, 0.009, 0.07, suit, 0, -0.07, 0, 8); nest(ag); ag.rotation.z = s * 0.2; afArms.push(ag); }
+  K.S(afB, 0.022, skinM, 0, 0.175, 0, 1, 1.1, 1, 10); K.S(afB, 0.023, M('#3e2723'), 0, 0.185, -0.004, 1, 0.8, 1, 10);
+  flat(afB, [[-0.03, 0.15], [0.03, 0.15], [0.045, 0.02], [-0.045, 0.02]], capeM, 0, 0, -0.022, 0.003, 0);
+  K.C(af, 0.04, 0.04, 0.01, P('#fdd835'), 0, -0.01, 0, 14);
+  afB.position.y = 0.0;
+  nest(afB);
+  done(af);
+  R.add('pr_figure', 'action-figure', af, { fly: A.once('Make the action figure fly', (o, eng) => {
+    if (!eng) return; afArms.forEach((ag, i) => seq(eng, [[ag.rotation, { z: (i ? 1 : -1) * 2.8 }, 250], [ag.rotation, { z: (i ? 1 : -1) * 2.8 }, 1100], [ag.rotation, { z: (i ? 1 : -1) * 0.2 }, 250]]));
+    seq(eng, [[afB.position, { y: 0.3 }, 500], [afB.rotation, { y: PI * 2 }, 700], [afB.position, { y: 0 }, 500], [afB.rotation, { y: 0 }, 1]]);
+  }, { s: 'whoosh' }) }, { say: 'the action figure' });
+  // a toy airplane hangs from the ceiling and flies in a circle
+  const apv = K.G(r, 1.55, H - 0.02, 1.75);
+  K.C(apv, 0.02, 0.02, 0.02, M('#ffffff'), 0, -0.02, 0, 8);
+  const apArm = K.G(apv);
+  K.C(apArm, 0.0012, 0.0012, 0.62, M('#eeeeee'), 0.4, -0.64, 0, 4);
+  const ap = K.G(apArm, 0.4, -0.68, 0, 0);
+  rod(ap, 0.028, 0.3, P('#ffffff', { r: 0.35 }), 0, 0, 0, 'z', 12); K.S(ap, 0.028, P('#ffffff', { r: 0.35 }), 0, 0, 0.15, 1, 1, 1.4, 10);
+  K.S(ap, 0.02, P('#1e88e5', { r: 0.2 }), 0, 0.012, 0.12, 1, 0.7, 1.4, 8);
+  K.RB(ap, 0.42, 0.012, 0.08, 0.005, P('#1e88e5'), 0, -0.006, 0.02);
+  K.RB(ap, 0.15, 0.008, 0.045, 0.003, P('#1e88e5'), 0, 0, -0.13); K.RB(ap, 0.008, 0.07, 0.05, 0.003, P('#e53935'), 0, 0.0, -0.13);
+  const prp = K.G(ap, 0, 0, 0.19); for (const a of [0, PI / 2]) { const b = K.Bs(prp, 0.09, 0.008, 0.003, black, 0, -0.004, 0); b.rotation.z = a; } nest(prp);
+  ap.rotation.z = 0.25;
+  nest(ap); nest(apArm);
+  done(apv);
+  let planeFly = 0;
+  R.tick(dt => { if (planeFly > 0) { planeFly -= dt; apArm.rotation.y -= dt * 2.6; prp.rotation.z += dt * 40; } });
+  R.add('pr_plane', 'airplane', apv, { fly: A.once('Fly the airplane', (o, eng) => { if (eng) planeFly = 2.42; }, { s: 'buzz' }) }, { say: 'the airplane', labelY: 2.5, focus: ap, whole: ap });
+
+  // ================= front of the room: a blanket fort, a beanbag, books and a puzzle, a wagon with a teddy bear, a rope
+  const frt = K.G(r, -1.6, 0, 2.55, 0.05);
+  const fc1 = K.G(frt, 0, 0, -0.55, PI / 2); kidChair(fc1, P('#ffb74d'));
+  const fc2 = K.G(frt, 0, 0, 0.55, -PI / 2); kidChair(fc2, P('#4db6ac'));
+  const quilt = K.m('#ffffff', { map: K.canvasTex('pr-quilt', 128, 128, (g, w, h) => { const c = ['#90caf9', '#fff59d', '#f48fb1', '#a5d6a7']; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { rect(g, i * 32, j * 32, 32, 32, c[(i + j) % 4]); g.fillStyle = '#ffffff'; g.beginPath(); for (let k = 0; k < 10; k++) { const a = -PI / 2 + k * PI / 5, rr = k % 2 ? 4 : 9; g.lineTo(i * 32 + 16 + Math.cos(a) * rr, j * 32 + 16 + Math.sin(a) * rr); } g.closePath(); g.fill(); } g.strokeStyle = 'rgba(0,0,0,0.15)'; for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(i * 32, 0); g.lineTo(i * 32, h); g.moveTo(0, i * 32); g.lineTo(w, i * 32); g.stroke(); } }, [2, 1]), r: 0.95, side: true });
+  const RIDGE = 0.62, SLOPE = Math.atan(0.52 / RIDGE), PLEN = Math.hypot(0.52, RIDGE);
+  const backP = K.G(frt, 0, RIDGE, 0); backP.rotation.z = -SLOPE; K.Bs(backP, 0.012, PLEN, 1.4, quilt, 0, -PLEN, 0);
+  const frontP = K.G(frt, 0, RIDGE, 0); frontP.rotation.z = SLOPE; K.Bs(frontP, 0.012, PLEN, 1.4, quilt, 0, -PLEN, 0);
+  nest(frontP);
+  K.RB(frt, 0.5, 0.12, 0.42, 0.05, M('#9575cd', { r: 0.95 }), -0.1, 0, -0.2); K.RB(frt, 0.38, 0.1, 0.3, 0.04, M('#fff176', { r: 0.95 }), 0.05, 0, 0.25);
+  const torch = K.G(frt, 0.05, 0.12, 0.2, 0.6); rod(torch, 0.02, 0.12, P('#ffb300'), 0, 0, 0, 'x', 10); const torchM = K.m('#fffde7', { e: '#fff59d', ei: 0 }); rod(torch, 0.024, 0.012, torchM, 0.065, 0, 0, 'x', 12); nest(torch);
+  done(frt);
+  R.add('pr_fort', 'fort', frt, { open: { type: 'toggle', labels: ['Open the fort', 'Close the fort'], full: true,
+    apply(v, ob, eng, opts) { snd(eng, opts, 'whoosh'); tw(eng, frontP.rotation, { z: v ? 2.0 : SLOPE }, 600, opts); torchM.emissiveIntensity = v ? 1.5 : 0; } } }, { say: 'the fort', labelY: 0.85 });
+  // the beanbag: jump on it
+  const bb = K.G(r, 0.15, 0, 3.0);
+  const bbB = K.G(bb);
+  K.S(bbB, 0.42, K.m('#ffffff', { map: K.tex.noise('#ef6f6c', [3, 3], 0.08), r: 0.95 }), 0, 0.26, 0, 1, 0.62, 1, 18);
+  K.S(bbB, 0.26, K.m('#ffffff', { map: K.tex.noise('#ef6f6c', [3, 3], 0.08), r: 0.95 }), -0.1, 0.42, -0.14, 1.1, 0.7, 0.8, 14);
+  nest(bbB);
+  done(bb);
+  R.add('pr_beanbag', 'beanbag', bb, { jump: A.once('Jump on the beanbag', (o, eng) => { if (eng) seq(eng, [[bbB.scale, { y: 0.7, x: 1.08, z: 1.08 }, 180], [bbB.scale, { y: 1.06, x: 0.98, z: 0.98 }, 200], [bbB.scale, { y: 1, x: 1, z: 1 }, 160]]); }, { s: 'squeak' }) }, { say: 'the beanbag' });
+  // a stack of picture books
+  const bk = K.G(r, -0.55, 0, 3.6, 0.3);
+  [['#1e88e5', 0.24, 0.3], ['#fdd835', 0.22, 0.27], ['#e53935', 0.26, 0.2], ['#43a047', 0.2, 0.26]].forEach(([c, w, d], i) => { const b = K.RB(bk, w, 0.025, d, 0.004, P(c, { r: 0.5 }), 0, i * 0.025, 0); b.rotation.y = (i % 2 ? 1 : -1) * 0.12 * i; });
+  const top = K.G(bk, 0.02, 0.1, 0.0, -0.3);
+  K.RB(top, 0.22, 0.018, 0.28, 0.004, P('#8e24aa'), 0, 0, 0);
+  K.P(top, 0.2, 0.26, art('bookcover', '#8e24aa', (g, w, h) => { circ(g, w / 2, h * 0.42, 22, '#fdd835'); for (let i = 0; i < 8; i++) { const a = i * PI / 4; rect(g, w / 2 + Math.cos(a) * 30 - 3, h * 0.42 + Math.sin(a) * 30 - 3, 6, 6, '#fdd835'); } rect(g, 14, h * 0.78, w - 28, 8, '#ffffff'); }, { w: 96, h: 128 }), 0, 0.0185, 0, 0, -PI / 2);
+  done(bk);
+  R.add('pr_book', 'book', bk, { read: A.once('Read a book', (o, eng) => { if (eng) seq(eng, [[top.position, { y: 0.3 }, 300], [top.rotation, { x: -1.2 }, 300], [top.rotation, { x: -1.2 }, 800], [top.rotation, { x: 0 }, 300], [top.position, { y: 0.1 }, 300]]); }, { s: 'sweep' }) }, { say: 'the book' });
+  // a jigsaw puzzle on the floor, nearly finished
+  const pz = K.G(r, 0.6, 0, 3.85, -0.15);
+  const pzM = art('puzzle', '#ffffff', (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#81d4fa'); gr.addColorStop(0.6, '#e1f5fe'); gr.addColorStop(0.61, '#9ccc65'); gr.addColorStop(1, '#7cb342'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    circ(g, w * 0.78, h * 0.2, 12, '#fff176'); rect(g, w * 0.2, h * 0.42, 34, 30, '#ef5350'); g.fillStyle = '#6d4c41'; g.beginPath(); g.moveTo(w * 0.2 - 4, h * 0.42); g.lineTo(w * 0.2 + 17, h * 0.26); g.lineTo(w * 0.2 + 38, h * 0.42); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 1; for (let i = 1; i < 6; i++) { g.beginPath(); g.moveTo(i * w / 6, 0); g.lineTo(i * w / 6, h); g.stroke(); } for (let j = 1; j < 4; j++) { g.beginPath(); g.moveTo(0, j * h / 4); g.lineTo(w, j * h / 4); g.stroke(); }
+    rect(g, w * 4 / 6, h * 2 / 4, w / 6, h / 4, '#d7ccc8'); rect(g, w * 5 / 6, h * 3 / 4, w / 6, h / 4, '#d7ccc8');
+  }, { w: 128, h: 96 });
+  K.Bs(pz, 0.48, 0.006, 0.36, M('#d7ccc8'), 0, 0, 0);
+  K.P(pz, 0.48, 0.36, pzM, 0, 0.0065, 0, 0, -PI / 2);
+  const piece = K.G(pz, 0.3, 0.0, 0.12, 0.5); K.Bs(piece, 0.08, 0.006, 0.09, P('#9ccc65', { r: 0.6 }), 0, 0, 0); K.S(piece, 0.016, P('#9ccc65', { r: 0.6 }), 0.04, 0.003, 0, 1, 0.2, 1, 8); nest(piece);
+  K.Bs(pz, 0.08, 0.006, 0.09, P('#81d4fa', { r: 0.6 }), -0.32, 0, -0.06).rotation.y = -0.4;
+  done(pz);
+  R.add('pr_puzzle', 'puzzle', pz, { fit: A.once('Put a piece in the puzzle', (o, eng) => { if (!eng) return; const hp = piece.position.clone(), hr = piece.rotation.y; seq(eng, [[piece.position, { y: 0.08 }, 250], [piece.position, { x: 0.2, z: 0.135 }, 400], [piece.position, { y: 0.0 }, 200], [piece.position, { y: 0.0 }, 900], [piece.position, { x: hp.x, z: hp.z }, 500]]); eng.tween(piece.rotation, { y: 0 }, 400, () => setTimeout(() => eng.tween(piece.rotation, { y: hr }, 400), 1100)); }, { s: 'click' }) }, { say: 'the puzzle', front: V3(0, 1, 0.5) });
+  // a red wagon with a teddy bear in it: pull it
+  const wg0 = K.G(r, 1.35, 0, 2.6, -0.35);
+  const wgB = K.G(wg0);
+  const wagM = P('#d32f2f', { r: 0.4 });
+  K.Bs(wgB, 0.56, 0.015, 0.32, wagM, 0, 0.1, 0);
+  for (const s of [-1, 1]) { K.Bs(wgB, 0.56, 0.11, 0.015, wagM, 0, 0.1, s * 0.155); K.Bs(wgB, 0.015, 0.11, 0.32, wagM, s * 0.275, 0.1, 0); }
+  for (const x of [-0.2, 0.2]) for (const s of [-1, 1]) wheel(wgB, x, 0.06, s * 0.17, 0.06, 0.025, black, P('#fafafa'));
+  for (const x of [-0.2, 0.2]) rod(wgB, 0.006, 0.36, grey, x, 0.06, 0, 'z', 6);
+  const hdl = K.G(wgB, 0.29, 0.08, 0); const hs = K.C(hdl, 0.008, 0.008, 0.5, P('#212121'), 0, 0, 0, 6); hs.rotation.z = -1.2; hs.position.set(0.23, 0.1, 0); K.T(hdl, 0.035, 0.008, P('#212121'), 0.47, 0.19, 0, PI * 2, 0, 0); nest(hdl);
+  const ted = teddy(wgB, -0.02, 0.115, 0, PI / 2, '#c68a52', 0.95);
+  nest(ted);
+  nest(wgB);
+  done(wg0);
+  R.add('pr_wagon', 'wagon', wg0, { pull: A.once('Pull the wagon', (o, eng) => { if (eng) seq(eng, [[wgB.position, { x: 0.45 }, 1000], [wgB.position, { x: 0 }, 1000]]); }, { s: 'squeak' }) }, { say: 'the wagon' });
+  R.add('pr_teddy', 'teddy-bear', ted, { hug: A.once('Hug the teddy bear', (o, eng) => bob(eng, ted, 0.06, 2), { s: 'pop' }) }, { say: 'the teddy bear', ctx: wg0 });
+  // a coil of rope on the floor: pull the end
+  const rpG = K.G(r, 1.1, 0, 3.55);
+  const ropeM = K.m('#ffffff', { map: K.canvasTex('pr-rope', 32, 32, (g, w, h) => { rect(g, 0, 0, w, h, '#d7b98e'); g.strokeStyle = '#b08d5c'; g.lineWidth = 3; for (let i = -h; i < w; i += 7) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + h, h); g.stroke(); } }, [12, 1]), r: 0.95 });
+  for (let i = 0; i < 4; i++) K.T(rpG, 0.15 - i * 0.004, 0.017, ropeM, 0, 0.017 + i * 0.03, 0, PI * 2, PI / 2, 0);
+  const ropeEnd = K.G(rpG, 0.15, 0.017, 0);
+  const ropeTail = [V3(0, 0, 0), V3(0.12, 0, 0.08), V3(0.25, 0, 0.05), V3(0.36, 0, 0.12)];
+  mesh(ropeEnd, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ropeTail), 16, 0.017, 6), ropeM); nest(ropeEnd);
+  done(rpG);
+  R.add('pr_rope', 'rope', rpG, { pull: A.once('Pull the rope', (o, eng) => { if (eng) seq(eng, [[ropeEnd.position, { x: 0.32 }, 400], [ropeEnd.position, { x: 0.15 }, 500]]); }, { s: 'whoosh' }) }, { say: 'the rope' });
+
+  // ---------- finish
+  done(deco);
+  // a room full of small toys: only pieces bigger than ~35 cm cast sun shadows (the ambient occlusion still grounds the rest)
+  r.updateMatrixWorld(true);
+  const wsc = V3(0, 0, 0);
+  r.traverse(me => { if (!me.isMesh || !me.castShadow) return; me.geometry.computeBoundingSphere(); me.getWorldScale(wsc); if (me.geometry.boundingSphere.radius * Math.max(wsc.x, wsc.y, wsc.z) < 0.18) me.castShadow = false; });
+  R.startStates = { pr_light: { on: true } };
+}
+
+const BUILDERS = { bedroom, kitchen, bathroom, living, office, laundry, garage, garden, supermarket, restaurant, clothing, park, playroom };
 export const ROOM_IDS = Object.keys(BUILDERS);
 
 export function buildRoom(id, env) {
   const K = kit(env);
-  const prefix = { bedroom: 'b', kitchen: 'k', bathroom: 'ba', living: 'l', office: 'o', laundry: 'la', garage: 'g', garden: 'ga', supermarket: 'sm', restaurant: 'rs', clothing: 'cs', park: 'pk' }[id];
+  const prefix = { bedroom: 'b', kitchen: 'k', bathroom: 'ba', living: 'l', office: 'o', laundry: 'la', garage: 'g', garden: 'ga', supermarket: 'sm', restaurant: 'rs', clothing: 'cs', park: 'pk', playroom: 'pr' }[id];
   const R = new Room(K, env, { p: prefix, id });
   R.engine = env.engine;
   BUILDERS[id](K, R);

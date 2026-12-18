@@ -27,6 +27,8 @@ export const ROOMS = [
     ambient: ['hum'], blurb: ['Experimente roupas no provador, escolha o tamanho e pague no caixa.', 'Try clothes on, pick your size and pay at the register.'] },
   { id: 'park', en: 'Park', pt: 'Parque', color: '#3E8E5A', time: 'day', zone: 'out',
     ambient: ['birds', 'wind', 'city'], blurb: ['Atravesse a rua, brinque no parquinho, faça um piquenique e ande de pedalinho no lago.', 'Cross the street, play at the playground, have a picnic and ride a pedal boat on the lake.'] },
+  { id: 'playroom', en: 'Playroom', pt: 'Brinquedoteca', color: '#E0568A', time: 'day', zone: 'out',
+    ambient: ['birds'], blurb: ['Brinque com trem, blocos, bonecas e carrinhos, monte um show no palco e arrume tudo no final.', 'Play with the train, blocks, dolls and cars, put on a show on the stage and clean up at the end.'] },
 ];
 
 export const roomById = id => ROOMS.find(r => r.id === id);
@@ -325,6 +327,34 @@ export const MISSIONS = {
         { say: 'Throw away the trash.', pt: 'Jogue o lixo fora.', obj: 'pk_trash', act: 'throw' },
         { say: 'Push the crosswalk button.', pt: 'Aperte o botão da faixa de pedestres.', obj: 'pk_walk', act: 'press' },
         { say: 'Cross the street.', pt: 'Atravesse a rua.', obj: 'pk_crosswalk', act: 'cross' },
+      ] },
+  ],
+  playroom: [
+    { id: 'pr-play', en: 'Playtime', pt: 'Hora de brincar',
+      setup: { pr_train: { go: false }, pr_blocks: { build: false }, pr_tower: { fall: false }, pr_wheel: { fix: false }, pr_toys: { clean: false }, pr_stickers: { stick: false } },
+      steps: [
+        { say: 'Wind up the robot.', pt: 'Dê corda no robô.', obj: 'pr_robot', act: 'wind' },
+        { say: 'Start the train.', pt: 'Ligue o trem.', obj: 'pr_train', act: 'go', val: true },
+        { say: 'Build a house with the blocks.', pt: 'Monte uma casinha com os blocos.', obj: 'pr_blocks', act: 'build', val: true },
+        { say: 'Knock down the tower.', pt: 'Derrube a torre.', obj: 'pr_tower', act: 'fall', val: true },
+        { say: 'Put the wheel back on the truck.', pt: 'Coloque a roda de volta no caminhão.', obj: 'pr_wheel', act: 'fix', val: true },
+        { say: 'Drive the truck.', pt: 'Faça o caminhão andar.', obj: 'pr_truck', act: 'drive' },
+        { say: 'Roll the dice.', pt: 'Jogue os dados.', obj: 'pr_dice', act: 'roll' },
+        { say: 'Clean up the toys.', pt: 'Arrume os brinquedos.', obj: 'pr_toys', act: 'clean', val: true },
+        { say: 'Put a sticker on the chart.', pt: 'Cole um adesivo no quadro de estrelas.', obj: 'pr_stickers', act: 'stick', val: true },
+      ] },
+    { id: 'pr-show', en: 'Showtime', pt: 'Hora do show',
+      setup: { pr_costume: { wear: false }, pr_crown: { wear: false }, pr_stage: { light: false }, pr_balloon: { blow: false } },
+      steps: [
+        { say: 'Put on the costume.', pt: 'Vista a fantasia.', obj: 'pr_costume', act: 'wear', val: true },
+        { say: 'Put on the crown.', pt: 'Coloque a coroa.', obj: 'pr_crown', act: 'wear', val: true },
+        { say: 'Wave the magic wand.', pt: 'Agite a varinha mágica.', obj: 'pr_wand', act: 'wave' },
+        { say: 'Turn on the spotlight.', pt: 'Acenda o holofote.', obj: 'pr_stage', act: 'light', val: true },
+        { say: 'Blow up the balloon.', pt: 'Encha o balão.', obj: 'pr_balloon', act: 'blow', val: true },
+        { say: 'Sing into the microphone.', pt: 'Cante no microfone.', obj: 'pr_mic', act: 'sing' },
+        { say: 'Play the piano.', pt: 'Toque o piano.', obj: 'pr_piano', act: 'play' },
+        { say: 'Shake the maracas.', pt: 'Chacoalhe as maracas.', obj: 'pr_maracas', act: 'shake' },
+        { say: 'Bang the drum.', pt: 'Bata no tambor.', obj: 'pr_drum', act: 'bang' },
       ] },
   ],
 };

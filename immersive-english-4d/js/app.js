@@ -391,7 +391,7 @@ function goalRing(v, n) {
 // Places outside the house (zone 'out') sit in a second grid, two per row.
 const PLAN = { bedroom: [0, 0, 130, 100], bathroom: [130, 0, 90, 100], office: [220, 0, 140, 100], living: [0, 100, 170, 110], kitchen: [170, 100, 190, 110], laundry: [0, 210, 120, 80], garage: [120, 210, 240, 80], garden: [0, 290, 360, 90] };
 const OUT_ROOMS = ROOMS.filter(r => r.zone === 'out');
-OUT_ROOMS.forEach((r, i) => { PLAN[r.id] = [(i % 2) * 180, Math.floor(i / 2) * 100, 180, 100]; });
+OUT_ROOMS.forEach((r, i) => { const last = i === OUT_ROOMS.length - 1 && i % 2 === 0; PLAN[r.id] = [(i % 2) * 180, Math.floor(i / 2) * 100, last ? 360 : 180, 100]; });
 function floorPlan(todayId, zone = 'house') {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -785,7 +785,7 @@ function bindEngine() {
   });
   engine.on('act', ev => onAct(ev));
   engine.on('blocked', ({ reason }) => {
-    const m = { closed: L('Está fechado. Abra primeiro.', "It's closed. Open it first."), off: L('Ligue primeiro.', 'Turn it on first.'), 'not-ringing': L('O alarme não está tocando.', "The alarm isn't ringing."), locked: L('Está trancada. Destranque primeiro.', "It's locked. Unlock it first."), 'open-door': L('Feche a porta primeiro.', 'Close the door first.'), fitting: L('Leve o vestido para o provador e abra a cortina primeiro.', 'Take the dress to the fitting room and open the curtain first.'), 'no-water': L('Não tem água. Abra a torneira primeiro.', 'There is no water. Turn on the faucet first.'), walk: L('Aperte o botão e espere o sinal de pedestres abrir.', 'Push the button and wait for the walk signal.'), vest: L('Vista o colete salva-vidas primeiro.', 'Put on a life jacket first.') }[reason] || L('Ainda não dá.', "You can't do that yet.");
+    const m = { closed: L('Está fechado. Abra primeiro.', "It's closed. Open it first."), off: L('Ligue primeiro.', 'Turn it on first.'), 'not-ringing': L('O alarme não está tocando.', "The alarm isn't ringing."), locked: L('Está trancada. Destranque primeiro.', "It's locked. Unlock it first."), 'open-door': L('Feche a porta primeiro.', 'Close the door first.'), fitting: L('Leve o vestido para o provador e abra a cortina primeiro.', 'Take the dress to the fitting room and open the curtain first.'), 'no-water': L('Não tem água. Abra a torneira primeiro.', 'There is no water. Turn on the faucet first.'), walk: L('Aperte o botão e espere o sinal de pedestres abrir.', 'Push the button and wait for the walk signal.'), vest: L('Vista o colete salva-vidas primeiro.', 'Put on a life jacket first.'), dollhouse: L('Abra a casinha de boneca primeiro.', 'Open the dollhouse first.'), wheel: L('Coloque a roda de volta no caminhão primeiro.', 'Put the wheel back on the truck first.') }[reason] || L('Ainda não dá.', "You can't do that yet.");
     notify(m, 'bad'); sound.one('error');
   });
   engine.on('interact', () => $('#hint')?.classList.add('gone'));
@@ -923,7 +923,7 @@ function repeatWord(w) {
 }
 
 // ---------- commands (typed or spoken, in English) ----------
-const ROOM_NAMES = ROOMS.flatMap(r => [[r.id, r.en.toLowerCase()], [r.id, r.pt.toLowerCase()], [r.id, r.id]]).concat([['living', 'living room'], ['garden', 'yard'], ['garden', 'garden'], ['office', 'office'], ['supermarket', 'grocery store'], ['supermarket', 'mercado'], ['supermarket', 'market'], ['restaurant', 'diner'], ['clothing', 'clothing store'], ['clothing', 'clothes store'], ['clothing', 'store'], ['clothing', 'loja'], ['park', 'playground'], ['park', 'parquinho'], ['park', 'praça']]);
+const ROOM_NAMES = ROOMS.flatMap(r => [[r.id, r.en.toLowerCase()], [r.id, r.pt.toLowerCase()], [r.id, r.id]]).concat([['living', 'living room'], ['garden', 'yard'], ['garden', 'garden'], ['office', 'office'], ['supermarket', 'grocery store'], ['supermarket', 'mercado'], ['supermarket', 'market'], ['restaurant', 'diner'], ['clothing', 'clothing store'], ['clothing', 'clothes store'], ['clothing', 'store'], ['clothing', 'loja'], ['park', 'playground'], ['park', 'parquinho'], ['park', 'praça'], ['playroom', 'toy room'], ['playroom', 'play room'], ['playroom', 'sala de brinquedos'], ['playroom', 'brinquedos']]);
 function runCommand(raw) {
   const s = ' ' + normalize(raw).replace(/\bswitch\b/g, 'turn').replace(/\bshut\b/g, 'close').replace(/-/g, ' ') + ' ';
   const say = (en, pt) => { const m = imm() ? en : `${en} — ${pt}`; notify(m); speech.speak(en); };
