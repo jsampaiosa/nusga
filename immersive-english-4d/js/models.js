@@ -4496,12 +4496,842 @@ function restaurant(K0, R) {
   R.bounds = { minX: -W / 2 + 0.4, maxX: W / 2 - 0.4, minZ: -D / 2 + 0.4, maxZ: D / 2 - 0.4 };
 }
 
-const BUILDERS = { bedroom, kitchen, bathroom, living, office, laundry, garage, garden, supermarket, restaurant };
+// ================================================================ CLOTHING STORE
+function clothing(K0, R) {
+  const K = liteKit(K0);
+  const { THREE } = K, V3 = (x, y, z) => new THREE.Vector3(x, y, z), PI = Math.PI;
+  const { flatten, done, M, font, rect, circ, art, sign, mesh } = placeKit(K, 'cs');
+  R.lights('day', [-3, 8, 5]);
+  R.cfg.p = 'cs';
+  const r = R.root, W = 12, D = 11, H = 3.2;
+  R.shell({ w: W, d: D, h: H, floor: K.m('#ffffff', { map: K.tex.wood('#dcc29a', '#d1b58a', [1, 1]), r: 0.42 }), wall: K.m('#f5f2ed', { r: 0.9 }), ceil: K.m('#fbfaf7', { r: 0.95 }), base: '#cbbfab',
+    windows: [{ side: 'front', c: -3.3, w: 3.9, y: 0.34, h: 2.2, view: 'city', n: 2, noObj: true },
+      { side: 'front', c: 4.3, w: 2.0, y: 0.95, h: 1.4, view: 'city' }],
+    openings: [{ side: 'front', a: 1.05, b: 2.15, lo: 0, hi: 2.3 }] });
+  R.start = { pos: [1.6, 1.6, 4.3], from: [1.6, 1.6, 7.8], yaw: 0.3 };
+  R.ambient = ['hum'];
+
+  // ---------- materials
+  const deco = K.G(r);   // static pieces, merged at the end
+  const chromeM = K.m('#d3d6d9', { mt: 0.85, r: 0.22 });
+  const blackM = M('#26272a', { r: 0.45 });
+  const woodM = K.m('#ffffff', { map: K.tex.wood('#c9a27a', '#bb946c', [1, 1]), r: 0.55 });
+  const whiteM = M('#f7f6f2', { r: 0.5 });
+  const glassM = K.m('#e6f3fa', { o: 0.22, r: 0.05, side: true });
+  const goldM = K.m('#e2b84f', { mt: 0.9, r: 0.25 });
+  const silverM = K.m('#e3e6e9', { mt: 0.9, r: 0.2 });
+  const formM = M('#f1ede6', { r: 0.35 });
+  const velvetM = M('#2c2b3a', { r: 0.95 });
+  const pat = (k, bg, draw, rep = [4, 4], o = {}) => K.m('#ffffff', { map: K.canvasTex('cs-' + k, o.w || 64, o.h || 64, (g, w, h) => { rect(g, 0, 0, w, h, bg); draw(g, w, h); }, rep), r: o.r ?? 0.85 });
+  const denimM = pat('denim', '#4a6fa5', (g, w, h) => {
+    for (let i = 0; i < 180; i++) { g.fillStyle = i % 2 ? 'rgba(255,255,255,0.13)' : 'rgba(0,0,40,0.13)'; g.fillRect(K.rnd() * w, K.rnd() * h, 6, 1); }
+    g.strokeStyle = 'rgba(255,255,255,0.08)'; for (let i = -h; i < w; i += 4) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + h, h); g.stroke(); }
+  }, [7, 7]);
+  const plaidM = pat('plaid', '#b3262b', (g, w, h) => {
+    g.globalAlpha = 0.55; rect(g, 0, 18, w, 16, '#1f2a44'); rect(g, 18, 0, 16, h, '#1f2a44');
+    g.globalAlpha = 0.7; rect(g, 0, 50, w, 3, '#f2d64b'); rect(g, 50, 0, 3, h, '#f2d64b');
+    g.globalAlpha = 0.3; rect(g, 0, 4, w, 5, '#000000'); rect(g, 4, 0, 5, h, '#000000'); g.globalAlpha = 1;
+  }, [5, 5]);
+  const polkaM = pat('polka', '#c8333a', (g) => { circ(g, 16, 16, 7, '#ffffff'); circ(g, 48, 48, 7, '#ffffff'); }, [8, 8]);
+  const cordM = pat('cord', '#8a5a33', (g, w, h) => { for (let i = 0; i < 8; i++) { rect(g, i * 8, 0, 4, h, '#9c693d'); rect(g, i * 8 + 4, 0, 1, h, '#6e4526'); } }, [10, 2]);
+  const knit = (k, c, rep = [12, 12]) => pat('knit' + k, c, (g) => { g.globalAlpha = 0.2; g.fillStyle = '#000000'; for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { g.beginPath(); g.ellipse(i * 8 + 4, j * 8 + 4, 2.4, 3.6, 0, 0, PI * 2); g.fill(); } g.globalAlpha = 1; }, rep, { r: 0.95 });
+  const heatherM = K.m('#ffffff', { map: K.tex.noise('#9a9ca0', [6, 6], 0.12), r: 0.95 });
+
+  // ---------- garment kit: flat silhouettes with soft (bevelled) edges, cut from outlines in meters
+  const shapeOf = pts => { const s = new THREE.Shape(); s.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]); return s; };
+  // half an outline from the top centre to the bottom centre; the other half is its mirror
+  const sym = half => [...half, ...half.filter(p => p[0] !== 0).reverse().map(([x, y]) => [-x, y])];
+  const mir = pts => pts.map(([x, y]) => [-x, y]).reverse();
+  const geoCache = new Map();
+  const cut = (p, key, pts, mat, o = {}) => {
+    const dep = o.d ?? 0.02, bev = o.b ?? 0.008, ck = key + '|' + dep + '|' + bev;
+    let geo = geoCache.get(ck);
+    if (!geo) { geo = new THREE.ExtrudeGeometry(shapeOf(pts), { depth: dep, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 2, curveSegments: 4, steps: 1 }); geo.translate(0, 0, -dep / 2); geoCache.set(ck, geo); }
+    const me = mesh(p, geo.clone(), mat, o.x || 0, o.y || 0, o.z || 0);
+    me.castShadow = false;   // flat cloth: its shadow adds a draw call and is barely seen
+    if (o.s) me.scale.setScalar(o.s);
+    return me;
+  };
+  const SH = {
+    tee: sym([[0, -0.075], [0.045, -0.05], [0.075, -0.005], [0.2, -0.035], [0.32, -0.15], [0.265, -0.24], [0.2, -0.19], [0.205, -0.68], [0, -0.68]]),
+    long: sym([[0, -0.08], [0.05, -0.05], [0.08, 0], [0.21, -0.04], [0.27, -0.12], [0.31, -0.62], [0.235, -0.63], [0.205, -0.26], [0.205, -0.7], [0, -0.7]]),
+    body: sym([[0, -0.09], [0.05, -0.05], [0.08, 0], [0.205, -0.04], [0.21, -0.68], [0, -0.68]]),
+    dress: sym([[0, -0.09], [0.06, -0.04], [0.08, 0], [0.12, 0], [0.13, -0.1], [0.16, -0.18], [0.13, -0.36], [0.3, -0.95], [0, -0.98]]),
+    skirt: sym([[0, 0], [0.17, 0], [0.18, -0.05], [0.3, -0.55], [0, -0.57]]),
+    pants: sym([[0, 0], [0.2, 0], [0.21, -0.2], [0.23, -0.98], [0.05, -0.98], [0.02, -0.32], [0, -0.28]]),
+    leggings: sym([[0, 0], [0.16, 0], [0.165, -0.25], [0.12, -0.95], [0.05, -0.95], [0.02, -0.3], [0, -0.27]]),
+    shorts: sym([[0, 0], [0.2, 0], [0.22, -0.15], [0.25, -0.42], [0.05, -0.42], [0.02, -0.28], [0, -0.26]]),
+    tank: sym([[0, -0.12], [0.07, -0.07], [0.085, 0], [0.12, 0], [0.13, -0.1], [0.2, -0.2], [0.2, -0.66], [0, -0.66]]),
+    vest: sym([[0, -0.22], [0.075, 0], [0.13, -0.01], [0.15, -0.1], [0.21, -0.2], [0.215, -0.64], [0, -0.66]]),
+    swim: sym([[0, -0.12], [0.06, -0.05], [0.07, 0], [0.1, 0], [0.11, -0.1], [0.15, -0.2], [0.13, -0.38], [0.17, -0.5], [0.15, -0.56], [0.05, -0.5], [0, -0.52]]),
+    onesie: sym([[0, -0.04], [0.04, -0.02], [0.05, 0], [0.1, -0.02], [0.16, -0.08], [0.13, -0.13], [0.1, -0.11], [0.1, -0.3], [0.09, -0.34], [0.04, -0.4], [0, -0.4]]),
+    footies: sym([[0, -0.04], [0.04, -0.02], [0.05, 0], [0.11, -0.02], [0.15, -0.08], [0.19, -0.3], [0.14, -0.31], [0.11, -0.12], [0.11, -0.36], [0.12, -0.6], [0.165, -0.62], [0.165, -0.66], [0.03, -0.66], [0.03, -0.42], [0, -0.4]]),
+    bib: sym([[0, -0.12], [0.1, -0.12], [0.1, -0.3], [0.15, -0.32], [0.16, -0.66], [0.04, -0.66], [0.02, -0.46], [0, -0.44]]),
+    sleeve: [[0.2, -0.04], [0.27, -0.12], [0.31, -0.58], [0.235, -0.58], [0.205, -0.26]],
+    cuff: [[0.235, -0.58], [0.31, -0.58], [0.315, -0.65], [0.238, -0.65]],
+    collar: sym([[0, 0.005], [0.1, 0.012], [0.14, -0.03], [0.12, -0.125], [0.045, -0.075], [0, -0.115]]),
+  };
+  // a print drawn in the garment's own meters: x from -0.5 to 0.5, y down from 0 (the neck) to 1
+  const gArt = (k, bg, draw, o = {}) => {
+    const t = K.canvasTex('cs-g-' + k, 256, 256, (g, w, h) => { rect(g, 0, 0, w, h, bg); g.save(); g.scale(w, h); g.translate(0.5, 0); draw(g); g.restore(); });
+    t.offset.set(0.5, 1); return K.m('#ffffff', { map: t, r: o.r ?? 0.8 });
+  };
+  const line = (g, pts, c, wd) => { g.strokeStyle = c; g.lineWidth = wd; g.lineCap = 'round'; g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (const [x, y] of pts.slice(1)) g.lineTo(x, y); g.stroke(); };
+  const dot = (g, x, y, rr, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, rr, 0, PI * 2); g.fill(); };
+  const hangerM = M('#b58a5c', { r: 0.5 });
+  const hanger = (p, w = 0.42) => {
+    const g = K.G(p);
+    for (const s of [-1, 1]) { const b = K.Bs(g, w / 2 + 0.01, 0.02, 0.014, hangerM, s * w / 4, -0.052, 0); b.rotation.z = -s * 0.3; }
+    K.C(g, 0.003, 0.003, 0.035, chromeM, 0, -0.03, 0, 5); K.T(g, 0.02, 0.003, chromeM, 0, 0.022, 0, PI * 1.3, 0, 0);
+    return g;
+  };
+  // a garment on its hanger: the group sits at the hook and the garment faces +z of the group
+  const hang = (x, y, z, ry, build, o = {}) => { const g = K.G(r, x, y, z, ry); if (o.hanger !== false) hanger(g, o.hw); const c = K.G(g, 0, o.drop ?? -0.04, 0); build(c); return g; };
+  const nest = (g) => { done(g); g.userData.keep = true; return g; };
+  // a rod centred on (x, y, z) along an axis ('x', 'y' or 'z')
+  const rod = (p, rr, len, mat, x, y, z, ax = 'x', seg = 8) => { const me = K.C(p, rr, rr, len, mat, 0, 0, 0, seg); me.position.set(x, y, z); if (ax === 'x') me.rotation.z = PI / 2; else if (ax === 'z') me.rotation.x = PI / 2; return me; };
+  let dressTaken = false;
+
+  // ---------- lights, ceiling track spots, door, outside
+  R.ceilingLight(0, 0.6, { i: 12, dist: 16, color: '#fff4e2' });
+  R.lightSwitch(0.75, 1.25, D / 2 - 0.012, PI);
+  R.startStates = { cs_light: { on: true } };
+  for (const z of [2.2, -1.6]) {
+    K.Bs(deco, 8.5, 0.03, 0.05, blackM, 0, H - 0.03, z);
+    for (let i = 0; i < 6; i++) { const can = K.C(deco, 0.04, 0.05, 0.14, blackM, -3.6 + i * 1.45, H - 0.2, z, 10); can.rotation.x = (i % 2 ? 0.45 : -0.45); }
+  }
+  const frameM = M('#2c2c2e', { r: 0.4, mt: 0.4 });
+  K.Bs(deco, 0.06, 2.3, 0.14, frameM, 1.02, 0, D / 2); K.Bs(deco, 0.06, 2.3, 0.14, frameM, 2.18, 0, D / 2); K.Bs(deco, 1.22, 0.08, 0.14, frameM, 1.6, 2.26, D / 2);
+  const dPivot = K.G(r, 1.08, 0, D / 2 - 0.02);
+  K.Bs(dPivot, 1.04, 0.1, 0.05, frameM, 0.52, 0, 0); K.Bs(dPivot, 1.04, 0.1, 0.05, frameM, 0.52, 2.12, 0);
+  K.Bs(dPivot, 0.06, 2.22, 0.05, frameM, 0.03, 0, 0); K.Bs(dPivot, 0.06, 2.22, 0.05, frameM, 1.01, 0, 0);
+  const dGlass = K.P(dPivot, 0.92, 2.02, K.m('#d6ecfb', { o: 0.18, r: 0.05 }), 0.52, 1.11, 0); dGlass.castShadow = false;
+  const bar = K.C(dPivot, 0.014, 0.014, 0.7, chromeM, 0.52, 1.0, -0.06, 8); bar.rotation.z = PI / 2;
+  K.Bs(dPivot, 0.3, 0.12, 0.004, sign('hours', 150, 60, '#ffffff', '#1f3b57', [['OPEN', 26, 22], ['10am – 9pm', 14, 46, 600]]), 0.75, 1.45, 0.027);
+  K.merge(dPivot, [dGlass]);
+  R.add('cs_door', 'door', dPivot, { open: A.hinge(dPivot, 'y', 1.45, { s: 'door' }) }, { say: 'the door', focus: dGlass });
+  R.entryDoor = 'cs_door';
+  const outside = K.G(r);
+  K.P(outside, 30, 7, K.m('#ffffff', { map: K.tex.noise('#b7b4ac', [10, 3], 0.05), r: 0.95 }), 0, -0.004, D / 2 + 3.5, 0, -PI / 2);
+  K.P(outside, 40, 14, K.m('#ffffff', { basic: true, map: K.tex.sky('#8cc4f2', '#e6f2fb', 'city') }), 0, 5, D / 2 + 7, PI);
+  K.B(outside, 3.4, 0.55, 0.08, sign('front', 500, 80, '#1f3b57', '#f4e7c9', [['MAPLE & CO.', 48, 42]]), 1.6, 2.62, D / 2 + 0.16);
+  K.merge(outside);
+  // by the door: shopping baskets, umbrella stand, plant
+  const bk = K.G(r, 0.45, 0, 4.95);
+  const basketOne = (p, y) => { const g = K.G(p, 0, y, 0); const bm = M('#c0392b', { r: 0.5 }); K.B(g, 0.42, 0.008, 0.3, bm, 0, 0, 0); for (const s of [-1, 1]) { K.B(g, 0.42, 0.2, 0.008, bm, 0, 0, s * 0.15); K.B(g, 0.008, 0.2, 0.3, bm, s * 0.21, 0, 0); } const hd = K.T(g, 0.15, 0.007, blackM, 0, 0.2, 0, PI, 0, 0); hd.rotation.y = PI / 2; return g; };
+  basketOne(bk, 0); basketOne(bk, 0.05);
+  const topBasket = basketOne(bk, 0.1); topBasket.userData.keep = true; K.merge(topBasket, [], { vc: true });
+  done(bk);
+  R.add('cs_basket', 'shopping-basket', bk, { take: A.take(topBasket, V3(-0.45 + 0.9, 0.8, -4.95 + 0.6), { labels: ['Pick up a basket', 'Put the basket back'], s: 'whoosh' }) }, { say: 'the shopping baskets' });
+  const um = K.G(r, 2.65, 0, 4.95);
+  K.C(um, 0.12, 0.11, 0.45, M('#2f3e4e', { r: 0.4 }), 0, 0, 0, 16, true); K.C(um, 0.11, 0.11, 0.01, M('#2f3e4e'), 0, 0.01, 0, 14);
+  [['#d6312a', -0.04, 0.03, 0.12], ['#2f6fb0', 0.04, -0.02, -0.1], ['#f1c232', 0.0, 0.05, 0.05]].forEach(([c, x, z, t]) => {
+    const u = K.G(um, x, 0.02, z); u.rotation.z = t; K.C(u, 0.035, 0.01, 0.62, M(c, { r: 0.5 }), 0, 0.12, 0, 8); K.C(u, 0.006, 0.006, 0.16, blackM, 0, 0.74, 0, 6); K.T(u, 0.03, 0.007, blackM, -0.03, 0.9, 0, PI, 0, 0);
+  });
+  done(um);
+  R.add('cs_umbrella', 'umbrella', um, {}, { say: 'the umbrellas' });
+  R.add('cs_plant', 'plant', plant(K, r, 5.45, 0, 4.75, 1.2, '#1f3b57'), {}, { say: 'the plant' });
+
+  // ---------- the store window: a platform behind the glass, a mannequin in a dress, hat boxes
+  const disp = K.G(r, -3.3, 0, 5.02);
+  K.B(disp, 3.9, 0.3, 0.8, whiteM, 0, 0, 0); K.B(disp, 3.92, 0.025, 0.82, woodM, 0, 0.3, 0);
+  for (const [x, c] of [[-1.45, '#d9b8a0'], [-1.35, '#9fc2c9']]) K.C(disp, 0.16, 0.16, 0.17, M(c, { r: 0.6 }), x, 0.325 + (c === '#9fc2c9' ? 0.17 : 0), 0.05, 18);
+  K.Bs(disp, 0.5, 0.36, 0.02, sign('newin', 200, 144, '#ffffff', '#1f3b57', [['NEW', 44, 52], ['SEASON', 30, 100]]), 1.3, 0.325, 0.12);
+  const mq = K.G(disp, 0.05, 0.325, -0.05, 2.6);
+  const mannequinBody = (g, o = {}) => {
+    K.C(g, 0.2, 0.22, 0.025, chromeM, 0, 0, 0, 20); K.C(g, 0.012, 0.012, 0.32, chromeM, 0.03, 0.025, -0.06, 6);
+    if (!o.legs) for (const s of [-1, 1]) K.C(g, 0.06, 0.045, 0.8, formM, s * 0.075, 0.07, 0, 12);
+    if (!o.feet) for (const s of [-1, 1]) K.RB(g, 0.07, 0.06, 0.2, 0.02, formM, s * 0.075, 0.025, 0.04);
+    if (!o.torso) { K.S(g, 0.16, formM, 0, 0.9, 0, 1, 0.65, 0.72, 16); K.C(g, 0.15, 0.12, 0.42, formM, 0, 0.98, 0, 16); }
+    K.S(g, 0.16, formM, 0, 1.38, 0, 1.25, 0.45, 0.72, 16);
+    if (!o.arms) for (const s of [-1, 1]) { const a = K.C(g, 0.04, 0.032, 0.62, formM, s * 0.205, 0.79, 0, 10); a.rotation.z = s * 0.07; K.S(g, 0.035, formM, s * 0.215, 0.77, 0, 0.8, 1.3, 0.6, 10); }
+    K.C(g, 0.04, 0.045, 0.1, formM, 0, 1.43, 0, 10);
+    K.S(g, 0.095, formM, 0, 1.62, 0.005, 0.85, 1.12, 0.92, 16);
+  };
+  mannequinBody(mq);
+  const tealM = M('#2a8c8c', { r: 0.7 });
+  K.C(mq, 0.158, 0.128, 0.42, tealM, 0, 0.98, 0, 16);
+  mesh(mq, new THREE.LatheGeometry([[0.128, 0.99], [0.14, 0.94], [0.2, 0.75], [0.27, 0.52], [0.272, 0.5]].map(([x, y]) => new THREE.Vector2(x, y)).reverse(), 18), tealM);
+  for (const s of [-1, 1]) K.Bs(mq, 0.03, 0.06, 0.13, tealM, s * 0.1, 1.38, 0);
+  K.T(mq, 0.06, 0.004, goldM, 0, 1.45, 0.03, PI * 2, PI / 2 - 0.35, 0);
+  nest(mq);
+  done(disp);
+  R.add('cs_mannequin', 'mannequin', mq, {}, { say: 'the mannequin' });
+  R.add('cs_display', 'store-window', disp, {}, { say: 'the store window', front: V3(0.25, 0.35, -1) });
+
+  // ---------- left wall (women): a long rail with dresses, a skirt, a blouse, a swimsuit, a tank top
+  rod(deco, 0.014, 4.3, chromeM, -5.62, 1.9, 1.75, 'z');
+  for (const z of [3.85, -0.35]) K.Bs(deco, 0.36, 0.03, 0.03, chromeM, -5.8, 1.89, z);
+  K.Bs(deco, 1.4, 0.3, 0.02, sign('women', 280, 60, '#f5f2ed', '#1f3b57', [['WOMEN', 36, 32]]), -5.97, 2.4, 1.75).rotation.y = PI / 2;
+  const LW = (z, build, o) => hang(-5.6, 1.92, z, PI / 2, build, o);
+  const dressM = gArt('dress', '#f4c430', g => {
+    rect(g, -0.16, 0.34, 0.32, 0.035, '#ffffff');
+    for (let i = 0; i < 26; i++) { const x = ((i * 37) % 52) / 100 - 0.26, y = 0.42 + ((i * 53) % 52) / 100; dot(g, x, y, 0.012, '#ffffff'); dot(g, x, y, 0.005, '#e07a1f'); }
+  });
+  const dr = LW(3.45, c => cut(c, 'dress', SH.dress, dressM));
+  done(dr);
+  R.add('cs_dress', 'dress', dr, { take: A.take(dr, V3(-5.3, 1.98, -5.36), { labels: ['Take the dress to the fitting room', 'Put the dress back'], rot: { x: 0, y: 0, z: 0 }, s: 'whoosh', after: v => { dressTaken = v; } }) }, { say: 'the yellow dress' });
+  const pd = LW(2.8, c => cut(c, 'dress', SH.dress, polkaM));
+  done(pd);
+  R.add('cs_polka', 'polka-dots', pd, {}, { say: 'the polka-dot dress' });
+  const skM = gArt('skirt', '#1f3b57', g => { for (let i = 0; i < 9; i++) line(g, [[-0.15 + i * 0.0375, 0.06], [-0.27 + i * 0.0675, 0.56]], 'rgba(0,0,0,0.25)', 0.006); rect(g, -0.18, 0, 0.36, 0.05, '#18304a'); });
+  const sk = LW(2.15, c => { cut(c, 'skirt', SH.skirt, skM, { y: -0.05 }); for (const s of [-1, 1]) K.Bs(c, 0.02, 0.06, 0.02, chromeM, s * 0.15, -0.05, 0); }, { hw: 0.36 });
+  done(sk);
+  R.add('cs_skirt', 'skirt', sk, {}, { say: 'the skirt' });
+  // size divider on the rail
+  const sz = K.G(r, -5.62, 1.9, 1.83, PI / 2);
+  K.Bs(sz, 0.12, 0.14, 0.005, sign('size', 60, 70, '#1f3b57', '#ffffff', [['M', 38, 44]], g => { circ(g, 30, 10, 6, '#f5f2ed'); }), 0, -0.15, 0);
+  done(sz);
+  R.add('cs_size', 'size', sz, { check: A.once('Check the size', (o, eng) => { if (eng) wiggle(eng, sz, 'z', 0.25, 2, 120); }, { s: 'click' }) }, { say: 'the size', front: V3(0, 0, 1) });
+  const blM = gArt('blouse', '#cfe0f2', g => {
+    line(g, [[0, 0.09], [0, 0.7]], '#e2d6c4', 0.018);
+    for (let i = 0; i < 6; i++) dot(g, 0, 0.13 + i * 0.1, 0.008, '#b8a68a');
+    g.fillStyle = '#fffaf2'; g.beginPath(); g.moveTo(-0.08, 0); g.lineTo(0, 0.09); g.lineTo(-0.11, 0.12); g.closePath(); g.fill(); g.beginPath(); g.moveTo(0.08, 0); g.lineTo(0, 0.09); g.lineTo(0.11, 0.12); g.closePath(); g.fill();
+    line(g, [[-0.08, 0], [0, 0.09], [0.08, 0]], '#d8ccb8', 0.004);
+  });
+  const bl = LW(1.5, c => cut(c, 'long', SH.long, blM));
+  done(bl);
+  R.add('cs_blouse', 'blouse', bl, {}, { say: 'the blouse' });
+  const swM = gArt('swim', '#1aa3a3', g => { for (let i = 0; i < 5; i++) { g.fillStyle = '#ffd166'; g.beginPath(); g.ellipse(-0.08 + (i % 3) * 0.08, 0.2 + i * 0.06, 0.025, 0.012, 0.4, 0, PI * 2); g.fill(); } });
+  const sw = LW(0.85, c => cut(c, 'swim', SH.swim, swM), { hw: 0.32 });
+  done(sw);
+  R.add('cs_swimsuit', 'swimsuit', sw, {}, { say: 'the swimsuit' });
+  const tkM = gArt('tank', '#f08a6c', g => { rect(g, -0.2, 0.56, 0.4, 0.02, '#ffffff'); });
+  const tk = LW(0.25, c => cut(c, 'tank', SH.tank, tkM), { hw: 0.34 });
+  done(tk);
+  R.add('cs_tanktop', 'tank-top', tk, {}, { say: 'the tank top' });
+  const eh = K.G(r, -5.62, 1.92, -0.2, PI / 2);
+  hanger(eh); done(eh);
+  R.add('cs_hanger', 'hanger', eh, { take: A.take(eh, V3(-5.3, 1.6, -0.2), { labels: ['Take a hanger', 'Put the hanger back'], s: 'whoosh' }) }, { say: 'the hanger' });
+
+  // ---------- left wall, front-facing: the denim jacket (its parts can be tapped), sweatpants, leggings
+  for (const z of [-0.95, -1.75, -2.45]) { K.Bs(deco, 0.36, 0.025, 0.025, chromeM, -5.8, 1.93, z); K.Bs(deco, 0.02, 0.05, 0.02, chromeM, -5.62, 1.93, z); }
+  const dj = K.G(r, -5.6, 1.95, -0.95, PI / 2);
+  hanger(dj, 0.44);
+  const djc = K.G(dj, 0, -0.04, 0);
+  cut(djc, 'body', SH.body, denimM, { d: 0.024 });
+  cut(djc, 'sleeveL', mir(SH.sleeve), denimM, { d: 0.022 }); cut(djc, 'cuffL', mir(SH.cuff), denimM, { d: 0.024 });
+  K.Bs(djc, 0.1, 0.1, 0.012, denimM, -0.1, -0.33, 0.02); K.Bs(djc, 0.115, 0.035, 0.014, denimM, -0.1, -0.235, 0.024); K.S(djc, 0.008, silverM, -0.1, -0.215, 0.034, 1, 1, 0.5, 8);
+  K.Bs(djc, 0.4, 0.06, 0.014, denimM, 0, -0.68, 0.018);
+  const sl = K.G(djc); cut(sl, 'sleeve', SH.sleeve, denimM, { d: 0.022 }); nest(sl);
+  const cf = K.G(djc); cut(cf, 'cuff', SH.cuff, denimM, { d: 0.026 }); K.S(cf, 0.007, silverM, 0.28, -0.615, 0.02, 1, 1, 0.5, 8); nest(cf);
+  const cl = K.G(djc, 0, 0, 0.018); cut(cl, 'collar', SH.collar, denimM, { d: 0.01, b: 0.005 }); nest(cl);
+  const pk = K.G(djc, 0.1, -0.33, 0.02); K.Bs(pk, 0.1, 0.1, 0.012, denimM, 0, 0, 0); K.Bs(pk, 0.115, 0.035, 0.014, denimM, 0, 0.095, 0.004); K.S(pk, 0.008, silverM, 0, 0.115, 0.014, 1, 1, 0.5, 8); nest(pk);
+  const bt = K.G(djc, 0, 0, 0.025); K.Bs(bt, 0.05, 0.56, 0.006, denimM, 0, -0.66, -0.004); for (let i = 0; i < 5; i++) K.S(bt, 0.014, silverM, 0, -0.16 - i * 0.12, 0.002, 1, 1, 0.5, 10); nest(bt);
+  nest(djc);   // the parts live in this sub-group, so it is kept (and merged on its own) instead of being flattened away
+  done(dj);
+  R.add('cs_sleeve', 'sleeve', sl, {}, { say: 'the sleeve' });
+  R.add('cs_cuff', 'cuff', cf, {}, { say: 'the cuff' });
+  R.add('cs_collar', 'collar', cl, {}, { say: 'the collar' });
+  R.add('cs_pocket', 'pocket', pk, {}, { say: 'the pocket' });
+  R.add('cs_button', 'button', bt, {}, { say: 'the buttons' });
+  R.add('cs_denim', 'denim', dj, {}, { say: 'the denim jacket' });
+  // sweatpants on a clip hanger: the waistband and the drawstring can be tapped
+  const sp = K.G(r, -5.6, 1.95, -1.75, PI / 2);
+  K.Bs(sp, 0.42, 0.02, 0.014, hangerM, 0, -0.03, 0); K.C(sp, 0.003, 0.003, 0.03, chromeM, 0, -0.01, 0, 5); K.T(sp, 0.02, 0.003, chromeM, 0, 0.04, 0, PI * 1.3, 0, 0);
+  for (const s of [-1, 1]) K.Bs(sp, 0.025, 0.05, 0.03, chromeM, s * 0.17, -0.06, 0);
+  const spc = K.G(sp, 0, -0.07, 0);
+  cut(spc, 'pants', SH.pants, heatherM, { d: 0.03 });
+  for (const s of [-1, 1]) K.Bs(spc, 0.1, 0.06, 0.032, M('#8a8c90', { r: 0.95 }), s * 0.18, -0.98, 0);
+  const wb = K.G(spc, 0, -0.075, 0.003); K.Bs(wb, 0.43, 0.075, 0.034, knit('wb', '#7f8186', [20, 3]), 0, 0, 0); nest(wb);
+  const ds = K.G(spc, 0, -0.04, 0.03);
+  for (const s of [-1, 1]) { const cd = K.C(ds, 0.004, 0.004, 0.2, whiteM, s * 0.018, -0.2, 0, 6); cd.rotation.z = s * 0.06; K.C(ds, 0.005, 0.005, 0.022, M('#cfd3d6', { mt: 0.6 }), s * 0.024, -0.215, 0, 6); }
+  K.T(ds, 0.012, 0.0035, whiteM, 0, -0.005, 0, PI * 2, 0, 0);
+  nest(ds);
+  nest(spc);
+  done(sp);
+  R.add('cs_waistband', 'waistband', wb, {}, { say: 'the waistband' });
+  R.add('cs_drawstring', 'drawstring', ds, { pull: A.once('Tighten the drawstring', (o, eng) => bob(eng, ds, 0.03, 2, 140), { s: 'zip' }) }, { say: 'the drawstring' });
+  R.add('cs_sweatpants', 'sweatpants', sp, {}, { say: 'the sweatpants' });
+  const lgM = gArt('leggings', '#1b1c20', g => { for (const s of [-1, 1]) line(g, [[s * 0.15, 0.05], [s * 0.12, 0.92]], '#5a5f6b', 0.01); }, { r: 0.4 });
+  const lg = K.G(r, -5.6, 1.95, -2.45, PI / 2);
+  K.Bs(lg, 0.36, 0.02, 0.014, hangerM, 0, -0.03, 0); K.T(lg, 0.02, 0.003, chromeM, 0, 0.04, 0, PI * 1.3, 0, 0); K.C(lg, 0.003, 0.003, 0.03, chromeM, 0, -0.01, 0, 5);
+  for (const s of [-1, 1]) K.Bs(lg, 0.025, 0.05, 0.03, chromeM, s * 0.14, -0.06, 0);
+  cut(K.G(lg, 0, -0.07, 0), 'leggings', SH.leggings, lgM, { d: 0.016 });
+  done(lg);
+  R.add('cs_leggings', 'leggings', lg, {}, { say: 'the leggings' });
+
+  // ---------- left wall, back: a pegboard with packs (drawings, not words, on the packs)
+  K.Bs(deco, 0.02, 1.1, 1.2, pat('peg', '#e8dfd0', (g) => { for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) circ(g, 8 + i * 16, 8 + j * 16, 2, '#b9ab93'); }, [8, 7], { r: 0.8 }), -5.98, 0.55, -3.5);
+  const pack = (id, word, say, z, y, bg, drawPic) => {
+    const g = K.G(r, -5.94, y, z, PI / 2);
+    rod(g, 0.004, 0.1, chromeM, 0, 0.17, 0.04, 'z', 5);
+    K.Bs(g, 0.2, 0.055, 0.006, M(bg, { r: 0.6 }), 0, 0.14, 0.06);
+    K.Bs(g, 0.19, 0.24, 0.04, art('pack-' + id, '#ffffff', (gg, w, h) => { rect(gg, 0, 0, w, 18, bg); rect(gg, 0, h - 14, w, 14, bg); drawPic(gg, w, h); }, { w: 96, h: 128 }), 0, -0.1, 0.06);
+    done(g);
+    return R.add(id, word, g, {}, { say });
+  };
+  pack('cs_underwear', 'underwear', 'the underwear', -3.05, 1.2, '#2f6fb0', (g, w) => { for (let i = 0; i < 3; i++) { g.fillStyle = ['#2f6fb0', '#9aa3ab', '#1b1c20'][i]; const y = 28 + i * 30; g.beginPath(); g.moveTo(22, y); g.lineTo(74, y); g.lineTo(66, y + 22); g.lineTo(52, y + 14); g.lineTo(44, y + 14); g.lineTo(30, y + 22); g.closePath(); g.fill(); rect(g, 22, y, 52, 5, '#ffffff'); } });
+  pack('cs_undershirt', 'undershirt', 'the undershirts', -3.5, 1.2, '#7a7f87', (g) => { g.fillStyle = '#f7f7f4'; g.strokeStyle = '#c8ccd0'; g.lineWidth = 2; g.beginPath(); g.moveTo(36, 30); g.lineTo(60, 30); g.lineTo(80, 44); g.lineTo(72, 56); g.lineTo(66, 50); g.lineTo(66, 104); g.lineTo(30, 104); g.lineTo(30, 50); g.lineTo(24, 56); g.lineTo(16, 44); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#d9dde0'; g.beginPath(); g.arc(48, 30, 9, 0, PI); g.fill(); });
+  pack('cs_tights', 'tights', 'the tights', -3.95, 1.2, '#8e3a5a', (g) => { g.fillStyle = '#2b2b33'; g.beginPath(); g.moveTo(40, 24); g.lineTo(58, 24); g.lineTo(56, 70); g.lineTo(54, 104); g.lineTo(70, 108); g.lineTo(70, 114); g.lineTo(44, 114); g.lineTo(44, 70); g.closePath(); g.fill(); rect(g, 36, 22, 26, 6, '#45454f'); });
+  const sockPic = (g, x, y, c) => { g.fillStyle = c; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 14, y); g.lineTo(x + 14, y + 44); g.quadraticCurveTo(x + 30, y + 46, x + 30, y + 56); g.quadraticCurveTo(x + 28, y + 64, x + 14, y + 62); g.lineTo(x + 4, y + 60); g.quadraticCurveTo(x - 2, y + 56, x, y + 48); g.closePath(); g.fill(); rect(g, x, y, 14, 8, '#ffffff'); rect(g, x, y + 8, 14, 2, c); };
+  pack('cs_socks', 'socks', 'the socks', -3.5, 0.78, '#3a7d44', (g) => { sockPic(g, 14, 30, '#e94f37'); sockPic(g, 40, 34, '#f6c544'); sockPic(g, 66, 30, '#3f88c5'); });
+
+  // ---------- fitting rooms (back left), the mirror, the tailor's table and the fabric
+  const partM = M('#e9e2d6', { r: 0.6 });
+  const fr = K.G(r, -5.3, 0, -4.9);
+  K.Bs(fr, 0.04, 2.2, 1.25, partM, -0.66, 0, 0); K.Bs(fr, 0.05, 2.2, 1.25, partM, 0.69, 0, 0); K.Bs(fr, 1.38, 2.2, 0.02, partM, 0, 0, -0.6);
+  K.Bs(fr, 1.38, 0.04, 1.25, partM, 0, 2.2, 0);
+  K.B(fr, 0.6, 0.06, 0.32, woodM, 0.25, 0.45, -0.42); for (const x of [0.0, 0.5]) K.B(fr, 0.04, 0.45, 0.04, blackM, x, 0, -0.42);
+  K.P(fr, 0.42, 1.2, K.m('#cfd8dc', { mt: 1, r: 0.06 }), -0.66 + 0.025, 1.15, -0.05, PI / 2);
+  K.RB(fr, 0.05, 0.05, 0.05, 0.015, chromeM, 0, 1.98, -0.58); K.T(fr, 0.025, 0.004, chromeM, 0, 1.98, -0.56, PI, 0, 0);
+  rod(fr, 0.012, 1.36, chromeM, 0, 2.18, 0.63);
+  const curtM = K.m('#ffffff', { map: K.tex.stripes('#2a6f73', '#24626a', [6, 1]), r: 0.95 });
+  const ct = K.G(fr, -0.67, 0.2, 0.63);
+  for (let i = 0; i < 7; i++) K.RB(ct, 0.205, 1.96, 0.035, 0.015, curtM, 0.1 + i * 0.195, 0, (i % 2) * 0.03);
+  nest(ct);
+  done(fr);
+  R.add('cs_curtains', 'curtains', ct, { open: A.power((v, ob, eng, opts) => { tw(eng, ct.scale, { x: v ? 0.16 : 1 }, 450, opts); }, { labels: ['Open the curtain', 'Close the curtain'], s: 'whoosh' }) }, { say: 'the curtain' });
+  const curtainOpen = () => R.objects.find(o => o.id === 'cs_curtains').st.open;
+  R.add('cs_fitting', 'fitting-room', fr, { try: A.once('Try on the dress', (o, eng) => { const d = R.objects.find(x => x.id === 'cs_dress'); if (eng && d) bob(eng, d.g, 0.05, 2, 160); }, { s: 'whoosh', needs: () => dressTaken && curtainOpen(), needsMsg: 'fitting' }) }, { say: 'the fitting room', front: V3(0.3, 0.3, 1) });
+  const fr2 = K.G(deco, -3.9, 0, -4.9);
+  K.Bs(fr2, 0.05, 2.2, 1.25, partM, 0.68, 0, 0); K.Bs(fr2, 1.38, 0.04, 1.25, partM, 0, 2.2, 0);
+  rod(fr2, 0.012, 1.36, chromeM, 0, 2.18, 0.63);
+  for (let i = 0; i < 7; i++) K.RB(fr2, 0.205, 1.96, 0.035, 0.015, curtM, -0.6 + i * 0.195, 0.2, 0.63 + (i % 2) * 0.03);
+  K.Bs(deco, 1.6, 0.26, 0.02, sign('fitting', 320, 52, '#1f3b57', '#ffffff', [['FITTING ROOMS', 28, 28]]), -4.6, 2.24, -4.25);
+  const mr = K.G(r, -2.85, 0, -5.28);
+  K.RB(mr, 0.66, 1.82, 0.06, 0.02, M('#b58a5c', { r: 0.45 }), 0, 0.05, 0);
+  const mrGlass = K.P(mr, 0.56, 1.7, K.m('#ffffff', { map: K.canvasTex('cs-mirror', 64, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#dfe8ec'); gr.addColorStop(0.45, '#f7fbfc'); gr.addColorStop(0.55, '#c9d6dc'); gr.addColorStop(1, '#e8eff2'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }), mt: 0.6, r: 0.08, e: '#ffffff', ei: 0 }), 0, 0.96, 0.032);
+  for (const s of [-1, 1]) { const lgm = K.B(mr, 0.04, 0.3, 0.04, M('#b58a5c'), s * 0.25, 0, -0.12); lgm.rotation.x = 0.4; }
+  K.merge(mr, [mrGlass]);
+  R.add('cs_mirror', 'mirror', mr, { look: A.once('Look in the mirror', (o, eng) => { if (!eng) return; mrGlass.material.emissiveIntensity = 0.35; setTimeout(() => { mrGlass.material.emissiveIntensity = 0; }, 700); }, { s: 'chime' }) }, { say: 'the mirror', focus: mrGlass });
+  // tailor's table: pants with a pinned hem, pincushion, tape measure, scissors
+  const tt = K.G(deco, -1.85, 0, -4.75);
+  K.B(tt, 1.2, 0.04, 0.6, woodM, 0, 0.74, 0); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) K.B(tt, 0.04, 0.74, 0.04, blackM, a * 0.56, 0, b * 0.26);
+  const TT = 0.78;
+  const khakiM = K.m('#ffffff', { map: K.tex.noise('#c8b48a', [6, 6], 0.06), r: 0.9 });
+  const pn = K.G(r, -1.85, TT + 0.012, -4.72);
+  const pnc = K.G(pn, 0.45, 0, 0); pnc.rotation.set(-PI / 2, 0, -PI / 2); cut(pnc, 'pants', SH.pants, khakiM, { d: 0.02, s: 0.92 });
+  const hm = K.G(pn, -0.46, 0.012, 0);
+  for (const s of [-1, 1]) K.Bs(hm, 0.06, 0.008, 0.19, khakiM, 0, 0, s * 0.13);
+  for (let i = 0; i < 6; i++) { const pinx = K.C(hm, 0.0018, 0.0018, 0.07, silverM, -0.0, 0.012, -0.21 + i * 0.07 + (i > 2 ? 0.06 : 0), 5); pinx.rotation.z = PI / 2; K.S(hm, 0.006, M(['#d6312a', '#f1c232', '#3f88c5'][i % 3]), -0.035, 0.012, -0.21 + i * 0.07 + (i > 2 ? 0.06 : 0), 1, 1, 1, 6); }
+  nest(hm);
+  done(pn);
+  R.add('cs_hem', 'hem', hm, {}, { say: 'the hem', front: V3(0.25, 1, 0.45) });
+  R.add('cs_pants', 'pants', pn, {}, { say: 'the pants', front: V3(0.1, 1, 0.3) });
+  const pc = K.G(r, -1.55, TT, -4.98);
+  K.S(pc, 0.06, M('#d6312a', { r: 0.7 }), 0, 0.045, 0, 1, 0.75, 1, 14); K.C(pc, 0.008, 0.015, 0.02, M('#3f8a3a'), 0, 0.085, 0, 6);
+  for (let i = 0; i < 7; i++) { const a = i * 0.9, pg = K.G(pc, Math.cos(a) * 0.03, 0.07, Math.sin(a) * 0.03); pg.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5); K.C(pg, 0.0015, 0.0015, 0.05, silverM, 0, 0, 0, 4); K.S(pg, 0.006, M(['#f1c232', '#3f88c5', '#ffffff', '#7b3fa0'][i % 4]), 0, 0.05, 0, 1, 1, 1, 6); }
+  done(pc);
+  R.add('cs_pin', 'pin', pc, {}, { say: 'the pins' });
+  const tm = K.G(r, -2.2, TT, -4.98);
+  K.C(tm, 0.05, 0.05, 0.03, M('#f1c232', { r: 0.4 }), 0, 0, 0, 18); K.C(tm, 0.02, 0.02, 0.032, M('#2f2f31'), 0, 0, 0, 10);
+  K.Bs(tm, 0.3, 0.002, 0.016, art('tape', '#fff3a0', (g, w, h) => { for (let i = 0; i < 30; i++) rect(g, i * 8, 0, 1, i % 2 ? 6 : 10, '#2b2b2b'); }, { w: 240, h: 16 }), 0.18, 0, 0.03);
+  done(tm);
+  R.add('cs_tape', 'tape-measure', tm, {}, { say: 'the tape measure', front: V3(0.2, 1, 0.6) });
+  const sc = K.G(r, -2.25, TT, -4.62, 0.6);
+  for (const s of [-1, 1]) { const bl2 = K.Bs(sc, 0.15, 0.004, 0.016, silverM, 0.06, 0, 0); bl2.rotation.y = s * 0.12; const hd = K.T(sc, 0.025, 0.007, M('#d6312a', { r: 0.4 }), -0.05, 0.005, s * 0.025, PI * 2, PI / 2, 0); hd.scale.set(1, 1.4, 1); }
+  done(sc);
+  R.add('cs_scissors', 'scissors', sc, {}, { say: 'the scissors', front: V3(0.2, 1, 0.5) });
+  const fb = K.G(r, -0.95, 0, -5.12);
+  K.C(fb, 0.24, 0.22, 0.4, K.m('#ffffff', { map: K.tex.stripes('#b88a54', '#a77a46', [8, 1]), r: 0.9 }), 0, 0, 0, 18, true); K.C(fb, 0.22, 0.22, 0.01, M('#a77a46'), 0, 0.01, 0, 16);
+  [[K.m('#ffffff', { map: K.tex.stripes('#e9d8c3', '#d8c2a6', [10, 1]), r: 0.95 }), -0.08, -0.06, 0.08], [plaidM, 0.09, -0.05, -0.1], [M('#2a8c8c', { r: 0.95 }), 0.0, 0.1, 0.05], [denimM, -0.1, 0.08, -0.06], [polkaM, 0.1, 0.09, 0.1]].forEach(([mat, x, z, t]) => {
+    const roll = K.G(fb, x, 0.02, z); roll.rotation.set(t, 0, -t * 0.8); K.C(roll, 0.06, 0.06, 1.15, mat, 0, 0, 0, 14); K.C(roll, 0.015, 0.015, 1.17, M('#d8c7a8'), 0, -0.01, 0, 6);
+  });
+  done(fb);
+  R.add('cs_fabric', 'fabric', fb, {}, { say: 'the fabric' });
+  const ck = K.G(r, -2.85, 2.42, -5.47);
+  K.C(ck, 0.17, 0.17, 0.03, K.m('#ffffff', { map: K.canvasTex('cs-clock', 128, 128, (g) => { circ(g, 64, 64, 62, '#fdfaf2'); g.fillStyle = '#2b2b2b'; for (let i = 0; i < 12; i++) { const a = i * PI / 6; g.fillRect(64 + Math.sin(a) * 50 - 2, 64 - Math.cos(a) * 50 - 5, 4, 10); } g.strokeStyle = '#2b2b2b'; g.lineCap = 'round'; g.lineWidth = 6; g.beginPath(); g.moveTo(64, 64); g.lineTo(84, 50); g.stroke(); g.lineWidth = 4; g.beginPath(); g.moveTo(64, 64); g.lineTo(62, 20); g.stroke(); circ(g, 64, 64, 5, '#1f3b57'); }), r: 0.4 }), 0, 0, 0.02, 24).rotation.x = PI / 2;
+  K.T(ck, 0.17, 0.014, M('#1f3b57', { r: 0.4 }), 0, 0, 0.03, PI * 2, 0, 0);
+  done(ck);
+  R.add('cs_clock', 'clock', ck, {}, { say: 'the clock' });
+
+  // ---------- kids' corner (back wall): onesie, footies, overalls, tracksuit, pajamas, a raincoat on a hook
+  rod(deco, 0.012, 1.9, chromeM, 0.4, 1.38, -5.2);
+  for (const x of [-0.53, 1.33]) K.Bs(deco, 0.03, 0.03, 0.32, chromeM, x, 1.37, -5.35);
+  K.Bs(deco, 1.2, 0.28, 0.02, sign('kids', 240, 56, '#f5f2ed', '#e07a1f', [['KIDS', 34, 30]]), 0.4, 1.95, -5.48);
+  const KR = (x, build, o) => hang(x, 1.4, -5.2, 0, build, { hw: 0.28, ...o });
+  const onM = gArt('onesie', '#f7d6e0', g => { for (let i = 0; i < 6; i++) { g.fillStyle = '#f4b400'; g.beginPath(); g.ellipse(-0.06 + (i % 3) * 0.06, 0.12 + Math.floor(i / 3) * 0.1, 0.018, 0.013, 0, 0, PI * 2); g.fill(); dot(g, -0.045 + (i % 3) * 0.06, 0.112 + Math.floor(i / 3) * 0.1, 0.009, '#f4b400'); dot(g, -0.042 + (i % 3) * 0.06, 0.112 + Math.floor(i / 3) * 0.1, 0.003, '#222222'); } for (const x of [-0.02, 0, 0.02]) dot(g, x, 0.38, 0.005, '#ffffff'); });
+  const on = KR(-0.35, c => cut(c, 'onesie', SH.onesie, onM));
+  done(on);
+  R.add('cs_onesie', 'onesie', on, {}, { say: 'the onesie' });
+  const ftM = gArt('footies', '#8fc1e3', g => { for (let i = 0; i < 14; i++) { const x = ((i * 29) % 30) / 100 - 0.15, y = 0.08 + ((i * 41) % 52) / 100; g.fillStyle = '#ffffff'; g.font = '0.05px sans-serif'; dot(g, x, y, 0.012, '#fff7c2'); } line(g, [[0, 0.03], [0, 0.4]], '#d0d6db', 0.008); });
+  const ft = KR(0.02, c => { cut(c, 'footies', SH.footies, ftM); for (const s of [-1, 1]) K.Bs(c, 0.13, 0.045, 0.028, M('#5b8fc9', { r: 0.9 }), s * 0.1, -0.665, 0); });
+  done(ft);
+  R.add('cs_footies', 'footies', ft, {}, { say: 'the footies' });
+  const ov = KR(0.39, c => { cut(c, 'bib', SH.bib, denimM); for (const s of [-1, 1]) { const st = K.Bs(c, 0.025, 0.15, 0.022, denimM, s * 0.075, -0.13, 0.004); st.rotation.z = s * 0.25; K.S(c, 0.011, goldM, s * 0.08, -0.13, 0.016, 1, 1, 0.5, 8); } K.Bs(c, 0.08, 0.07, 0.012, denimM, 0, -0.26, 0.016); }, { hw: 0.22 });
+  done(ov);
+  R.add('cs_overalls', 'overalls', ov, {}, { say: 'the overalls' });
+  const tsM = gArt('track', '#c0392b', g => { for (const s of [-1, 1]) { line(g, [[s * 0.215, 0.05], [s * 0.3, 0.6]], '#ffffff', 0.012); line(g, [[s * 0.2, 0.05], [s * 0.285, 0.6]], '#ffffff', 0.006); } line(g, [[0, 0.07], [0, 0.7]], '#e8e8e8', 0.01); });
+  const tpM = gArt('trackp', '#c0392b', g => { for (const s of [-1, 1]) line(g, [[s * 0.205, 0.0], [s * 0.225, 0.98]], '#ffffff', 0.02); });
+  const ts = KR(0.76, c => { cut(c, 'pants', SH.pants, tpM, { s: 0.52, y: -0.3, z: -0.012 }); cut(c, 'long', SH.long, tsM, { s: 0.6 }); });
+  done(ts);
+  R.add('cs_tracksuit', 'tracksuit', ts, {}, { say: 'the tracksuit' });
+  const pjM = gArt('pj', '#36507a', g => { g.fillStyle = '#f4d35e'; for (let i = 0; i < 18; i++) { const x = ((i * 37) % 60) / 100 - 0.3, y = 0.06 + ((i * 53) % 92) / 100; g.beginPath(); for (let k = 0; k < 10; k++) { const a = k * PI / 5, rr = k % 2 ? 0.008 : 0.02; g.lineTo(x + Math.sin(a) * rr, y - Math.cos(a) * rr); } g.fill(); } });
+  const pj = KR(1.13, c => { cut(c, 'pants', SH.pants, pjM, { s: 0.5, y: -0.28, z: -0.012 }); cut(c, 'tee', SH.tee, pjM, { s: 0.6 }); });
+  done(pj);
+  R.add('cs_pajamas', 'pajamas', pj, {}, { say: 'the pajamas' });
+  const hk = K.G(r, 1.62, 1.5, -5.48);
+  K.RB(hk, 0.04, 0.06, 0.02, 0.008, M('#b58a5c'), 0, -0.03, 0); const hkp = K.C(hk, 0.007, 0.007, 0.08, chromeM, 0, 0, 0.04, 6); hkp.rotation.x = PI / 2 - 0.4;
+  done(hk);
+  R.add('cs_hook', 'hook', hk, {}, { say: 'the hook' });
+  const rcM = gArt('rain', '#f4c430', g => { line(g, [[0, 0.07], [0, 0.7]], '#d4a514', 0.01); for (let i = 0; i < 4; i++) dot(g, 0.025, 0.14 + i * 0.13, 0.012, '#1f3b57'); }, { r: 0.35 });
+  const rc = K.G(r, 1.62, 1.47, -5.4);
+  const rcc = K.G(rc, 0, -0.05, 0); cut(rcc, 'long', SH.long, rcM, { s: 0.65, d: 0.03 });
+  K.S(rcc, 0.1, M('#f4c430', { r: 0.35 }), 0, 0.02, -0.03, 1, 0.8, 0.6, 12);
+  done(rc);
+  R.add('cs_raincoat', 'raincoat', rc, {}, { say: 'the raincoat' });
+
+  // ---------- the counter (back right): jewelry case, card machine, ribbon, register, bags; signs on the wall
+  const cnt = K.G(r, 3.2, 0, -4.1);
+  K.B(cnt, 1.5, 0.92, 0.6, woodM, 0.45, 0, 0); K.B(cnt, 1.55, 0.04, 0.64, whiteM, 0.45, 0.92, 0);
+  K.B(cnt, 0.9, 0.62, 0.6, whiteM, -0.75, 0, 0);
+  K.B(cnt, 0.9, 0.02, 0.58, velvetM, -0.75, 0.62, 0);
+  for (const x of [-1.19, -0.31]) K.B(cnt, 0.02, 0.3, 0.6, chromeM, x, 0.62, 0);
+  const caseGlass = K.B(cnt, 0.9, 0.3, 0.6, glassM, -0.75, 0.62, 0); caseGlass.castShadow = false; caseGlass.userData.keep = true;
+  done(cnt);
+  R.add('cs_counter', 'counter', cnt, {}, { say: 'the counter' });
+  const CT = 0.96, JY = 0.64, JX = 2.45;
+  const nk = K.G(r, JX - 0.27, JY, -4.15);
+  K.C(nk, 0.05, 0.06, 0.02, velvetM, 0, 0, 0, 14); K.C(nk, 0.015, 0.02, 0.12, velvetM, 0, 0.02, 0, 10); K.S(nk, 0.065, velvetM, 0, 0.16, 0, 1, 0.55, 0.6, 14);
+  const chain = K.T(nk, 0.055, 0.0025, goldM, 0, 0.13, 0.03, PI * 2, 0.35, 0); chain.scale.set(1, 1.15, 1);
+  K.S(nk, 0.012, M('#3f88c5', { r: 0.1, mt: 0.2 }), 0, 0.075, 0.05, 1, 1.2, 0.6, 10);
+  done(nk);
+  R.add('cs_necklace', 'necklace', nk, {}, { say: 'the necklace' });
+  const bc = K.G(r, JX - 0.05, JY, -4.2);
+  K.C(bc, 0.028, 0.028, 0.06, velvetM, 0, 0, 0, 14); K.T(bc, 0.035, 0.005, silverM, 0, 0.045, 0, PI * 2, PI / 2 - 0.25, 0);
+  for (let i = 0; i < 6; i++) { const a = i * PI / 3; K.S(bc, 0.007, M(['#e94f37', '#f6c544', '#3f88c5'][i % 3], { r: 0.3 }), Math.cos(a) * 0.036, 0.045 + Math.sin(a) * 0.009, Math.sin(a) * 0.036, 1, 1, 1, 6); }
+  done(bc);
+  R.add('cs_bracelet', 'bracelet', bc, {}, { say: 'the bracelet' });
+  const rg = K.G(r, JX + 0.15, JY, -4.05);
+  K.RB(rg, 0.06, 0.04, 0.06, 0.008, M('#7b2f2a', { r: 0.7 }), 0, 0, 0); const lid = K.RB(rg, 0.06, 0.035, 0.012, 0.005, M('#7b2f2a', { r: 0.7 }), 0, 0.04, -0.03); lid.rotation.x = -0.35;
+  K.RB(rg, 0.05, 0.008, 0.05, 0.004, M('#f6efe4'), 0, 0.034, 0);
+  K.T(rg, 0.012, 0.0025, goldM, 0, 0.055, 0, PI * 2, 0, 0); K.S(rg, 0.006, M('#eaf6ff', { r: 0.02, mt: 0.1 }), 0, 0.068, 0, 1, 1, 1, 8);
+  done(rg);
+  R.add('cs_ring', 'ring', rg, {}, { say: 'the ring' });
+  const er = K.G(r, JX + 0.32, JY, -4.15);
+  K.Bs(er, 0.08, 0.1, 0.01, velvetM, 0, 0, 0).rotation.x = -0.2;
+  for (const s of [-1, 1]) { K.T(er, 0.008, 0.0016, goldM, s * 0.022, 0.08, 0.01, PI * 2, 0, 0); K.S(er, 0.009, M('#f2f2f2', { r: 0.15 }), s * 0.022, 0.06, 0.012, 1, 1.3, 0.6, 8); }
+  done(er);
+  R.add('cs_earrings', 'earrings', er, {}, { say: 'the earrings' });
+  const wt = K.G(r, JX - 0.15, JY, -3.95);
+  K.C(wt, 0.022, 0.022, 0.05, velvetM, 0, 0, 0, 12); const face = K.C(wt, 0.022, 0.022, 0.01, K.m('#ffffff', { map: K.canvasTex('cs-watch', 32, 32, (g) => { circ(g, 16, 16, 16, '#fdfaf2'); g.strokeStyle = '#222'; g.lineWidth = 2; g.beginPath(); g.moveTo(16, 16); g.lineTo(16, 5); g.moveTo(16, 16); g.lineTo(24, 18); g.stroke(); }), r: 0.3 }), 0, 0.07, 0.03, 16); face.rotation.x = PI / 2 - 0.3;
+  K.T(wt, 0.03, 0.007, M('#4a2c1d', { r: 0.6 }), 0, 0.055, 0.0, PI * 2, 0, 0);
+  done(wt);
+  R.add('cs_watch', 'watch', wt, {}, { say: 'the watch' });
+  // card machine and receipt
+  const rd = K.G(r, 3.05, CT, -3.92);
+  K.C(rd, 0.05, 0.06, 0.02, M('#3a3f44'), 0, 0, 0, 12);
+  const term = K.G(rd, 0, 0.07, 0); term.rotation.x = -0.6;
+  K.RB(term, 0.09, 0.15, 0.035, 0.012, M('#24292e', { r: 0.4 }), 0, 0, 0);
+  const rdScr = screenTex(K, 'cs-pay', 128, 96, (g, w, h, ok) => { rect(g, 0, 0, w, h, ok ? '#1f8a43' : '#0f2a3d'); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.font = font(ok ? 22 : 18, 800); g.fillText(ok ? 'APPROVED' : 'TAP / INSERT', w / 2, ok ? 56 : 42); if (!ok) { g.font = font(28); g.fillText('$64.90', w / 2, 76); } });
+  rdScr.draw(false);
+  const rdP = K.P(term, 0.075, 0.055, K.m('#ffffff', { map: rdScr.tex, basic: true }), 0, 0.11, 0.019);
+  for (let i = 0; i < 9; i++) K.B(term, 0.017, 0.011, 0.005, M('#c9cfd4'), -0.024 + (i % 3) * 0.024, 0.015 + Math.floor(i / 3) * 0.017, 0.018);
+  term.userData.keep = true; K.merge(term, [rdP]);
+  done(rd);
+  R.add('cs_reader', 'card-machine', rd, { pay: A.once('Pay with your card', () => { rdScr.draw(true); setTimeout(() => rdScr.draw(false), 2500); }, { s: 'beep', reset: () => rdScr.draw(false) }) }, { say: 'the card machine' });
+  const rcp = K.G(r, 3.25, CT, -3.95, 0.25);
+  K.Bs(rcp, 0.08, 0.002, 0.16, art('receipt', '#fdfcf7', (g, w, h) => { g.fillStyle = '#333'; g.font = font(9); g.textAlign = 'center'; g.fillText('MAPLE & CO.', w / 2, 14); for (let i = 0; i < 7; i++) rect(g, 8, 24 + i * 12, 24 + ((i * 13) % 20), 3, '#555'); for (let i = 0; i < 7; i++) rect(g, w - 22, 24 + i * 12, 14, 3, '#555'); rect(g, 8, 112, w - 16, 2, '#333'); }, { w: 64, h: 128 }), 0, 0, 0);
+  done(rcp);
+  R.add('cs_receipt', 'receipt', rcp, {}, { say: 'the receipt', front: V3(0.1, 1, 0.35) });
+  // ribbon spool and a gift box that gets wrapped
+  const rb = K.G(r, 3.5, CT, -4.05);
+  const ribM = M('#c0392b', { r: 0.35 });
+  const spool = K.G(rb, -0.12, 0, 0.05); K.C(spool, 0.05, 0.05, 0.035, ribM, 0, 0, 0, 18); K.C(spool, 0.055, 0.055, 0.004, M('#e9e2d6'), 0, 0.035, 0, 18); K.C(spool, 0.055, 0.055, 0.004, M('#e9e2d6'), 0, 0, 0, 18);
+  K.Bs(rb, 0.12, 0.002, 0.022, ribM, -0.02, 0, 0.06);
+  K.RB(rb, 0.16, 0.1, 0.12, 0.006, M('#f6efe4', { r: 0.6 }), 0.1, 0, -0.03);
+  const bow = K.G(rb, 0.1, 0, -0.03);
+  K.Bs(bow, 0.165, 0.103, 0.022, ribM, 0, 0, 0); K.Bs(bow, 0.022, 0.103, 0.125, ribM, 0, 0, 0);
+  for (const s of [-1, 1]) { const lp2 = K.T(bow, 0.025, 0.008, ribM, s * 0.025, 0.115, 0, PI * 2, 0, 0); lp2.scale.set(1, 0.6, 1); }
+  bow.visible = false; bow.userData.keep = true; K.merge(bow, [], { vc: true });
+  done(rb);
+  R.add('cs_ribbon', 'ribbon', rb, { wrap: A.once('Wrap the gift with a ribbon', (o, eng, opts) => { bow.visible = true; if (eng && !opts?.instant) bob(eng, bow, 0.03, 1, 140); }, { s: 'whoosh', reset: () => { bow.visible = false; } }) }, { say: 'the ribbon' });
+  // register
+  const reg = K.G(r, 3.95, CT, -4.25);
+  const regScr = screenTex(K, 'cs-reg', 256, 160, (g, w, h) => { rect(g, 0, 0, w, h, '#0f2a3d'); g.fillStyle = '#7fe0a7'; g.font = font(24, 700); g.textAlign = 'left'; g.fillText('Dress (M)    $49.90', 14, 40); g.fillText('Beanie        $15.00', 14, 76); g.fillStyle = '#ffffff'; g.fillText('TOTAL        $64.90', 14, 124); });
+  regScr.draw();
+  K.B(reg, 0.36, 0.1, 0.3, M('#2f363d', { r: 0.5 }), 0, 0, 0);
+  const rdrw = K.G(reg); K.B(rdrw, 0.32, 0.07, 0.27, M('#3d454d'), 0, 0.012, 0); K.B(rdrw, 0.1, 0.02, 0.01, chromeM, 0, 0.04, 0.135); rdrw.userData.keep = true; K.merge(rdrw);
+  K.C(reg, 0.018, 0.018, 0.2, M('#2f363d'), 0, 0.1, 0, 8);
+  const rs = K.G(reg, 0, 0.36, 0, 0); K.B(rs, 0.3, 0.2, 0.03, M('#20262b'), 0, 0, 0); K.P(rs, 0.27, 0.17, K.m('#ffffff', { map: regScr.tex, basic: true }), 0, 0.1, 0.016); rs.userData.keep = true;
+  done(reg);
+  R.add('cs_register', 'cash-register', reg, { open: A.slide(rdrw, 'z', 0.18, { labels: ['Open the cash register', 'Close the cash register'], s: 'ding' }) }, { say: 'the cash register' });
+  // shopping bags with the store's name
+  const bg = K.G(r, 4.25, CT, -3.98);
+  const bagOne = (p, x, z, c) => { const g = K.G(p, x, 0, z); K.Bs(g, 0.2, 0.26, 0.1, sign('bag' + c, 100, 130, c, '#ffffff', [['MAPLE', 18, 60], ['& CO.', 14, 82, 600]]), 0, 0, 0); for (const s of [-1, 1]) { const hd = K.T(g, 0.04, 0.004, M('#1b1c20'), 0, 0.26, s * 0.03, PI, 0, 0); hd.rotation.y = 0; } return g; };
+  const bag1 = bagOne(bg, 0, 0, '#1f3b57'); bagOne(bg, 0.06, -0.12, '#c9a27a');
+  bag1.userData.keep = true; K.merge(bag1);
+  done(bg);
+  R.add('cs_bag', 'bag', bg, { take: A.take(bag1, V3(-0.15, 0, 0.17), { labels: ['Take your shopping bag', 'Put the bag back'], s: 'whoosh' }) }, { say: 'the shopping bags' });
+  const tc = K.G(r, 4.75, 0, -4.75);
+  K.C(tc, 0.16, 0.13, 0.4, M('#2f3e4e', { r: 0.5 }), 0, 0, 0, 16, true); K.C(tc, 0.13, 0.13, 0.01, M('#2f3e4e'), 0, 0.01, 0, 14);
+  done(tc);
+  R.add('cs_trash', 'trash-can', tc, {}, { say: 'the trash can' });
+  const sg = K.G(r, 3.2, 2.42, -5.47);
+  K.Bs(sg, 2.3, 0.62, 0.04, sign('store', 460, 124, '#1f3b57', '#f4e7c9', [['MAPLE & CO.', 52, 52], ['CLOTHING · SHOES · ACCESSORIES', 18, 98, 600]]), 0, 0, 0);
+  done(sg);
+  R.add('cs_sign', 'clothing-store', sg, {}, { say: 'the store sign' });
+  const rt = K.G(r, 5.0, 1.75, -5.47);
+  K.Bs(rt, 0.8, 0.42, 0.03, sign('returns', 200, 105, '#ffffff', '#1f3b57', [['RETURNS', 26, 30], ['& EXCHANGES', 18, 58, 700], ['→', 30, 88]], g => { rect(g, 0, 0, 200, 6, '#c9a27a'); }), 0, 0, 0);
+  done(rt);
+  R.add('cs_returns', 'return', rt, { ask: A.once('Ask to exchange the sweater', (o, eng) => { if (eng) wiggle(eng, rt, 'z', 0.06, 2, 120); }, { s: 'ding' }) }, { say: 'the returns sign' });
+
+  // ---------- right wall (men): suit, leather jacket, plaid shirt, fleece, windbreaker; ties and belts
+  rod(deco, 0.014, 3.6, chromeM, 5.62, 1.9, 1.7, 'z');
+  for (const z of [3.5, -0.1]) K.Bs(deco, 0.36, 0.03, 0.03, chromeM, 5.8, 1.89, z);
+  K.Bs(deco, 1.4, 0.3, 0.02, sign('men', 280, 60, '#f5f2ed', '#1f3b57', [['MEN', 36, 32]]), 5.97, 2.4, 1.7).rotation.y = -PI / 2;
+  const RW = (z, build, o) => hang(5.6, 1.92, z, -PI / 2, build, o);
+  const suitM = gArt('suit', '#1f2d4a', g => {
+    g.fillStyle = '#f7f7f4'; g.beginPath(); g.moveTo(-0.075, 0.0); g.lineTo(0.075, 0.0); g.lineTo(0, 0.3); g.closePath(); g.fill();
+    g.fillStyle = '#b3262b'; g.beginPath(); g.moveTo(-0.018, 0.035); g.lineTo(0.018, 0.035); g.lineTo(0.024, 0.24); g.lineTo(0, 0.28); g.lineTo(-0.024, 0.24); g.closePath(); g.fill(); rect(g, -0.02, 0.02, 0.04, 0.025, '#8f1f24');
+    line(g, [[-0.08, 0], [-0.13, 0.12], [-0.02, 0.32]], '#141f36', 0.012); line(g, [[0.08, 0], [0.13, 0.12], [0.02, 0.32]], '#141f36', 0.012);
+    line(g, [[0, 0.3], [0, 0.7]], '#141f36', 0.006); dot(g, 0.012, 0.38, 0.01, '#0d1526'); dot(g, 0.012, 0.48, 0.01, '#0d1526');
+    rect(g, -0.17, 0.45, 0.08, 0.012, '#141f36'); rect(g, 0.09, 0.45, 0.08, 0.012, '#141f36'); rect(g, 0.11, 0.2, 0.06, 0.01, '#141f36');
+  }, { r: 0.6 });
+  const su = RW(3.15, c => { cut(c, 'long', SH.long, suitM, { d: 0.024 }); K.Bs(c, 0.36, 0.16, 0.03, M('#1f2d4a', { r: 0.6 }), 0, -0.86, -0.02); K.Bs(c, 0.4, 0.02, 0.03, hangerM, 0, -0.71, -0.02); }, { hw: 0.46 });
+  done(su);
+  R.add('cs_suit', 'suit', su, {}, { say: 'the suit' });
+  const ljM = gArt('leather', '#3f2518', g => {
+    line(g, [[0.05, 0.06], [-0.04, 0.3], [0.04, 0.68]], '#c7ccd1', 0.008);
+    g.fillStyle = '#2a1810'; g.beginPath(); g.moveTo(-0.08, 0); g.lineTo(-0.16, 0.08); g.lineTo(-0.06, 0.2); g.lineTo(-0.02, 0.04); g.closePath(); g.fill(); g.beginPath(); g.moveTo(0.08, 0); g.lineTo(0.17, 0.09); g.lineTo(0.08, 0.16); g.lineTo(0.03, 0.05); g.closePath(); g.fill();
+    rect(g, -0.2, 0.62, 0.4, 0.05, '#2a1810'); line(g, [[-0.16, 0.42], [-0.08, 0.38]], '#c7ccd1', 0.005);
+  }, { r: 0.38 });
+  const lj = RW(2.5, c => cut(c, 'long', SH.long, ljM, { d: 0.026, s: 0.97 }));
+  done(lj);
+  R.add('cs_leather', 'leather', lj, {}, { say: 'the leather jacket' });
+  const plM = gArt('plaidshirt', '#b3262b', g => {
+    for (let i = -6; i < 7; i++) { g.globalAlpha = 0.5; rect(g, i * 0.08, 0, 0.03, 1, '#1f2a44'); rect(g, -0.5, i * 0.08 + 0.5, 1, 0.03, '#1f2a44'); g.globalAlpha = 0.8; rect(g, i * 0.08 + 0.05, 0, 0.004, 1, '#f2d64b'); rect(g, -0.5, i * 0.08 + 0.55, 1, 0.004, '#f2d64b'); }
+    g.globalAlpha = 1; line(g, [[0, 0.09], [0, 0.7]], 'rgba(0,0,0,0.25)', 0.006); for (let i = 0; i < 6; i++) dot(g, 0, 0.13 + i * 0.1, 0.008, '#f2efe8');
+    g.fillStyle = '#8f1f24'; g.beginPath(); g.moveTo(-0.08, 0); g.lineTo(0, 0.08); g.lineTo(-0.1, 0.11); g.closePath(); g.fill(); g.beginPath(); g.moveTo(0.08, 0); g.lineTo(0, 0.08); g.lineTo(0.1, 0.11); g.closePath(); g.fill();
+  });
+  const pl = RW(1.85, c => cut(c, 'long', SH.long, plM));
+  done(pl);
+  R.add('cs_plaid', 'plaid', pl, {}, { say: 'the plaid shirt' });
+  const flM = K.m('#ffffff', { map: K.canvasTex('cs-g-fleece', 256, 256, (g, w, h) => { rect(g, 0, 0, w, h, '#6f8b78'); for (let i = 0; i < 2600; i++) { g.fillStyle = K.rnd() > 0.5 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)'; g.fillRect(K.rnd() * w, K.rnd() * h, 2, 2); } g.save(); g.scale(w, h); g.translate(0.5, 0); line(g, [[0, 0.03], [0, 0.7]], '#2f3b33', 0.012); rect(g, -0.09, 0, 0.18, 0.06, '#5d7766'); g.restore(); }), r: 1 });
+  flM.map.offset.set(0.5, 1);
+  const fl = RW(1.2, c => cut(c, 'long', SH.long, flM, { d: 0.03, b: 0.012 }));
+  done(fl);
+  R.add('cs_fleece', 'fleece', fl, {}, { say: 'the fleece jacket' });
+  const wbM = gArt('wind', '#2f6fb0', g => { rect(g, -0.5, 0, 1, 0.24, '#f4c430'); rect(g, -0.5, 0.48, 1, 0.3, '#1f3b57'); line(g, [[0, 0.07], [0, 0.7]], '#dfe3e6', 0.01); rect(g, -0.18, 0.3, 0.07, 0.008, '#1b2c45'); }, { r: 0.35 });
+  const wbk = RW(0.55, c => { cut(c, 'long', SH.long, wbM, { d: 0.022 }); K.S(c, 0.095, M('#f4c430', { r: 0.35 }), 0, 0.0, -0.035, 1.2, 0.75, 0.6, 12); });
+  done(wbk);
+  R.add('cs_windbreaker', 'windbreaker', wbk, {}, { say: 'the windbreaker' });
+  // tie rack and belt hooks
+  const tr = K.G(r, 5.93, 1.55, -0.3, -PI / 2);
+  K.Bs(tr, 0.5, 0.04, 0.05, M('#b58a5c'), 0, 0, 0.0);
+  ['#b3262b', '#1f3b57', '#2a8c8c', '#7b3fa0', '#f4c430'].forEach((c, i) => {
+    const tg = K.G(tr, -0.2 + i * 0.1, 0.0, 0.04);
+    const tM = gArt('tie' + i, c, g => { for (let k = 0; k < 9; k++) line(g, [[-0.1, 0.1 + k * 0.08], [0.1, 0.02 + k * 0.08]], 'rgba(255,255,255,0.3)', 0.01); });
+    cut(tg, 'tie', sym([[0, 0.0], [0.016, 0.0], [0.02, -0.04], [0.016, -0.06], [0.04, -0.48], [0, -0.53]]), tM, { d: 0.006, b: 0.003 });
+  });
+  done(tr);
+  R.add('cs_tie', 'tie', tr, {}, { say: 'the ties' });
+  const bh = K.G(r, 5.93, 1.55, -0.92, -PI / 2);
+  K.Bs(bh, 0.4, 0.035, 0.04, M('#b58a5c'), 0, 0, 0);
+  [['#4a2c1d', -0.12], ['#1b1c20', 0.0], ['#8a5a33', 0.12]].forEach(([c, x]) => {
+    const g = K.G(bh, x, 0, 0.04); rod(g, 0.004, 0.03, chromeM, 0, 0, 0, 'z', 5);
+    K.Bs(g, 0.032, 0.62, 0.005, M(c, { r: 0.4 }), 0, -0.64, 0.012);
+    K.Bs(g, 0.046, 0.05, 0.007, goldM, 0, -0.06, 0.015); K.Bs(g, 0.034, 0.038, 0.009, M(c, { r: 0.4 }), 0, -0.054, 0.016);
+    for (let k = 0; k < 4; k++) K.C(g, 0.003, 0.003, 0.01, M('#1b1c20'), 0, -0.16 - k * 0.04, 0.016, 5).rotation.x = PI / 2;
+  });
+  done(bh);
+  R.add('cs_belt', 'belt', bh, {}, { say: 'the belts' });
+
+  // ---------- shoe wall (right, back): shelves with shoes, high heels, sneakers, boots, sandals, flip-flops, insoles
+  const sw0 = K.G(deco, 5.78, 0, -3.4);
+  K.B(sw0, 0.38, 2.2, 0.02, woodM, 0, 0, -1.82); K.B(sw0, 0.38, 2.2, 0.02, woodM, 0, 0, 1.82);
+  for (const z of [-0.9, 0, 0.9]) K.B(sw0, 0.38, 2.2, 0.02, woodM, 0, 0, z);
+  for (const y of [0.25, 0.7, 1.15, 1.6, 2.05]) K.B(sw0, 0.38, 0.025, 3.66, woodM, 0, y, 0);
+  K.B(sw0, 0.38, 0.25, 3.66, whiteM, 0, 0, 0);
+  K.Bs(deco, 1.4, 0.3, 0.02, sign('shoes', 280, 60, '#f5f2ed', '#1f3b57', [['SHOES', 36, 32]]), 5.97, 2.45, -3.4).rotation.y = -PI / 2;
+  // shoe boxes: on top, in the bottom row and in the top row of cubbies (kids' rain boots in one bottom cubby)
+  const boxCols = ['#c9a27a', '#1f3b57', '#e9e2d6', '#b3262b'], lidCols = ['#b58f69', '#18304a', '#d9d0c1', '#9a2026'];
+  const shoeBox = (y, z, i) => { K.Bs(deco, 0.3, 0.12, 0.2, M(boxCols[i % 4], { r: 0.6 }), 5.75, y, z); K.Bs(deco, 0.31, 0.03, 0.21, M(lidCols[i % 4], { r: 0.6 }), 5.75, y + 0.11, z); };
+  [-4.85, -3.95, -3.05, -2.15].forEach((zc, c) => {
+    for (const dz of [-0.22, 0.22]) { shoeBox(2.075, zc + dz, c + (dz > 0 ? 1 : 0)); shoeBox(1.625, zc + dz, c + 2 + (dz > 0 ? 1 : 0)); }
+    if (c !== 2) for (const dz of [-0.22, 0.22]) { shoeBox(0.275, zc + dz, c + 1); shoeBox(0.415, zc + dz, c + 3); }
+  });
+  const SX = 5.72;   // shoes point into the room (-x)
+  const shoeSpot = (y, z) => K.G(r, SX, y, z, -PI / 2);
+  const pairOf = (g, one) => { for (const s of [-1, 1]) { const h = K.G(g, s * 0.065, 0, 0); one(h, s); } };
+  const sh = shoeSpot(1.175, -2.05);
+  const oxM = M('#6b3f24', { r: 0.3 });
+  pairOf(sh, h => { K.RB(h, 0.09, 0.018, 0.27, 0.008, M('#3a2a20'), 0, 0, 0); K.RB(h, 0.082, 0.06, 0.25, 0.03, oxM, 0, 0.012, -0.005); K.S(h, 0.041, oxM, 0, 0.04, 0.085, 1, 0.75, 1.1, 10); K.S(h, 0.03, M('#3b2216'), 0, 0.07, -0.06, 1, 0.3, 1.5, 10); for (let k = 0; k < 3; k++) K.Bs(h, 0.04, 0.004, 0.006, M('#2b2b2b'), 0, 0.072, -0.005 + k * 0.022); });
+  done(sh);
+  R.add('cs_shoes', 'shoes', sh, {}, { say: 'the shoes' });
+  const hh = shoeSpot(1.175, -2.95);
+  const redP = M('#c0392b', { r: 0.25 });
+  const soleM = M('#1b1c20', { r: 0.35 }), liningM = M('#e9d8c3', { r: 0.7 });
+  // a pump: a flat toe, an arch rising to a stiletto heel, low red sides and a heel counter
+  pairOf(hh, h => {
+    K.RB(h, 0.07, 0.01, 0.1, 0.004, soleM, 0, 0, 0.07);
+    K.S(h, 0.038, redP, 0, 0.018, 0.075, 0.95, 0.55, 1.35, 12);
+    const a = K.G(h, 0, 0.047, -0.045); a.rotation.x = 0.552;
+    K.Bs(a, 0.065, 0.01, 0.155, soleM, 0, -0.005, 0); K.Bs(a, 0.058, 0.003, 0.15, liningM, 0, 0.005, 0);
+    for (const sx of [-1, 1]) K.Bs(a, 0.004, 0.03, 0.15, redP, sx * 0.031, 0, 0);
+    K.RB(a, 0.066, 0.035, 0.012, 0.004, redP, 0, 0, -0.07);
+    K.C(h, 0.013, 0.007, 0.085, soleM, 0, 0, -0.105, 10);
+  });
+  done(hh);
+  R.add('cs_heels', 'high-heels', hh, {}, { say: 'the high heels', front: V3(0.75, 0.55, 0.65) });
+  const sn = shoeSpot(1.175, -3.85);
+  const snM = M('#2f4a7a', { r: 0.6 });
+  const lc = K.G(sn);
+  pairOf(sn, (h, s) => { K.RB(h, 0.098, 0.03, 0.28, 0.012, M('#ffffff', { r: 0.4 }), 0, 0, 0); K.RB(h, 0.088, 0.075, 0.25, 0.035, snM, 0, 0.022, -0.005); K.S(h, 0.044, snM, 0, 0.05, 0.085, 1, 0.75, 1.1, 10); K.RB(h, 0.092, 0.035, 0.05, 0.015, M('#ffffff', { r: 0.4 }), 0, 0.02, 0.105); K.Bs(h, 0.004, 0.03, 0.12, M('#ffffff'), s * 0.045, 0.045, -0.02); K.RB(h, 0.05, 0.05, 0.012, 0.005, M('#e94f37'), 0, 0.04, -0.13); });
+  const bowL = K.G(lc);
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 4; k++) K.Bs(lc, 0.05, 0.005, 0.006, M('#e94f37', { r: 0.6 }), s * 0.065, 0.098 - k * 0.004, 0.0 + k * 0.022);
+    for (const t of [-1, 1]) { const e = K.Bs(bowL, 0.005, 0.004, 0.09, M('#e94f37', { r: 0.6 }), s * 0.065 + t * 0.03, 0.002, 0.06 - t * 0.01); e.rotation.y = t * 0.5; }
+  }
+  const bowT = K.G(lc);
+  for (const s of [-1, 1]) for (const t of [-1, 1]) { const lp2 = K.T(bowT, 0.016, 0.003, M('#e94f37', { r: 0.6 }), s * 0.065 + t * 0.016, 0.105, -0.015, PI * 2, PI / 2 - 0.3, 0); lp2.rotation.z = t * 0.4; }
+  bowT.visible = false; bowT.userData.keep = true; bowL.userData.keep = true; K.merge(bowL, [], { vc: true }); K.merge(bowT, [], { vc: true });
+  nest(lc);
+  done(sn);
+  R.add('cs_laces', 'shoelaces', lc, { tie: A.power((v) => { bowT.visible = v; bowL.visible = !v; }, { labels: ['Tie the shoelaces', 'Untie the shoelaces'], s: 'zip' }) }, { say: 'the shoelaces' });
+  R.add('cs_sneakers', 'sneakers', sn, {}, { say: 'the sneakers' });
+  const bo = shoeSpot(1.175, -4.75);
+  const boM = M('#7b4a2a', { r: 0.5 });
+  pairOf(bo, h => { K.RB(h, 0.095, 0.025, 0.27, 0.01, M('#2b2018'), 0, 0, 0); K.RB(h, 0.088, 0.07, 0.25, 0.03, boM, 0, 0.02, -0.005); K.S(h, 0.043, boM, 0, 0.05, 0.085, 1, 0.75, 1.1, 10); K.RB(h, 0.09, 0.26, 0.12, 0.03, boM, 0, 0.03, -0.065); K.Bs(h, 0.092, 0.03, 0.124, M('#5a3520'), 0, 0.27, -0.065); });
+  done(bo);
+  R.add('cs_boots', 'boots', bo, {}, { say: 'the boots' });
+  const sa = shoeSpot(0.725, -2.05);
+  const tanM = M('#c9a27a', { r: 0.5 });
+  const strapM = M('#8a5a33', { r: 0.45 });
+  // crossed straps over the toes, one across the middle and one round the heel
+  pairOf(sa, h => {
+    K.RB(h, 0.09, 0.022, 0.25, 0.01, tanM, 0, 0, 0);
+    for (const t of [-1, 1]) { const st = K.RB(h, 0.1, 0.016, 0.026, 0.006, strapM, 0, 0.024, 0.045); st.rotation.y = t * 0.45; }
+    K.RB(h, 0.094, 0.03, 0.024, 0.006, strapM, 0, 0.02, -0.03);
+    K.RB(h, 0.07, 0.04, 0.012, 0.005, strapM, 0, 0.02, -0.118);
+  });
+  done(sa);
+  R.add('cs_sandals', 'sandals', sa, {}, { say: 'the sandals' });
+  const ff = shoeSpot(0.725, -2.95);
+  pairOf(ff, h => { K.RB(h, 0.092, 0.02, 0.25, 0.01, M('#2fb0a0', { r: 0.6 }), 0, 0, 0); K.Bs(h, 0.08, 0.004, 0.23, M('#f4c430'), 0, 0.02, 0); for (const t of [-1, 1]) { const st = rod(h, 0.005, 0.11, M('#1b1c20'), t * 0.024, 0.04, 0.03, 'y', 6); st.rotation.set(PI / 2 - 0.35, 0, t * 0.45); } K.S(h, 0.007, M('#1b1c20'), 0, 0.026, 0.075, 1, 1, 1, 6); });
+  done(ff);
+  R.add('cs_flipflops', 'flip-flops', ff, {}, { say: 'the flip-flops' });
+  const footPts = [[0, 0.13], [0.025, 0.128], [0.04, 0.11], [0.045, 0.06], [0.04, 0.0], [0.035, -0.06], [0.034, -0.1], [0.02, -0.125], [0, -0.13], [-0.02, -0.125], [-0.032, -0.1], [-0.03, -0.04], [-0.035, 0.03], [-0.04, 0.09], [-0.03, 0.12]];
+  const ins = shoeSpot(0.725, -3.85);
+  const insT = K.G(ins);
+  for (const s of [-1, 1]) { const f = K.G(insT, s * 0.06, 0.004, 0); f.rotation.x = -PI / 2; f.scale.x = s; cut(f, 'foot', footPts, M('#5b8fc9', { r: 0.8 }), { d: 0.006, b: 0.003 }); cut(f, 'foot', footPts, M('#e9d8c3', { r: 0.8 }), { d: 0.006, b: 0.003, z: -0.006 }); }
+  nest(insT);
+  done(ins);
+  R.add('cs_insoles', 'insoles', ins, { take: A.take(insT, V3(-0.9, 0.47, 0), { labels: ['Put the insoles in the boots', 'Take the insoles out'], hide: true, s: 'whoosh' }) }, { say: 'the insoles' });
+  const os = shoeSpot(0.725, -4.75);
+  K.Bs(os, 0.24, 0.16, 0.006, sign('stock', 120, 80, '#ffffff', '#c0392b', [['SORRY!', 18, 20], ['OUT OF', 16, 44], ['STOCK', 18, 64]]), 0, 0, -0.08).rotation.x = -0.2;
+  K.Bs(os, 0.2, 0.008, 0.06, M('#d6d0c4'), 0, 0, -0.12);
+  done(os);
+  R.add('cs_stock', 'out-of-stock', os, {}, { say: 'the out-of-stock sign' });
+  // kids' rain boots in a bottom cubby (decoration)
+  const kb = K.G(deco, SX, 0.275, -3.05, -PI / 2);
+  for (const s of [-1, 1]) { K.RB(kb, 0.07, 0.2, 0.1, 0.03, M('#f4c430', { r: 0.35 }), s * 0.05, 0, -0.03); K.RB(kb, 0.07, 0.06, 0.18, 0.025, M('#f4c430', { r: 0.35 }), s * 0.05, 0, 0.02); }
+  // a bench to try on shoes
+  const bn = K.G(r, 4.55, 0, -2.9);
+  K.RB(bn, 0.45, 0.12, 1.4, 0.04, M('#1f3b57', { r: 0.8 }), 0, 0.38, 0); K.B(bn, 0.4, 0.04, 1.36, woodM, 0, 0.36, 0);
+  for (const z of [-0.6, 0.6]) K.B(bn, 0.36, 0.36, 0.04, blackM, 0, 0, z);
+  done(bn);
+  R.add('cs_bench', 'bench', bn, {}, { say: 'the bench' });
+
+  // ---------- table A (center front): folded clothes, a price sign; a sale sign hangs above
+  const tA = K.G(deco, -1.5, 0, 2.3);
+  K.B(tA, 1.8, 0.05, 0.9, woodM, 0, 0.75, 0); K.B(tA, 1.7, 0.7, 0.8, whiteM, 0, 0.05, 0);
+  const AY = 0.8;
+  const folded = (x, z, mat, topArt, n = 4, w = 0.34, d = 0.27, ry = 0) => {
+    const g = K.G(r, -1.5 + x, AY, 2.3 + z, ry);
+    for (let i = 0; i < n; i++) { const it = K.RB(g, w, 0.036, d, 0.012, mat, (i % 2) * 0.006 - 0.003, i * 0.036, 0); it.rotation.y = (i % 3 - 1) * 0.02; }
+    K.P(g, w - 0.02, d - 0.02, topArt, 0, n * 0.036 + 0.001, 0, 0, -PI / 2);
+    return g;
+  };
+  const tshirtTop = (k, bg, extra) => art('top-' + k, bg, (g, w, h) => { rect(g, 0, 0, w, h, bg); g.fillStyle = 'rgba(0,0,0,0.12)'; g.beginPath(); g.ellipse(w / 2, 6, 14, 9, 0, 0, PI); g.fill(); g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 2; g.strokeRect(10, 0, w - 20, h); extra && extra(g, w, h); }, { w: 96, h: 76 });
+  const stp = folded(-0.62, 0.2, K.m('#ffffff', { map: K.canvasTex('cs-hstr', 16, 16, (g, w, h) => { rect(g, 0, 0, w, h, '#ffffff'); rect(g, 0, 0, w, 8, '#1f3b57'); }, [1, 4]), r: 0.9 }), tshirtTop('striped', '#ffffff', (g, w, h) => { for (let i = 0; i < 6; i++) rect(g, 0, 12 + i * 11, w, 5, '#1f3b57'); }));
+  done(stp);
+  R.add('cs_striped', 'striped', stp, {}, { say: 'the striped shirts' });
+  const jn = folded(-0.2, 0.2, denimM, art('top-jeans', '#4a6fa5', (g, w, h) => { g.strokeStyle = '#e3b04b'; g.lineWidth = 1.5; g.setLineDash([3, 2]); for (const x of [14, 54]) { g.strokeRect(x, 16, 28, 30); g.beginPath(); g.moveTo(x, 30); g.lineTo(x + 14, 40); g.lineTo(x + 28, 30); g.stroke(); } g.setLineDash([]); rect(g, 0, 0, w, 8, '#3f6196'); rect(g, 40, 2, 16, 10, '#8a5a33'); }, { w: 96, h: 76 }));
+  done(jn);
+  R.add('cs_jeans', 'jeans', jn, {}, { say: 'the jeans' });
+  const co = folded(0.22, 0.2, cordM, art('top-cord', '#8a5a33', (g, w, h) => { for (let i = 0; i < 24; i++) { rect(g, i * 4, 0, 2, h, '#9c693d'); } rect(g, 0, 0, w, 9, '#7a4d2b'); circ(g, w / 2, 5, 3, '#d9c27a'); }, { w: 96, h: 76 }));
+  done(co);
+  R.add('cs_corduroy', 'corduroy', co, {}, { say: 'the corduroy pants' });
+  const shM = M('#c8b48a', { r: 0.9 });
+  const shs = folded(0.63, 0.2, shM, art('top-shorts', '#c8b48a', (g, w, h) => { rect(g, 0, 0, w, 9, '#b39e74'); g.strokeStyle = '#a28d64'; g.lineWidth = 2; g.beginPath(); g.moveTo(12, 9); g.quadraticCurveTo(22, 26, 12, 34); g.moveTo(w - 12, 9); g.quadraticCurveTo(w - 22, 26, w - 12, 34); g.moveTo(w / 2, 9); g.lineTo(w / 2, 40); g.stroke(); }, { w: 96, h: 76 }), 3);
+  done(shs);
+  R.add('cs_shorts', 'shorts', shs, {}, { say: 'the shorts' });
+  const teeTop = M('#3f88c5', { r: 0.9 });
+  const te = folded(-0.62, -0.22, teeTop, tshirtTop('tee', '#3f88c5'));
+  done(te);
+  R.add('cs_tshirt', 't-shirt', te, {}, { say: 'the T-shirts' });
+  const swtM = knit('sweater', '#7b3fa0');
+  const sv = folded(-0.2, -0.22, swtM, art('top-sweater', '#7b3fa0', (g, w, h) => { g.globalAlpha = 0.25; for (let i = 0; i < 12; i++) for (let j = 0; j < 9; j++) circ(g, 4 + i * 8, 4 + j * 8, 2.4, '#000'); g.globalAlpha = 1; g.fillStyle = '#6a3290'; g.beginPath(); g.ellipse(w / 2, 4, 16, 10, 0, 0, PI); g.fill(); rect(g, 0, h - 8, w, 8, '#6a3290'); }, { w: 96, h: 76 }));
+  const tg = K.G(sv, 0.12, 0.144, 0.13);
+  K.C(tg, 0.0012, 0.0012, 0.05, whiteM, 0, -0.04, 0, 4); K.Bs(tg, 0.045, 0.07, 0.003, art('tag', '#ffffff', (g, w, h) => { rect(g, 0, 0, w, 12, '#1f3b57'); g.fillStyle = '#1f3b57'; g.font = font(16); g.textAlign = 'center'; g.fillText('M', w / 2, 36); g.font = font(12); g.fillText('$29', w / 2, 56); circ(g, w / 2, 6, 3, '#ffffff'); }, { w: 48, h: 72 }), 0, -0.115, 0.004);
+  nest(tg);
+  done(sv);
+  R.add('cs_tag', 'tag', tg, { read: A.once('Read the tag', (o, eng) => { if (eng) wiggle(eng, tg, 'z', 0.3, 2, 110); }, { s: 'click' }) }, { say: 'the tag' });
+  R.add('cs_sweater', 'sweater', sv, {}, { say: 'the sweaters' });
+  const cgM = knit('cardigan', '#e9d8c3');
+  const cg = folded(0.22, -0.22, cgM, art('top-cardigan', '#e9d8c3', (g, w, h) => { g.fillStyle = '#d8c2a6'; g.beginPath(); g.moveTo(w / 2 - 18, 0); g.lineTo(w / 2, 30); g.lineTo(w / 2 + 18, 0); g.closePath(); g.fill(); line(g, [[w / 2, 30], [w / 2, h]], '#cbb293', 3); for (let i = 0; i < 4; i++) circ(g, w / 2 + 5, 38 + i * 11, 3, '#7a5c3a'); }, { w: 96, h: 76 }));
+  done(cg);
+  R.add('cs_cardigan', 'cardigan', cg, {}, { say: 'the cardigans' });
+  const pr = K.G(r, -1.5 + 0.63, AY, 2.3 - 0.22, -0.2);
+  K.Bs(pr, 0.12, 0.012, 0.06, M('#2b2b2b'), 0, 0, 0);
+  const prc = K.Bs(pr, 0.2, 0.14, 0.006, sign('price', 120, 84, '#ffffff', '#1f3b57', [['$19.99', 30, 46]], g => { rect(g, 0, 0, 120, 10, '#c0392b'); }), 0, 0.012, 0); prc.rotation.x = -0.25;
+  done(pr);
+  R.add('cs_price', 'price', pr, {}, { say: 'the price' });
+  const sl2 = K.G(r, -1.5, 2.2, 2.3);
+  for (const s of [-1, 1]) K.C(sl2, 0.002, 0.002, H - 2.2 - 0.42, M('#888'), s * 0.4, 0.42, 0, 4);
+  K.Bs(sl2, 1.0, 0.44, 0.02, sign('sale', 300, 132, '#c0392b', '#ffffff', [['SALE', 64, 58], ['30% OFF', 28, 108, 700]]), 0, 0, 0);
+  done(sl2);
+  R.add('cs_sale', 'sale', sl2, {}, { say: 'the sale sign' });
+
+  // ---------- the outfit mannequin (left of center): jeans, a white tee under an open jacket, a scarf, a cap, sneakers
+  const om = K.G(r, -3.55, 0, 0.6, 0.55);
+  K.C(om, 0.3, 0.32, 0.06, woodM, 0, 0, 0, 24);
+  const omb = K.G(om, 0, 0.06, 0);
+  mannequinBody(omb, { legs: true, feet: true, torso: true, arms: true });
+  for (const s of [-1, 1]) { K.C(omb, 0.068, 0.054, 0.78, denimM, s * 0.075, 0.1, 0, 12); K.RB(omb, 0.085, 0.075, 0.22, 0.03, snM, s * 0.075, 0.02, 0.03); K.Bs(omb, 0.087, 0.012, 0.226, M('#e94f37'), s * 0.075, 0.03, 0.03); }
+  K.S(omb, 0.165, denimM, 0, 0.9, 0, 1, 0.65, 0.74, 16);
+  K.C(omb, 0.158, 0.13, 0.5, whiteM, 0, 0.88, 0, 16);
+  const jkM = M('#5d6b3a', { r: 0.85 });
+  for (const s of [-1, 1]) { const pnl = K.G(omb, s * 0.09, 0.86, 0); K.RB(pnl, 0.12, 0.56, 0.34, 0.04, jkM, 0, 0, -0.01); const arm = K.C(omb, 0.05, 0.042, 0.62, jkM, s * 0.21, 0.79, 0, 10); arm.rotation.z = s * 0.07; K.S(omb, 0.035, formM, s * 0.222, 0.76, 0, 0.8, 1.3, 0.6, 10); }
+  K.RB(omb, 0.2, 0.5, 0.3, 0.05, jkM, 0, 0.88, -0.03);
+  const scf = K.T(omb, 0.07, 0.025, plaidM, 0, 1.45, 0, PI * 2, PI / 2, 0); scf.scale.set(1, 1, 0.8); K.Bs(omb, 0.06, 0.26, 0.02, plaidM, 0.05, 1.2, 0.09);
+  K.S(omb, 0.1, M('#c0392b', { r: 0.6 }), 0, 1.68, 0.005, 0.88, 0.62, 0.95, 14); K.RB(omb, 0.17, 0.01, 0.1, 0.004, M('#c0392b', { r: 0.6 }), 0, 1.66, 0.1);
+  done(om);
+  R.add('cs_outfit', 'outfit', om, {}, { say: 'the outfit' });
+
+  // ---------- table B (accessories): hat on a stand, handbag with its strap, cap, wallet, sunglasses; scarves; a backpack
+  const tB = K.G(deco, 3.1, 0, 1.3);
+  K.B(tB, 1.3, 0.05, 0.75, woodM, 0, 0.75, 0); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) K.B(tB, 0.05, 0.75, 0.05, blackM, a * 0.6, 0, b * 0.32);
+  const BY = 0.8;
+  const ht = K.G(r, 3.1 - 0.42, BY, 1.3 - 0.12);
+  K.C(ht, 0.05, 0.06, 0.012, blackM, 0, 0, 0, 14); K.C(ht, 0.008, 0.008, 0.2, blackM, 0, 0.012, 0, 6);
+  const hatM = M('#e9d39a', { r: 0.9 });
+  K.C(ht, 0.19, 0.19, 0.008, hatM, 0, 0.21, 0, 26); K.C(ht, 0.085, 0.095, 0.09, hatM, 0, 0.215, 0, 20); K.S(ht, 0.085, hatM, 0, 0.3, 0, 1, 0.35, 1, 18); K.C(ht, 0.097, 0.097, 0.022, M('#1f3b57'), 0, 0.22, 0, 20);
+  done(ht);
+  R.add('cs_hat', 'hat', ht, { try: A.once('Try on the hat', (o, eng) => bob(eng, ht, 0.08, 1, 220), { s: 'whoosh' }) }, { say: 'the hat' });
+  const hb = K.G(r, 3.1, BY, 1.3 - 0.12);
+  const hbM = M('#8e3a5a', { r: 0.45 });
+  K.RB(hb, 0.3, 0.2, 0.12, 0.04, hbM, 0, 0, 0); const flap = K.G(hb, 0, 0.2, -0.06); K.RB(flap, 0.31, 0.012, 0.1, 0.004, hbM, 0, 0, 0.05); K.RB(flap, 0.31, 0.09, 0.012, 0.004, hbM, 0, -0.08, 0.125); K.Bs(flap, 0.03, 0.02, 0.008, goldM, 0, -0.08, 0.132); flap.userData.keep = true; K.merge(flap, [], { vc: true });
+  const stp2 = K.G(hb, 0, 0.2, 0); const strap = K.T(stp2, 0.13, 0.008, M('#6e2a43', { r: 0.45 }), 0, 0, 0, PI, 0, 0); strap.scale.set(1, 1.15, 1); for (const s of [-1, 1]) K.Bs(stp2, 0.02, 0.025, 0.016, goldM, s * 0.13, -0.012, 0); nest(stp2);
+  done(hb);
+  R.add('cs_strap', 'strap', stp2, {}, { say: 'the strap' });
+  R.add('cs_handbag', 'handbag', hb, { open: A.hinge(flap, 'x', -1.6, { labels: ['Open the handbag', 'Close the handbag'], s: 'zip' }) }, { say: 'the handbag' });
+  const cp = K.G(r, 3.1 + 0.43, BY, 1.3 - 0.15, -0.5);
+  K.S(cp, 0.085, M('#1f3b57', { r: 0.7 }), 0, 0, 0, 1, 0.75, 1.05, 16); K.RB(cp, 0.15, 0.008, 0.11, 0.004, M('#1f3b57', { r: 0.7 }), 0, 0.0, 0.11); K.S(cp, 0.012, M('#1f3b57'), 0, 0.064, 0, 1, 0.6, 1, 8);
+  K.Bs(cp, 0.17, 0.002, 0.002, M('#ffffff'), 0, 0.001, 0.0);
+  done(cp);
+  R.add('cs_cap', 'cap', cp, {}, { say: 'the cap' });
+  const wl = K.G(r, 3.1 - 0.35, BY, 1.3 + 0.2, 0.3);
+  const wlM = M('#4a2c1d', { r: 0.5 });
+  K.RB(wl, 0.11, 0.012, 0.09, 0.006, wlM, 0, 0, 0); const wlTop = K.G(wl, -0.055, 0.012, 0); K.RB(wlTop, 0.11, 0.01, 0.09, 0.006, wlM, 0.055, 0, 0); wlTop.rotation.z = 0.35; wlTop.userData.keep = true; K.merge(wlTop);
+  K.Bs(wl, 0.07, 0.03, 0.002, M('#2f6fb0'), 0.01, 0.012, 0.03).rotation.z = 0.2; K.Bs(wl, 0.05, 0.02, 0.004, M('#5a9d4a'), 0.02, 0.012, -0.01);
+  done(wl);
+  R.add('cs_wallet', 'wallet', wl, { open: A.hinge(wlTop, 'z', 1.6, { labels: ['Open the wallet', 'Close the wallet'], s: 'click' }) }, { say: 'the wallet' });
+  const sgl = K.G(r, 3.1 + 0.05, BY, 1.3 + 0.2);
+  K.RB(sgl, 0.36, 0.02, 0.1, 0.006, M('#e9e2d6', { r: 0.4 }), 0, 0, 0); K.RB(sgl, 0.36, 0.14, 0.02, 0.006, M('#e9e2d6', { r: 0.4 }), 0, 0.02, -0.04);
+  const lensM = K.m('#1b2530', { r: 0.05, mt: 0.3 });
+  [['#1b1c20', -0.115], ['#c0392b', 0.0], ['#c9a27a', 0.115]].forEach(([c, x]) => {
+    const gl = K.G(sgl, x, 0.105, -0.025);
+    for (const s of [-1, 1]) { K.RB(gl, 0.042, 0.032, 0.008, 0.01, lensM, s * 0.024, -0.016, 0.004); K.T(gl, 0.022, 0.003, M(c, { r: 0.3 }), s * 0.024, 0.0, 0.006, PI * 2, 0, 0).scale.set(1, 0.75, 1); }
+    K.Bs(gl, 0.012, 0.004, 0.006, M(c), 0, 0.006, 0.006);
+  });
+  done(sgl);
+  R.add('cs_sunglasses', 'sunglasses', sgl, { try: A.once('Try on the sunglasses', (o, eng) => bob(eng, sgl, 0.05, 1, 180), { s: 'whoosh' }) }, { say: 'the sunglasses' });
+  // scarves on a small T-stand beside the table
+  const sf = K.G(r, 4.05, 0, 1.3);
+  K.C(sf, 0.15, 0.17, 0.02, blackM, 0, 0, 0, 16); K.C(sf, 0.012, 0.012, 1.35, chromeM, 0, 0.02, 0, 8); rod(sf, 0.01, 0.5, chromeM, 0, 1.37, 0);
+  [[plaidM, -0.17], [knit('scarfR', '#c0392b', [16, 16]), 0.0], [knit('scarfB', '#2f6fb0', [16, 16]), 0.17]].forEach(([mat, x]) => {
+    const t = K.T(sf, 0.025, 0.012, mat, x, 1.37, 0, PI, 0, PI / 2); t.rotation.set(0, PI / 2, 0);
+    for (const s of [-1, 1]) { K.Bs(sf, 0.1, 0.58, 0.012, mat, x, 0.8, s * 0.028); for (let k = 0; k < 5; k++) K.Bs(sf, 0.006, 0.04, 0.008, mat, x - 0.04 + k * 0.02, 0.76, s * 0.028); }
+  });
+  done(sf);
+  R.add('cs_scarf', 'scarf', sf, {}, { say: 'the scarves' });
+  const bp = K.G(r, 4.15, 0, 0.35, -0.4);
+  K.B(bp, 0.4, 0.42, 0.4, whiteM, 0, 0, 0);
+  const bpM = M('#2f6fb0', { r: 0.6 });
+  K.RB(bp, 0.3, 0.38, 0.16, 0.06, bpM, 0, 0.42, 0); K.RB(bp, 0.24, 0.17, 0.06, 0.03, bpM, 0, 0.45, 0.09); K.Bs(bp, 0.2, 0.012, 0.004, chromeM, 0, 0.6, 0.12);
+  K.T(bp, 0.05, 0.01, M('#1b1c20'), 0, 0.8, 0, PI, 0, 0);
+  done(bp);
+  R.add('cs_backpack', 'backpack', bp, {}, { say: 'the backpack' });
+
+  // ---------- winter: table D (beanie, mittens, earmuffs, a turtleneck on a bust) and a T-stand (puffy coat, vest, coat)
+  const tD = K.G(deco, 0.9, 0, -1.6);
+  K.B(tD, 1.2, 0.05, 0.7, woodM, 0, 0.75, 0); K.B(tD, 1.1, 0.7, 0.6, whiteM, 0, 0.05, 0);
+  K.Bs(deco, 0.9, 0.24, 0.02, sign('winter', 240, 64, '#2f6fb0', '#ffffff', [['WINTER', 36, 34]]), 0.9, 2.3, -1.6);
+  for (const s of [-1, 1]) K.C(deco, 0.002, 0.002, H - 2.3 - 0.24, M('#888'), 0.9 + s * 0.35, 2.54, -1.6, 4);
+  const DY = 0.8;
+  const tn = K.G(r, 0.9, DY, -1.82);
+  K.C(tn, 0.05, 0.06, 0.02, blackM, 0, 0, 0, 14); K.C(tn, 0.012, 0.012, 0.18, blackM, 0, 0.02, 0, 6);
+  const tnM = knit('turtle', '#1b1c20', [14, 14]);
+  K.C(tn, 0.15, 0.13, 0.4, tnM, 0, 0.2, 0, 16); K.S(tn, 0.16, tnM, 0, 0.6, 0, 1.2, 0.42, 0.75, 16);
+  K.C(tn, 0.05, 0.055, 0.12, tnM, 0, 0.62, 0, 14); K.T(tn, 0.05, 0.012, tnM, 0, 0.7, 0, PI * 2, PI / 2, 0);
+  K.S(tn, 0.075, formM, 0, 0.84, 0, 0.85, 1.12, 0.92, 14);
+  done(tn);
+  R.add('cs_turtleneck', 'turtleneck', tn, {}, { say: 'the turtleneck' });
+  const bn2 = K.G(r, 0.9 - 0.38, DY, -1.45);
+  const bnM = knit('beanie', '#c0392b', [20, 20]);
+  K.S(bn2, 0.09, bnM, 0, 0.02, 0, 1, 1.05, 1, 16); K.C(bn2, 0.092, 0.092, 0.04, knit('beanieB', '#a02f25', [24, 8]), 0, 0.0, 0, 18); K.S(bn2, 0.04, M('#f7f6f2', { r: 1 }), 0, 0.12, 0, 1, 1, 1, 10);
+  done(bn2);
+  R.add('cs_beanie', 'beanie', bn2, { take: A.take(bn2, V3(3.15, 0.96, -4.25), { labels: ['Take the beanie to the register', 'Put the beanie back'], s: 'whoosh' }) }, { say: 'the beanie' });
+  const mt = K.G(r, 0.9 + 0.36, DY, -1.45, 0.3);
+  const mtM = knit('mitten', '#2f6fb0', [24, 24]);
+  for (const s of [-1, 1]) { const h = K.G(mt, s * 0.07, 0, 0); h.rotation.y = s * 0.15; K.RB(h, 0.1, 0.03, 0.15, 0.015, mtM, 0, 0, 0); K.RB(h, 0.035, 0.028, 0.06, 0.012, mtM, s * 0.055, 0.001, 0.0).rotation.y = s * 0.5; K.RB(h, 0.105, 0.032, 0.04, 0.012, M('#f7f6f2', { r: 1 }), 0, 0, -0.085); }
+  done(mt);
+  R.add('cs_mittens', 'mittens', mt, { take: A.take(mt, V3(3.5, 0.96, -4.3), { labels: ['Take the mittens to the register', 'Put the mittens back'], s: 'whoosh' }) }, { say: 'the mittens' });
+  const em = K.G(r, 0.9 + 0.36, DY, -1.8);
+  K.T(em, 0.08, 0.006, M('#d6d0c4', { mt: 0.5, r: 0.3 }), 0, 0.09, 0, PI, 0, 0);
+  for (const s of [-1, 1]) K.S(em, 0.045, M('#f7d6e0', { r: 1 }), s * 0.08, 0.06, 0, 0.6, 1, 1, 12);
+  done(em);
+  R.add('cs_earmuffs', 'earmuffs', em, {}, { say: 'the earmuffs' });
+  const tsd = K.G(deco, 2.55, 0, -1.7);
+  K.C(tsd, 0.2, 0.22, 0.02, blackM, 0, 0, 0, 16); K.C(tsd, 0.012, 0.012, 1.75, chromeM, 0, 0.02, 0, 8); rod(tsd, 0.012, 1.3, chromeM, 0, 1.76, 0);
+  const pfM = gArt('puffy', '#2f6fb0', g => { for (let i = 0; i < 7; i++) { const y = 0.05 + i * 0.1; const gr = g.createLinearGradient(0, y, 0, y + 0.1); gr.addColorStop(0, 'rgba(255,255,255,0.22)'); gr.addColorStop(0.75, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.35)'); g.fillStyle = gr; g.fillRect(-0.5, y, 1, 0.1); } rect(g, -0.1, 0, 0.2, 0.06, '#28609a'); }, { r: 0.55 });
+  const pf = hang(2.55 - 0.33, 1.77, -1.7 + 0.02, 0, c => { cut(c, 'long', SH.long, pfM, { d: 0.07, b: 0.025 }); }, { hw: 0.44 });
+  const zp = K.G(pf, 0, -0.04, 0.062);
+  K.Bs(zp, 0.034, 0.62, 0.006, art('zip', '#2a3f5f', (g, w, h) => { for (let i = 0; i < 64; i++) { rect(g, 5, i * 4, 6, 2, '#c9ced3'); rect(g, 13, i * 4 + 2, 6, 2, '#c9ced3'); } }, { w: 24, h: 256 }), 0, -0.7, 0);
+  const pull = K.G(zp, 0, -0.68, 0.006); K.RB(pull, 0.03, 0.065, 0.008, 0.004, silverM, 0, -0.035, 0); K.T(pull, 0.01, 0.003, silverM, 0, 0.0, 0.002, PI * 2, 0, 0); pull.userData.keep = true;
+  nest(zp);
+  done(pf);
+  R.add('cs_zipper', 'zipper', zp, { zip: A.slide(pull, 'y', 0.56, { labels: ['Zip up the coat', 'Unzip the coat'], s: 'zip' }) }, { say: 'the zipper' });
+  R.add('cs_puffy', 'puffy-coat', pf, {}, { say: 'the puffy coat' });
+  const vsM = gArt('vest', '#3a7d44', g => { for (let i = 0; i < 6; i++) { const y = 0.06 + i * 0.1; g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(-0.5, y + 0.09, 1, 0.01); } line(g, [[0, 0.22], [0, 0.66]], '#2b5c33', 0.01); }, { r: 0.55 });
+  const vs = hang(2.55 + 0.33, 1.77, -1.7 + 0.02, 0, c => cut(c, 'vest', SH.vest, vsM, { d: 0.05, b: 0.02 }), { hw: 0.38 });
+  done(vs);
+  R.add('cs_vest', 'vest', vs, {}, { say: 'the vest' });
+  const ctM = gArt('coat', '#9a6b4a', g => { line(g, [[0.02, 0.08], [0.02, 0.98]], '#7d5539', 0.006); for (let i = 0; i < 4; i++) { dot(g, 0.06, 0.2 + i * 0.14, 0.012, '#3a2a20'); dot(g, -0.06, 0.2 + i * 0.14, 0.012, '#3a2a20'); } g.fillStyle = '#7d5539'; g.beginPath(); g.moveTo(-0.08, 0); g.lineTo(-0.16, 0.12); g.lineTo(-0.04, 0.2); g.closePath(); g.fill(); g.beginPath(); g.moveTo(0.08, 0); g.lineTo(0.16, 0.12); g.lineTo(0.04, 0.2); g.closePath(); g.fill(); });
+  const coatShape = sym([[0, -0.08], [0.05, -0.05], [0.08, 0], [0.21, -0.04], [0.27, -0.12], [0.31, -0.62], [0.235, -0.63], [0.215, -0.3], [0.25, -1.0], [0, -1.02]]);
+  const ctg = hang(2.55, 1.77, -1.7 - 0.03, PI, c => cut(c, 'coat', coatShape, ctM, { d: 0.03 }), { hw: 0.46 });
+  done(ctg);
+  R.add('cs_coat', 'coat', ctg, {}, { say: 'the coat' });
+
+  // ---------- clearance: a round rack with a sign
+  const cr = K.G(r, -2.0, 0, -1.6);
+  K.C(cr, 0.25, 0.28, 0.025, blackM, 0, 0, 0, 18); K.C(cr, 0.016, 0.016, 1.6, chromeM, 0, 0.02, 0, 8);
+  K.T(cr, 0.55, 0.012, chromeM, 0, 1.3, 0, PI * 2, PI / 2, 0);
+  for (let i = 0; i < 4; i++) { const sp2 = K.C(cr, 0.008, 0.008, 0.55, chromeM, 0, 1.3, 0, 6); sp2.rotation.set(0, i * PI / 4, PI / 2); sp2.position.set(0, 1.3, 0); }
+  const crCols = ['#e94f37', '#3f88c5', '#f6c544', '#3a7d44', '#7b3fa0', '#f08a6c', '#1f3b57', '#c9a27a', '#2fb0a0', '#9a9ca0'];
+  for (let i = 0; i < 10; i++) {
+    const a = i * PI * 2 / 10, g = K.G(cr, Math.cos(a) * 0.55, 1.32, Math.sin(a) * 0.55);
+    g.rotation.y = -a; hanger(g, 0.38);
+    cut(K.G(g, 0, -0.04, 0), i % 2 ? 'tee' : 'long', i % 2 ? SH.tee : SH.long, M(crCols[i], { r: 0.85 }), { s: 0.85 });
+  }
+  K.C(cr, 0.008, 0.008, 0.25, chromeM, 0, 1.6, 0, 6);
+  K.Bs(cr, 0.56, 0.26, 0.012, sign('clear', 224, 104, '#c0392b', '#ffffff', [['CLEARANCE', 32, 40], ['UP TO 70% OFF', 20, 80, 700]]), 0, 1.82, 0);
+  done(cr);
+  R.add('cs_clearance', 'clearance', cr, {}, { say: 'the clearance rack', labelY: 2.2 });
+
+  // ---------- finish
+  K.merge(flatten(deco), [], { vc: true });
+  // things hanging on the walls (packs, ties, belts, shoes on the shelves) would only cast a shadow onto the wall
+  // behind them: skip those shadows, which halves the shadow pass of this very open room
+  r.updateMatrixWorld(true);
+  const sph = new THREE.Sphere();
+  r.traverse(c => {
+    if (!c.isMesh || !c.castShadow) return;
+    c.geometry.computeBoundingSphere(); sph.copy(c.geometry.boundingSphere).applyMatrix4(c.matrixWorld);
+    if (sph.center.y > 0.45 && (Math.abs(sph.center.x) > W / 2 - 0.6 || sph.center.z < -D / 2 + 0.6)) c.castShadow = false;
+  });
+  R.bounds = { minX: -W / 2 + 0.4, maxX: W / 2 - 0.4, minZ: -D / 2 + 0.4, maxZ: D / 2 - 0.4 };
+}
+
+const BUILDERS = { bedroom, kitchen, bathroom, living, office, laundry, garage, garden, supermarket, restaurant, clothing };
 export const ROOM_IDS = Object.keys(BUILDERS);
 
 export function buildRoom(id, env) {
   const K = kit(env);
-  const prefix = { bedroom: 'b', kitchen: 'k', bathroom: 'ba', living: 'l', office: 'o', laundry: 'la', garage: 'g', garden: 'ga', supermarket: 'sm', restaurant: 'rs' }[id];
+  const prefix = { bedroom: 'b', kitchen: 'k', bathroom: 'ba', living: 'l', office: 'o', laundry: 'la', garage: 'g', garden: 'ga', supermarket: 'sm', restaurant: 'rs', clothing: 'cs' }[id];
   const R = new Room(K, env, { p: prefix, id });
   R.engine = env.engine;
   BUILDERS[id](K, R);

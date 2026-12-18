@@ -22,7 +22,8 @@ export const ROOMS = [
   { id: 'supermarket', en: 'Supermarket', pt: 'Supermercado', color: '#D2453B', time: 'day', zone: 'out',
     ambient: ['hum'], blurb: ['Pegue o carrinho, encontre os produtos e pague no caixa.', 'Grab a cart, find the groceries and pay at the checkout.'] },
   { id: 'restaurant', en: 'Restaurant', pt: 'Restaurante', color: '#C9772B', time: 'day', zone: 'out',
-    ambient: ['hum'], blurb: ['Escolha a mesa, leia o cardápio, peça e pague a conta.', 'Pick a table, read the menu, order and pay the check.'] },
+    ambient: ['hum'], blurb: ['Escolha a mesa, leia o cardápio, peça e pague a conta.', 'Pick a table, read the menu, order and pay the check.'] },  { id: 'clothing', en: 'Clothing Store', pt: 'Loja de roupas', color: '#7A5BA6', time: 'day', zone: 'out',
+    ambient: ['hum'], blurb: ['Experimente roupas no provador, escolha o tamanho e pague no caixa.', 'Try clothes on, pick your size and pay at the register.'] },
 ];
 
 export const roomById = id => ROOMS.find(r => r.id === id);
@@ -268,6 +269,31 @@ export const MISSIONS = {
         { say: 'Put a cherry on top.', pt: 'Coloque uma cereja em cima.', obj: 'rs_cherry', act: 'take', val: true },
         { say: 'Get a refill.', pt: 'Peça para encher o copo de novo.', obj: 'rs_soda', act: 'refill' },
         { say: 'Ask for a to-go box.', pt: 'Peça uma embalagem para viagem.', obj: 'rs_togo', act: 'ask' },
+      ] },
+  ],  clothing: [
+    { id: 'cs-try', en: 'Trying on clothes', pt: 'Provando roupas',
+      setup: { cs_door: { open: false }, cs_dress: { take: false }, cs_curtains: { open: false }, cs_bag: { take: false }, cs_size: { check: false }, cs_fitting: { try: false }, cs_mirror: { look: false }, cs_reader: { pay: false } },
+      steps: [
+        { say: 'Open the door.', pt: 'Abra a porta.', obj: 'cs_door', act: 'open', val: true },
+        { say: 'Check the size.', pt: 'Confira o tamanho.', obj: 'cs_size', act: 'check' },
+        { say: 'Take the yellow dress to the fitting room.', pt: 'Leve o vestido amarelo para o provador.', obj: 'cs_dress', act: 'take', val: true },
+        { say: 'Open the curtain.', pt: 'Abra a cortina.', obj: 'cs_curtains', act: 'open', val: true },
+        { say: 'Try on the dress.', pt: 'Experimente o vestido.', obj: 'cs_fitting', act: 'try' },
+        { say: 'Look in the mirror.', pt: 'Olhe no espelho.', obj: 'cs_mirror', act: 'look' },
+        { say: 'Pay with your card.', pt: 'Pague com o cartão.', obj: 'cs_reader', act: 'pay' },
+        { say: 'Take your shopping bag.', pt: 'Pegue a sua sacola.', obj: 'cs_bag', act: 'take', val: true },
+      ] },
+    { id: 'cs-winter', en: 'Ready for winter', pt: 'Pronto para o inverno',
+      setup: { cs_beanie: { take: false }, cs_mittens: { take: false }, cs_zipper: { zip: false }, cs_drawstring: { pull: false }, cs_laces: { tie: false }, cs_insoles: { take: false }, cs_returns: { ask: false }, cs_ribbon: { wrap: false } },
+      steps: [
+        { say: 'Take the beanie to the register.', pt: 'Leve a touca para o caixa.', obj: 'cs_beanie', act: 'take', val: true },
+        { say: 'Take the mittens to the register.', pt: 'Leve as luvas de lã para o caixa.', obj: 'cs_mittens', act: 'take', val: true },
+        { say: 'Zip up the puffy coat.', pt: 'Feche o zíper do casaco acolchoado.', obj: 'cs_zipper', act: 'zip', val: true },
+        { say: 'Tighten the drawstring.', pt: 'Aperte o cordão da calça.', obj: 'cs_drawstring', act: 'pull' },
+        { say: 'Tie the shoelaces.', pt: 'Amarre os cadarços.', obj: 'cs_laces', act: 'tie', val: true },
+        { say: 'Put the insoles in the boots.', pt: 'Coloque as palmilhas nas botas.', obj: 'cs_insoles', act: 'take', val: true },
+        { say: 'Ask to exchange the sweater.', pt: 'Peça para trocar o suéter.', obj: 'cs_returns', act: 'ask' },
+        { say: 'Wrap the gift with a ribbon.', pt: 'Embrulhe o presente com uma fita.', obj: 'cs_ribbon', act: 'wrap' },
       ] },
   ],
 };
