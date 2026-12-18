@@ -19,6 +19,8 @@ export const ROOMS = [
     ambient: ['hum'], blurb: ['Ferramentas, bicicleta e carro.', 'Tools, a bike and the car.'] },
   { id: 'garden', en: 'Backyard', pt: 'Jardim', color: '#4E9A3A', time: 'day',
     ambient: ['birds', 'wind'], blurb: ['Sol, passarinhos e plantas para regar.', 'Sun, birds and plants to water.'] },
+  { id: 'supermarket', en: 'Supermarket', pt: 'Supermercado', color: '#D2453B', time: 'day', zone: 'out',
+    ambient: ['hum'], blurb: ['Pegue o carrinho, encontre os produtos e pague no caixa.', 'Grab a cart, find the groceries and pay at the checkout.'] },
 ];
 
 export const roomById = id => ROOMS.find(r => r.id === id);
@@ -204,6 +206,35 @@ export const MISSIONS = {
         { say: 'Put the soil in the wheelbarrow.', pt: 'Coloque a terra no carrinho de mão.', obj: 'ga_wheelbarrow', act: 'load' },
         { say: 'Plant the seeds.', pt: 'Plante as sementes.', obj: 'ga_seeds', act: 'plant' },
         { say: 'Turn on the hose.', pt: 'Ligue a mangueira.', obj: 'ga_hose', act: 'on', val: true },
+      ] },
+  ],
+  supermarket: [
+    { id: 'sm-list', en: 'The shopping list', pt: 'A lista de compras',
+      setup: { sm_cart: { take: false }, sm_dairy: { open: false }, sm_belt: { on: false } },
+      steps: [
+        { say: 'Take a shopping cart.', pt: 'Pegue um carrinho de compras.', obj: 'sm_cart', act: 'take', val: true },
+        { say: 'Pick a bunch of bananas.', pt: 'Pegue um cacho de bananas.', obj: 'sm_bananas', act: 'take', val: true },
+        { say: 'Weigh the fruit on the scale.', pt: 'Pese a fruta na balança.', obj: 'sm_scale', act: 'weigh' },
+        { say: 'Open the fridge doors.', pt: 'Abra as portas da geladeira.', obj: 'sm_dairy', act: 'open', val: true },
+        { say: 'Take a carton of milk.', pt: 'Pegue uma caixa de leite.', obj: 'sm_milk', act: 'take', val: true },
+        { say: 'Close the fridge doors.', pt: 'Feche as portas da geladeira.', obj: 'sm_dairy', act: 'open', val: false },
+        { say: 'Take a box of cereal.', pt: 'Pegue uma caixa de cereal.', obj: 'sm_cereal', act: 'take', val: true },
+        { say: 'Start the conveyor belt.', pt: 'Ligue a esteira do caixa.', obj: 'sm_belt', act: 'on', val: true },
+        { say: 'Pay with your credit card.', pt: 'Pague com o cartão de crédito.', obj: 'sm_card', act: 'pay' },
+        { say: 'Take the receipt.', pt: 'Pegue o recibo.', obj: 'sm_receipt', act: 'take', val: true },
+      ] },
+    { id: 'sm-fresh', en: 'Fresh and frozen', pt: 'Fresquinho e congelado',
+      setup: { sm_basket: { take: false }, sm_freezer: { open: false } },
+      steps: [
+        { say: 'Grab a shopping basket.', pt: 'Pegue uma cestinha.', obj: 'sm_basket', act: 'take', val: true },
+        { say: 'Pick a bunch of grapes.', pt: 'Pegue um cacho de uvas.', obj: 'sm_grapes', act: 'take', val: true },
+        { say: 'Smell the fresh bread.', pt: 'Sinta o cheiro do pão fresquinho.', obj: 'sm_bread', act: 'smell' },
+        { say: 'Open the freezer.', pt: 'Abra o freezer.', obj: 'sm_freezer', act: 'open', val: true },
+        { say: 'Take the ice cream.', pt: 'Pegue o sorvete.', obj: 'sm_icecream', act: 'take', val: true },
+        { say: 'Close the freezer.', pt: 'Feche o freezer.', obj: 'sm_freezer', act: 'open', val: false },
+        { say: 'Scan the barcode.', pt: 'Passe o código de barras no leitor.', obj: 'sm_scanner', act: 'scan' },
+        { say: 'Pay in cash.', pt: 'Pague em dinheiro.', obj: 'sm_money', act: 'pay' },
+        { say: 'Carry the groceries.', pt: 'Leve as compras.', obj: 'sm_groceries', act: 'take', val: true },
       ] },
   ],
 };

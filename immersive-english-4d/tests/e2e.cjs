@@ -1,6 +1,6 @@
 // End-to-end tests in Chromium with iPhone emulation (Playwright).
 // Run: python3 -m http.server 8765 (in the project folder), then: node tests/e2e.cjs
-// Covers: every view on 3 iPhone sizes (no sideways overflow), all 8 rooms (every object
+// Covers: every view on 3 iPhone sizes (no sideways overflow), every room and place (every object
 // tapped, every action run), every mission completed, typed/spoken commands, full practice
 // sessions (typing, listening, speaking with a mocked recognizer), immersion mode,
 // persistence after reload, and the in-Claude path (mocked sample/db/user capabilities).
@@ -118,7 +118,7 @@ async function driveSession(p, max = 60) {
     // the permanent "How it works?" link on Home opens the guide tab
     await p.waitForSelector('#guide-link');
     await p.tap('#guide-link'); await p.waitForTimeout(150);
-    const card = await p.evaluate(() => /Como funciona/.test(document.querySelector('.help .help-top h1')?.textContent || '') && /Os cômodos, um por vez/.test(document.querySelector('.help-body').textContent));
+    const card = await p.evaluate(() => /Como funciona/.test(document.querySelector('.help .help-top h1')?.textContent || '') && /Os lugares, um por vez/.test(document.querySelector('.help-body').textContent));
     await p.tap('.help-top .icon-btn'); await p.waitForTimeout(100);
     const screens = {};
     for (const v of ['home', 'review', 'words', 'progress', 'prefs']) {

@@ -9,8 +9,8 @@ import { ROOMS, MISSIONS } from '../js/rooms.js';
 const vocab = JSON.parse(readFileSync(new URL('../data/vocab.json', import.meta.url)));
 const DAY = 864e5;
 
-test('vocabulary: 460 words, 8 rooms, 4 levels, complete fields', () => {
-  assert.equal(vocab.length, 460);
+test('vocabulary: 565 words, 9 places, 4 levels, complete fields', () => {
+  assert.equal(vocab.length, 565);
   const rooms = new Set(vocab.map(w => w.room));
   assert.deepEqual([...rooms].sort(), ROOMS.map(r => r.id).sort());
   for (const lv of [1, 2, 3, 4]) assert.ok(vocab.some(w => w.lv === lv), 'level ' + lv);

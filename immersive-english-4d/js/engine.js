@@ -436,8 +436,17 @@ export class Engine {
     const cx = (Math.max(b.x0, 0) + Math.min(b.x1, w)) / 2;
     const y = Math.max(b.y0, 0) - 3;
     const onScreen = shown && b.x1 > 0 && b.x0 < w && b.y1 > 0 && b.y0 < h;
-    const visible = onScreen && !this.hiddenObject(o);
+    const visible = onScreen && !this.behindFace(o) && !this.hiddenObject(o);
     return { x: cx, y, visible, dist: b.dist, box: b, lid: visible && this.coveredTop(o) };
+  }
+  // Things that are only seen from the front (packages on a store shelf, `facing`): seen from behind
+  // their front plane (from the next aisle, through the shelving) or almost edge-on (from the end of
+  // the aisle, where the end of the shelving hides them) they get no label.
+  behindFace(o) {
+    if (!o.facing) return false;
+    const n = (this._v8 ||= new THREE.Vector3()).set(0, 0, 1).applyQuaternion(o.g.getWorldQuaternion(this._q8 ||= new THREE.Quaternion()));
+    const c = o.g.getWorldPosition(this._v9 ||= new THREE.Vector3());
+    return c.sub(this.camera.position).normalize().dot(n) > -0.2;
   }
   // Is this thing what is drawn at this point of the view (px, as project() gives), not something in front
   // of it? For labels placed on a thing. Light things are tested on their meshes, heavy ones on their box.

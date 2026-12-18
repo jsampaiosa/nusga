@@ -279,7 +279,7 @@ function viewHome(v) {
   const r = roomById(P.room), rp = plan.roomProgress(s, P.room, planInfo());
   const idx = ROOMS.findIndex(x => x.id === P.room);
   const next = P.steps.current;
-  const roomSel = h('select', { class: 'dplan-sel', 'aria-label': L('Cômodo de hoje', "Today's room"), onchange: e => setPlanRoom(e.target.value) },
+  const roomSel = h('select', { class: 'dplan-sel', 'aria-label': L('Lugar de hoje', "Today's place"), onchange: e => setPlanRoom(e.target.value) },
     ROOMS.map((x, i) => h('option', { value: x.id, selected: x.id === P.room }, `${i + 1}. ${imm() ? x.en : `${x.pt} · ${x.en}`}${plan.roomProgress(s, x.id, planInfo()).complete ? ' ✓' : ''}`)));
   fill(v, 
     h('section', { class: 'hero' },
@@ -288,15 +288,16 @@ function viewHome(v) {
           h('div', null, h('h1', null, L('Plano de hoje', "Today's plan")), h('p', { class: 'muted' }, L('4 passos, nesta ordem · uns 15 min · ', '4 steps, in this order · about 15 min · '),
             h('button', { class: 'linkbtn', id: 'guide-link', onclick: () => showHelp('guide') }, L('Como funciona?', 'How it works?')))),
           h('div', { class: 'dgoal', title: t('todayGoal') }, goalRing(done, goal), h('small', null, `${done}/${goal}`))),
-        h('div', { class: 'dplan-room' }, h('span', null, L('Cômodo de hoje', "Today's room")), roomSel),
+        h('div', { class: 'dplan-room' }, h('span', null, L('Lugar de hoje', "Today's place")), roomSel),
         h('p', { class: 'dplan-prog' }, rp.complete
-          ? L(`Cômodo ${idx + 1} de ${ROOMS.length} concluído ✓ Amanhã o plano passa para o próximo.`, `Room ${idx + 1} of ${ROOMS.length} complete ✓ Tomorrow the plan moves to the next one.`)
-          : L(`Cômodo ${idx + 1} de ${ROOMS.length} · ${rp.started}/${rp.words} palavras já praticadas · ${rp.missionsDone}/${rp.missions} missões`, `Room ${idx + 1} of ${ROOMS.length} · ${rp.started}/${rp.words} words practised · ${rp.missionsDone}/${rp.missions} missions`)),
+          ? L(`Lugar ${idx + 1} de ${ROOMS.length} concluído ✓ Amanhã o plano passa para o próximo.`, `Place ${idx + 1} of ${ROOMS.length} complete ✓ Tomorrow the plan moves to the next one.`)
+          : L(`Lugar ${idx + 1} de ${ROOMS.length} · ${rp.started}/${rp.words} palavras já praticadas · ${rp.missionsDone}/${rp.missions} missões`, `Place ${idx + 1} of ${ROOMS.length} · ${rp.started}/${rp.words} words practised · ${rp.missionsDone}/${rp.missions} missions`)),
         h('ol', { class: 'dsteps' }, P.steps.list.map(st => h('li', null, stepButton(st, P, r)))),
-        h('p', { class: 'dextra' }, icon('chat'), L('Extra, quando quiser: Conversar com o tutor dentro do cômodo.', 'Extra, whenever you like: Talk with the tutor inside the room.')),
+        h('p', { class: 'dextra' }, icon('chat'), L('Extra, quando quiser: Conversar com o tutor dentro do lugar.', 'Extra, whenever you like: Talk with the tutor inside the place.')),
         next ? h('button', { class: 'btn primary big', id: 'plan-go', onclick: () => goStep(next.id, P.room) }, `${L('Continuar', 'Continue')}: ${next.n0} · ${stepTitle(next.id, r)}`, icon('back', 'fwd'))
-          : h('p', { class: 'dplan-done' }, L('🎉 Plano de hoje completo! Se quiser mais: explore outro cômodo, converse com o tutor ou faça mais uma revisão.', "🎉 Today's plan is done! If you want more: explore another room, talk with the tutor or review again."))),
-      h('div', { class: 'plan-wrap' }, h('h2', { class: 'house-h' }, L('Sua casa', 'Your house')), floorPlan(P.room), h('p', { class: 'muted center small' }, L('Toque num cômodo para explorar livremente. O contorno marca o cômodo de hoje.', 'Tap a room to explore freely. The outline marks today’s room.')))),
+          : h('p', { class: 'dplan-done' }, L('🎉 Plano de hoje completo! Se quiser mais: explore outro lugar, converse com o tutor ou faça mais uma revisão.', "🎉 Today's plan is done! If you want more: explore another room, talk with the tutor or review again."))),
+      h('div', { class: 'plan-wrap' }, h('h2', { class: 'house-h' }, L('Sua casa', 'Your house')), floorPlan(P.room), h('p', { class: 'muted center small' }, L('Toque num cômodo para explorar livremente. O contorno marca o lugar de hoje.', 'Tap a room to explore freely. The outline marks today’s place.')),
+        h('h2', { class: 'house-h' }, L('Fora de casa', 'Out and about')), floorPlan(P.room, 'out'))),
     h('section', { class: 'cards2' },
       h('div', { class: 'card' }, h('h2', null, t('daily')),
         h('ul', { class: 'goals' }, ch.list.map(c => {
@@ -387,12 +388,17 @@ function goalRing(v, n) {
   return svg;
 }
 // House floor plan: each room is a button. Positions in a 360×380 grid.
+// Places outside the house (zone 'out') sit in a second grid, two per row.
 const PLAN = { bedroom: [0, 0, 130, 100], bathroom: [130, 0, 90, 100], office: [220, 0, 140, 100], living: [0, 100, 170, 110], kitchen: [170, 100, 190, 110], laundry: [0, 210, 120, 80], garage: [120, 210, 240, 80], garden: [0, 290, 360, 90] };
-function floorPlan(todayId) {
+const OUT_ROOMS = ROOMS.filter(r => r.zone === 'out');
+OUT_ROOMS.forEach((r, i) => { PLAN[r.id] = [(i % 2) * 180, Math.floor(i / 2) * 100, 180, 100]; });
+function floorPlan(todayId, zone = 'house') {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '-4 -4 368 388'); svg.setAttribute('class', 'plan'); svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', 'House plan');
-  for (const r of ROOMS) {
+  const list = zone === 'out' ? OUT_ROOMS : ROOMS.filter(r => r.zone !== 'out');
+  const H = zone === 'out' ? Math.ceil(list.length / 2) * 100 : 380;
+  svg.setAttribute('viewBox', `-4 -4 368 ${H + 8}`); svg.setAttribute('class', 'plan' + (zone === 'out' ? ' plan-out' : '')); svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', zone === 'out' ? 'Places outside the house' : 'House plan');
+  for (const r of list) {
     const [x, y, w, hh] = PLAN[r.id];
     const words = W.filter(x => x.room === r.id);
     const m = Math.round(words.reduce((a, x) => a + srs.mastery(S().words[x.id]), 0) / Math.max(1, words.length));
@@ -836,7 +842,7 @@ function renderExplore(sh) {
   if (mission) { fill(sh, h('div', { class: 'explore' }, h('p', { class: 'muted howto' }, t('missionHow')), commandBar(t('commandShort')))); return; }
   fill(sh, h('div', { class: 'explore' },
     planLine(),
-    h('p', { class: 'blurb', title: imm() ? r.blurb[1] : r.blurb[0] }, `${seen}/${total} ${L('objetos descobertos neste cômodo', 'things found in this room')}`),
+    h('p', { class: 'blurb', title: imm() ? r.blurb[1] : r.blurb[0] }, `${seen}/${total} ${r.zone === 'out' ? L('objetos descobertos neste lugar', 'things found in this place') : L('objetos descobertos neste cômodo', 'things found in this room')}`),
     seen < 3 ? h('p', { class: 'muted howto', id: 'hint' }, t('exploreHint')) : null,
     commandBar()));
 }
@@ -917,7 +923,7 @@ function repeatWord(w) {
 }
 
 // ---------- commands (typed or spoken, in English) ----------
-const ROOM_NAMES = ROOMS.flatMap(r => [[r.id, r.en.toLowerCase()], [r.id, r.pt.toLowerCase()], [r.id, r.id]]).concat([['living', 'living room'], ['garden', 'yard'], ['garden', 'garden'], ['office', 'office']]);
+const ROOM_NAMES = ROOMS.flatMap(r => [[r.id, r.en.toLowerCase()], [r.id, r.pt.toLowerCase()], [r.id, r.id]]).concat([['living', 'living room'], ['garden', 'yard'], ['garden', 'garden'], ['office', 'office'], ['supermarket', 'grocery store'], ['supermarket', 'mercado'], ['supermarket', 'market']]);
 function runCommand(raw) {
   const s = ' ' + normalize(raw).replace(/\bswitch\b/g, 'turn').replace(/\bshut\b/g, 'close').replace(/-/g, ' ') + ' ';
   const say = (en, pt) => { const m = imm() ? en : `${en} — ${pt}`; notify(m); speech.speak(en); };

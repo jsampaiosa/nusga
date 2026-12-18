@@ -162,18 +162,18 @@ const snd = (eng, opts, name) => { if (eng && !opts.instant && !opts.silent) sou
 const lp = (eng, name, v) => { if (eng) sound.loop(name, v); };
 
 const A = {
-  hinge: (pivot, axis, openVal, o = {}) => ({ type: 'toggle', labels: o.labels || ['Open', 'Close'], word: o.word, needs: o.needs, needsMsg: o.needsMsg || 'locked',
+  hinge: (pivot, axis, openVal, o = {}) => ({ type: 'toggle', labels: o.labels || ['Open', 'Close'], full: o.full ?? !!o.labels, word: o.word, needs: o.needs, needsMsg: o.needsMsg || 'locked',
     apply(v, ob, eng, opts) { snd(eng, opts, v ? (o.s || 'door') : (o.sc || 'doorClose')); tw(eng, pivot.rotation, { [axis]: v ? openVal : 0 }, o.ms || 650, opts); o.after && o.after(v, ob, eng, opts); } }),
   slide: (node, axis, delta, o = {}) => {
     const home = node.position[axis];
-    return { type: 'toggle', labels: o.labels || ['Open', 'Close'],
+    return { type: 'toggle', labels: o.labels || ['Open', 'Close'], full: o.full ?? !!o.labels,
       apply(v, ob, eng, opts) { snd(eng, opts, o.s || 'drawer'); tw(eng, node.position, { [axis]: home + (v ? delta : 0) }, o.ms || 450, opts); o.after && o.after(v, ob, eng, opts); } };
   },
-  power: (fn, o = {}) => ({ type: 'toggle', labels: o.labels || ['Turn on', 'Turn off'],
+  power: (fn, o = {}) => ({ type: 'toggle', labels: o.labels || ['Turn on', 'Turn off'], full: o.full ?? !!o.labels,
     apply(v, ob, eng, opts) { snd(eng, opts, o.s || 'click'); if (o.loop) lp(eng, o.loop, v); fn(v, ob, eng, opts); } }),
   take: (node, to, o = {}) => {
     const home = node.position.clone(), homeRot = node.rotation.clone(), homeScale = node.scale.clone();
-    return { type: 'toggle', labels: o.labels || ['Take', 'Put back'], needs: o.needs, needsMsg: o.needsMsg,
+    return { type: 'toggle', labels: o.labels || ['Take', 'Put back'], full: o.full ?? !!o.labels, needs: o.needs, needsMsg: o.needsMsg,
       apply(v, ob, eng, opts) {
         snd(eng, opts, o.s || 'whoosh');
         const p = v ? to : home;
@@ -2912,12 +2912,644 @@ function garden(K, R) {
   R.ambient = ['birds', 'wind'];
 }
 
-const BUILDERS = { bedroom, kitchen, bathroom, living, office, laundry, garage, garden };
+// ================================================================ SUPERMARKET
+// A neighborhood supermarket: produce on the left, three aisles in the middle, bakery, dairy and deli
+// at the back, a chest freezer on the right, checkouts next to the automatic doors.
+// Packages carry pictures, not words, so the picture of a product never gives its name away.
+// A store holds far more small things than a room of the house, so its kit spends fewer triangles
+// on each: sharp boxes for small packages, lighter spheres and cylinders, one-step rounded corners.
+function liteKit(K0) {
+  const { THREE } = K0;
+  return { ...K0,
+    B: (p, w, h, d, ...a) => (Math.max(w, h, d) < 0.45 ? K0.Bs : K0.B)(p, w, h, d, ...a),
+    S: (p, r, mat, x, y, z, sx, sy, sz, seg) => K0.S(p, r, mat, x, y, z, sx, sy, sz, Math.min(seg ?? 16, r < 0.025 ? 6 : r < 0.06 ? 8 : r < 0.12 ? 10 : 14)),
+    C: (p, rt, rb, h, mat, x, y, z, seg, open) => K0.C(p, rt, rb, h, mat, x, y, z, Math.min(seg ?? 20, Math.max(rt, rb) < 0.08 ? 10 : 16), open),
+    T: (p, Rr, r, mat, x, y, z, arc = Math.PI * 2, rx, ry) => {
+      const me = K0.T(p, Rr, r, mat, x, y, z, arc, rx, ry);
+      if (Rr < 0.2) { me.geometry.dispose(); me.geometry = new THREE.TorusGeometry(Rr, r, 6, arc < Math.PI * 1.2 ? 8 : 14, arc); }
+      return me;
+    },
+    RB: (p, w, h, d, r, mat, x, y, z) => {
+      const me = K0.RB(p, w, h, d, r, mat, x, y, z);
+      if (!K0.low && THREE.RoundedBoxGeometry) { me.geometry.dispose(); me.geometry = new THREE.RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2, h / 2, d / 2)); }
+      return me;
+    } };
+}
+function supermarket(K0, R) {
+  const K = liteKit(K0);
+  const { THREE } = K, V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  R.lights('day', [2, 9, 5]);
+  R.cfg.p = 'sm';
+  const r = R.root, W = 15, D = 14, H = 4.2;
+  R.shell({ w: W, d: D, h: H, floor: K.m('#ffffff', { map: K.tex.tiles('#eceae4', '#cfccc4', 2, [1, 1]), r: 0.3 }),
+    wall: K.m('#f3f2ed', { r: 0.9 }), ceil: K.m('#e9ebec', { r: 0.95 }), base: '#5f8f5a',
+    openings: [{ side: 'front', a: -1.15, b: 1.15, lo: 0, hi: 2.5 }, { side: 'front', a: -6.4, b: -2.8, lo: 0.45, hi: 2.45 }] });
+  R.start = { pos: [0, 1.6, 5.2], from: [0, 1.6, 8.6], yaw: 0 };
+  R.ambient = ['hum'];
+
+  // ---------- small tools
+  const deco = K.G(r);      // static pieces, merged at the end
+  const crates = K.G(r);    // wooden crates and tables of the produce section
+  const filler = K.G(r);    // the rest of the stock on the shelves
+  // bring every mesh of a group (and of its sub-groups) up to the group itself, so it can be merged
+  const flatten = grp => {
+    grp.updateMatrixWorld(true);
+    const list = [];
+    const walk = n => { for (const c of n.children) { if (c.userData.keep || c.userData.isObj) continue; if (c.isMesh) { if (c.parent !== grp) list.push(c); } else if (!c.isLight) walk(c); } };
+    walk(grp);
+    for (const me of list) grp.attach(me);
+    for (const c of [...grp.children]) if (!c.isMesh && !c.isLight && !c.userData.keep && !c.userData.isObj) grp.remove(c);
+    return grp;
+  };
+  const done = g => K.merge(flatten(g), [], { vc: true });
+  const M = (c, o) => K.m(c, { r: 0.55, ...(o || {}) });
+  const font = (s, w = 800) => `${w} ${s}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`;
+  const circ = (g, x, y, rr, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fill(); };
+  const ell = (g, x, y, rx, ry, c, rot = 0) => { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); g.fill(); };
+  const rect = (g, x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  // package art: a coloured pack with a simple picture
+  const art = (key, bg, draw, o = {}) => K.m('#ffffff', { map: K.canvasTex('sm-' + key, o.w || 96, o.h || 128, (g, w, h) => { rect(g, 0, 0, w, h, bg); draw(g, w, h); }), r: o.r ?? 0.55 });
+  // signs: one or more lines of text
+  const sign = (key, w, h, bg, fg, lines, extra) => K.m('#ffffff', { map: K.canvasTex('sms-' + key, w, h, (g, W2, H2) => {
+    rect(g, 0, 0, W2, H2, bg);
+    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const [t, size, y, wt] of lines) { g.font = font(size, wt); g.fillText(t, W2 / 2, y); }
+    extra && extra(g, W2, H2);
+  }), r: 0.6 });
+  const wireM = K.m('#9aa0a6', { mt: 0.6, r: 0.4 });
+  const hang = (p, x, y, z, w, h, mat, ry = 0) => {
+    const g = K.G(p, x, y, z, ry); K.B(g, w, h, 0.035, mat, 0, 0, 0);
+    for (const s of [-1, 1]) K.C(g, 0.004, 0.004, H - y - h, wireM, s * w * 0.4, h, 0, 6);
+    return g;
+  };
+  const chromeM = K.m('#c8ccd0', { mt: 0.85, r: 0.25 });
+
+  // ---------- the building: lights, wall band, doors, window, outside
+  for (const x of [-4.6, 0, 4.6]) for (let z = -6; z <= 6; z += 1.5) K.B(deco, 1.2, 0.05, 0.16, K.m('#ffffff', { basic: true }), x, H - 0.07, z);
+  const bandM = K.m('#5f8f5a', { r: 0.7 });
+  K.B(deco, W, 0.16, 0.02, bandM, 0, 2.55, -D / 2 + 0.01); K.B(deco, 0.02, 0.16, D, bandM, -W / 2 + 0.01, 2.55, 0); K.B(deco, 0.02, 0.16, D, bandM, W / 2 - 0.01, 2.55, 0);
+  R.ceilingLight(-1.5, -1.2, { tube: true, i: 10, dist: 16, color: '#f3f7ff' });
+  R.startStates = { sm_light: { on: true } };
+  // automatic sliding doors
+  const doors = K.G(r, 0, 0, D / 2 - 0.1);
+  const glassM = K.m('#d6ecfb', { o: 0.16, r: 0.05 }), frameM = K.m('#8d969e', { mt: 0.6, r: 0.35 });
+  const leaf = x => {
+    const lf = K.G(doors, x, 0, 0);
+    K.B(lf, 1.1, 0.06, 0.05, frameM, 0, 0, 0); K.B(lf, 1.1, 0.06, 0.05, frameM, 0, 2.38, 0);
+    K.B(lf, 0.05, 2.44, 0.05, frameM, -0.53, 0, 0); K.B(lf, 0.05, 2.44, 0.05, frameM, 0.53, 0, 0);
+    K.B(lf, 1.0, 0.04, 0.052, K.m('#e6c84a', { r: 0.5 }), 0, 1.05, 0);
+    const gl = K.P(lf, 1.02, 2.32, glassM, 0, 1.22, 0); gl.castShadow = false;
+    K.merge(lf, [gl]); return lf;
+  };
+  const dL = leaf(-0.56), dR = leaf(0.56);
+  K.B(deco, 2.5, 0.12, 0.18, frameM, 0, 2.5, D / 2 - 0.1);
+  R.add('sm_door', 'door', doors, { open: { type: 'toggle', labels: ['Open', 'Close'], apply(v, o, eng, opts) {
+    snd(eng, opts, 'whoosh'); tw(eng, dL.position, { x: v ? -1.62 : -0.56 }, 700, opts); tw(eng, dR.position, { x: v ? 1.62 : 0.56 }, 700, opts); } } }, { say: 'the doors' });
+  R.entryDoor = 'sm_door';
+  const win = R.window({ side: 'front', c: -4.6, w: 3.6, y: 0.45, h: 2.0, view: 'city', noObj: true });
+  R.add('sm_window', 'window', win, {}, { say: 'the window', focus: win.children.find(m => m.isMesh && m.material.transparent) });
+  const outside = K.G(r);
+  K.P(outside, 30, 7, K.m('#ffffff', { map: K.tex.noise('#b7b4ac', [10, 3], 0.05), r: 0.95 }), 0, -0.004, D / 2 + 3.5, 0, -Math.PI / 2);
+  K.P(outside, 40, 14, K.m('#ffffff', { basic: true, map: K.tex.sky('#8cc4f2', '#e6f2fb', 'city') }), 0, 5, D / 2 + 7, Math.PI);
+  K.B(outside, 5, 0.75, 0.08, sign('front', 512, 80, '#2f7d4f', '#ffffff', [['SUPERMARKET', 54, 42]]), 0, 2.95, D / 2 + 0.18);
+  const exitM = sign('exit', 256, 96, '#1f8a43', '#ffffff', [['EXIT', 64, 50]], g => { g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(222, 48); g.lineTo(196, 30); g.lineTo(196, 66); g.fill(); });
+  const exitG = K.G(r, 1.9, 2.55, D / 2 - 0.08); K.B(exitG, 0.62, 0.23, 0.05, exitM, 0, 0, 0);
+  R.add('sm_exit', 'exit', exitG, {}, { say: 'the exit sign' });
+  const logo = K.G(r, -1.4, 2.85, -D / 2 + 0.05);
+  K.B(logo, 4.2, 0.78, 0.05, sign('logo', 640, 120, '#ffffff', '#2f7d4f', [['SUPERMARKET', 76, 64]], g => { rect(g, 0, 0, 640, 10, '#e6a23a'); rect(g, 0, 110, 640, 10, '#e6a23a'); }), 0, 0, 0);
+  R.add('sm_logo', 'supermarket', logo, {}, { say: 'the supermarket sign' });
+
+  // ---------- carts, baskets and the shopping list
+  const cartM = K.m('#ffffff', { map: K.canvasTex('sm-wire', 128, 128, (g, w, h) => { g.strokeStyle = '#c2c7cc'; g.lineWidth = 3; for (let i = 0; i <= 8; i++) { g.beginPath(); g.moveTo(i * 16, 0); g.lineTo(i * 16, h); g.stroke(); g.beginPath(); g.moveTo(0, i * 16); g.lineTo(w, i * 16); g.stroke(); } }), o: 0.99, side: true, r: 0.35, mt: 0.6 });
+  const cartBody = (p, x, z, ry) => {
+    const g = K.G(p, x, 0, z, ry);
+    K.B(g, 0.55, 0.42, 0.82, cartM, 0, 0.5, 0);
+    K.B(g, 0.56, 0.02, 0.84, chromeM, 0, 0.92, 0);
+    for (const s of [-1, 1]) { K.B(g, 0.025, 0.5, 0.025, chromeM, s * 0.25, 0.45, 0.4); K.B(g, 0.025, 0.025, 0.9, chromeM, s * 0.22, 0.12, 0); }
+    const hb = K.C(g, 0.018, 0.018, 0.56, K.m('#d33b2c', { r: 0.4 }), 0, 0, 0); hb.rotation.z = Math.PI / 2; hb.position.set(0, 1.0, 0.45);
+    for (const [wx, wz] of [[-0.22, -0.38], [0.22, -0.38], [-0.22, 0.38], [0.22, 0.38]]) { const w = K.C(g, 0.045, 0.045, 0.03, K.m('#2b2b2b', { r: 0.7 }), 0, 0, 0); w.rotation.z = Math.PI / 2; w.position.set(wx, 0.045, wz); }
+    return g;
+  };
+  for (let i = 0; i < 3; i++) cartBody(deco, -5.8 + i * 0.12, 6.15 - i * 0.28, Math.PI);
+  const cart = cartBody(r, -4.6, 5.9, Math.PI);
+  done(cart);
+  const list = K.G(cart, 0.05, 0.94, 0.2); list.rotation.y = 0.3;
+  K.B(list, 0.11, 0.004, 0.15, art('list', '#fffdf3', (g, w, h) => { rect(g, 0, 0, w, 14, '#e2554a'); g.strokeStyle = '#9db3d6'; g.lineWidth = 1.5; for (let i = 0; i < 8; i++) { g.beginPath(); g.moveTo(8, 26 + i * 13); g.lineTo(w - 8, 26 + i * 13); g.stroke(); } g.strokeStyle = '#2b3a67'; g.lineWidth = 2.5; for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(12, 22 + i * 13); g.lineTo(30 + ((i * 23) % 40), 22 + i * 13); g.stroke(); } }), 0, 0, 0);
+  list.userData.keep = true;
+  R.add('sm_list', 'shopping-list', list, {}, { say: 'the shopping list' });
+  R.add('sm_cart', 'shopping-cart', cart, { take: A.take(cart, V3(-3.4, 0, 4.4), { labels: ['Take a shopping cart', 'Put the cart back'], s: 'drawer', rot: { x: 0, y: Math.PI * 0.75, z: 0 } }) }, { say: 'the shopping cart' });
+  const bk = K.G(r, -1.75, 0, 6.1);
+  K.B(bk, 0.5, 0.12, 0.36, K.m('#5c636a', { r: 0.6 }), 0, 0, 0);
+  const basketM = K.m('#d8392b', { r: 0.45 }), basketM2 = K.m('#ffffff', { map: K.canvasTex('sm-holes', 64, 64, (g, w, h) => { rect(g, 0, 0, w, h, '#d8392b'); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = 'rgba(0,0,0,0.0)'; g.clearRect(4 + i * 16, 4 + j * 16, 8, 8); } }), o: 0.99, side: true, r: 0.45 });
+  const basketOne = (p, y) => { const g = K.G(p, 0, y, 0); K.B(g, 0.44, 0.2, 0.32, basketM2, 0, 0, 0); K.B(g, 0.44, 0.02, 0.32, basketM, 0, 0, 0); K.B(g, 0.45, 0.025, 0.33, basketM, 0, 0.19, 0); return g; };
+  for (let i = 0; i < 4; i++) basketOne(bk, 0.12 + i * 0.07);
+  const topB = basketOne(bk, 0.12 + 4 * 0.07); topB.userData.keep = true;
+  K.T(topB, 0.14, 0.012, K.m('#2b2b2b', { r: 0.6 }), 0, 0.2, 0, Math.PI, 0, Math.PI / 2);
+  K.merge(topB);
+  done(bk);
+  R.add('sm_basket', 'shopping-basket', bk, { take: A.take(topB, V3(0, 1.0, -0.5), { labels: ['Grab a shopping basket', 'Put the basket back'], hide: true }) }, { say: 'the shopping baskets' });
+
+  // ---------- produce: wall display (fruit), island (vegetables), floor bins
+  const woodM = K.m('#ffffff', { map: K.tex.wood('#c49a6c', '#ad8556', [1, 1]), r: 0.8 });
+  const crate = (x, y, z, ry, w, d, tilt = 0.22, hgt = 0.14) => {
+    const cg = K.G(crates, x, y, z, ry), ct = K.G(cg); ct.rotation.x = tilt;
+    K.B(ct, w, 0.03, d, woodM, 0, 0, 0);
+    K.B(ct, w, hgt, 0.025, woodM, 0, 0, d / 2 - 0.012); K.B(ct, w, hgt, 0.025, woodM, 0, 0, -d / 2 + 0.012);
+    K.B(ct, 0.025, hgt, d, woodM, -w / 2 + 0.012, 0, 0); K.B(ct, 0.025, hgt, d, woodM, w / 2 - 0.012, 0, 0);
+    const o = K.G(r, x, y, z, ry), t = K.G(o); t.rotation.x = tilt;
+    return { o, t, w, d };
+  };
+  // fill a crate with a heap of one fruit or vegetable; one of them can be picked up
+  // things whose review picture shows one of them up close, not the whole display
+  const CLOSE = new Set(['sm_bananas', 'sm_grapes', 'sm_yogurt', 'sm_bulbs']);
+  const heap = (c, id, word, say, fn, nx, nz, o = {}) => {
+    const { t, w, d } = c, layers = o.layers ?? 2;
+    for (let L = 0; L < layers; L++) for (let i = 0; i < nx - L; i++) for (let j = 0; j < nz - L; j++) {
+      const x = -w / 2 + (w / nx) * (i + 0.5 + L * 0.5) + (K.rnd() - 0.5) * 0.02;
+      const z = -d / 2 + (d / nz) * (j + 0.5 + L * 0.5) + (K.rnd() - 0.5) * 0.02;
+      if (L === layers - 1 && i === Math.floor((nx - L) / 2) && j === nz - L - 1 && o.take !== false) continue;
+      fn(t, x, 0.03 + L * (o.lh || 0.05), z, i + j * 3 + L);
+    }
+    let pick = null;
+    if (o.take !== false) {
+      const L = layers - 1, i = Math.floor((nx - L) / 2), j = nz - L - 1;
+      pick = K.G(t, -w / 2 + (w / nx) * (i + 0.5 + L * 0.5), 0.03 + L * (o.lh || 0.05), -d / 2 + (d / nz) * (j + 0.5 + L * 0.5));
+      pick.userData.keep = true; fn(pick, 0, 0, 0, 1); K.merge(flatten(pick), [], { vc: true });
+    }
+    done(t);
+    const acts = {};
+    if (pick) acts.take = A.take(pick, pick.position.clone().add(V3(0, 0.4, d / 2 + 0.3)), { labels: o.labels, hide: true });
+    return R.add(id, word, c.o, acts, { say, ...(pick && CLOSE.has(id) ? { whole: pick } : {}), ...(o.extra || {}) });
+  };
+  const F = {
+    apple: (p, x, y, z, k) => { K.S(p, 0.04, M(k % 3 ? '#c62f2b' : '#d94a2f'), x, y + 0.038, z, 1, 0.92, 1, 12); K.C(p, 0.004, 0.004, 0.02, M('#4a3424'), x, y + 0.066, z, 5); },
+    orange: (p, x, y, z) => { K.S(p, 0.043, M('#f39a1e', { r: 0.8 }), x, y + 0.042, z, 1, 1, 1, 12); K.S(p, 0.007, M('#5d7a2a'), x, y + 0.084, z, 1, 0.5, 1, 6); },
+    banana: (p, x, y, z, k) => { const g = K.G(p, x, y + 0.03, z, k * 0.8); const bm = M('#f5c518', { r: 0.6 }); for (let i = 0; i < 4; i++) K.T(g, 0.085, 0.021, bm, 0, i * 0.01, (i - 1.5) * 0.028, Math.PI * 0.6, Math.PI / 2, 0); K.C(g, 0.012, 0.012, 0.04, M('#6b5a2a'), 0.0, -0.01, 0.0); },
+    grapes: (p, x, y, z, k) => { const c = M(k % 2 ? '#5b2a5e' : '#9bbf47', { r: 0.35 }); for (let j = 0; j < 5; j++) for (let i = 0; i < 5 - j; i++) K.S(p, 0.014, c, x + (i - (4 - j) / 2) * 0.024, y + 0.016 + (j % 2) * 0.012, z + (j - 2) * 0.022, 1, 1, 1, 8); K.C(p, 0.003, 0.003, 0.03, M('#5c4a2a'), x, y + 0.01, z - 0.06, 4); },
+    strawberry: (p, x, y, z) => { K.B(p, 0.13, 0.05, 0.1, M('#58a64a'), x, y, z); for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) { const b = K.C(p, 0.014, 0.003, 0.03, M('#d5222c', { r: 0.4 }), x + (i - 1) * 0.038, y + 0.045, z + (j - 0.5) * 0.04, 8); b.rotation.x = Math.PI; b.position.y += 0.03; K.S(p, 0.012, M('#3f8a3a'), x + (i - 1) * 0.038, y + 0.078, z + (j - 0.5) * 0.04, 1, 0.3, 1, 6); } },
+    mango: (p, x, y, z) => { K.S(p, 0.048, M('#f0a632'), x, y + 0.04, z, 1.25, 0.85, 0.95, 12); K.S(p, 0.034, M('#d6542e'), x + 0.025, y + 0.055, z, 1.1, 0.8, 0.9, 10); },
+    pear: (p, x, y, z) => { const c = M('#bfc644'); K.S(p, 0.04, c, x, y + 0.04, z, 1, 1, 1, 12); K.S(p, 0.026, c, x, y + 0.09, z, 1, 1.15, 1, 10); K.C(p, 0.003, 0.003, 0.025, M('#4a3424'), x, y + 0.115, z, 4); },
+    plum: (p, x, y, z) => { K.S(p, 0.03, M('#5a1d3c', { r: 0.35 }), x, y + 0.03, z, 1, 0.95, 1, 10); },
+    avocado: (p, x, y, z, k) => { K.S(p, 0.045, M('#2f4a22', { r: 0.8 }), x, y + 0.035, z, 1.3, 0.8, 0.9, 12); if (k === 4) { K.S(p, 0.042, M('#c9d77a'), x, y + 0.07, z + 0.01, 1.25, 0.25, 0.85, 12); K.S(p, 0.018, M('#6b4423'), x, y + 0.08, z + 0.01, 1, 0.9, 1, 8); } },
+    lemon: (p, x, y, z) => { const c = M('#f3d335'); K.S(p, 0.034, c, x, y + 0.032, z, 1.3, 0.95, 0.95, 12); K.S(p, 0.008, c, x + 0.045, y + 0.032, z, 1, 1, 1, 6); },
+    lime: (p, x, y, z) => { K.S(p, 0.027, M('#4e9b30'), x, y + 0.026, z, 1.1, 1, 1, 10); },
+    papaya: (p, x, y, z, k) => { K.S(p, 0.055, M(k % 2 ? '#e3a53a' : '#c9b24a'), x, y + 0.045, z, 1.8, 0.85, 0.9, 14); },
+    tomato: (p, x, y, z) => { K.S(p, 0.034, M('#d4322a', { r: 0.35 }), x, y + 0.03, z, 1, 0.85, 1, 12); K.C(p, 0.012, 0.012, 0.004, M('#3f7a30'), x, y + 0.058, z, 5); },
+    cucumber: (p, x, y, z) => { const c = M('#2f6b2a', { r: 0.5 }); const b = K.C(p, 0.022, 0.022, 0.18, c, 0, 0, 0, 10); b.rotation.z = Math.PI / 2; b.position.set(x, y + 0.022, z); K.S(p, 0.022, c, x - 0.09, y + 0.022, z, 1, 1, 1, 8); K.S(p, 0.022, c, x + 0.09, y + 0.022, z, 1, 1, 1, 8); },
+    pepper: (p, x, y, z, k) => { const c = M(['#d4262c', '#f2c12e', '#3f8a3a'][k % 3], { r: 0.3 }); for (let i = 0; i < 3; i++) K.S(p, 0.03, c, x + Math.cos(i * 2.1) * 0.016, y + 0.04, z + Math.sin(i * 2.1) * 0.016, 1, 1.25, 1, 10); K.C(p, 0.005, 0.006, 0.025, M('#3f7a30'), x, y + 0.075, z, 5); },
+    broccoli: (p, x, y, z) => { K.C(p, 0.014, 0.018, 0.06, M('#8fbf5a'), x, y, z, 6); for (let i = 0; i < 6; i++) K.S(p, 0.028, M('#2f6b2a', { r: 0.9 }), x + Math.cos(i) * 0.03 * (i ? 1 : 0), y + 0.075 + (i ? 0 : 0.012), z + Math.sin(i) * 0.03 * (i ? 1 : 0), 1, 0.8, 1, 8); },
+    lettuce: (p, x, y, z) => { K.S(p, 0.07, M('#a6d46f', { r: 0.8 }), x, y + 0.06, z, 1, 0.85, 1, 12); for (let i = 0; i < 4; i++) { const l = K.S(p, 0.06, M('#7fbe4c', { r: 0.8 }), x + Math.cos(i * 1.57) * 0.035, y + 0.05, z + Math.sin(i * 1.57) * 0.035, 1, 0.75, 0.35, 10); l.rotation.y = -i * 1.57; } },
+    spinach: (p, x, y, z, k) => { const g = K.G(p, x, y, z, k * 0.5); const lm = M('#2d5a24', { r: 0.8 }); for (let i = 0; i < 6; i++) { const l = K.S(g, 0.035, lm, (i - 2.5) * 0.014, 0.02, 0.05, 0.55, 0.15, 1.3, 8); l.rotation.y = (i - 2.5) * 0.18; } K.C(g, 0.012, 0.012, 0.012, M('#c9b48a'), 0, 0.01, -0.02, 6); for (let i = 0; i < 5; i++) { const s = K.C(g, 0.003, 0.003, 0.08, M('#7ea85a'), 0, 0, 0, 4); s.rotation.x = Math.PI / 2; s.position.set((i - 2) * 0.008, 0.012, -0.03); } },
+    carrot: (p, x, y, z, k) => { const g = K.G(p, x, y + 0.016, z, (k % 3 - 1) * 0.2); const b = K.C(g, 0.017, 0.004, 0.17, M('#ec7a22'), 0, 0, 0, 8); b.rotation.z = Math.PI / 2; b.position.set(0, 0, 0); for (let i = 0; i < 3; i++) { const t2 = K.C(g, 0.0, 0.006, 0.07, M('#4f9a3a'), 0, 0, 0, 4); t2.rotation.z = Math.PI / 2 + (i - 1) * 0.35; t2.position.set(-0.115, 0.008, (i - 1) * 0.008); } },
+    potato: (p, x, y, z, k) => { K.S(p, 0.04, M(k % 2 ? '#b9874f' : '#a87a45', { r: 0.95 }), x, y + 0.03, z, 1.3, 0.78, 1, 9); },
+    onion: (p, x, y, z) => { const c = M('#c4883a', { r: 0.6 }); K.S(p, 0.038, c, x, y + 0.036, z, 1, 0.95, 1, 10); K.C(p, 0.0, 0.01, 0.03, c, x, y + 0.065, z, 5); },
+    garlic: (p, x, y, z) => { const c = M('#efe8dc', { r: 0.7 }); K.S(p, 0.026, c, x, y + 0.022, z, 1, 0.85, 1, 10); K.C(p, 0.0, 0.008, 0.022, c, x, y + 0.04, z, 5); },
+    corn: (p, x, y, z, k) => { const g = K.G(p, x, y + 0.025, z, (k % 3 - 1) * 0.15); const b = K.C(g, 0.025, 0.02, 0.17, M('#f2cf3b', { r: 0.6 }), 0, 0, 0, 10); b.rotation.z = Math.PI / 2; for (const s of [-1, 1]) { const h2 = K.B(g, 0.17, 0.004, 0.035, M('#8db35a'), 0.012, 0.004, s * 0.018); h2.rotation.x = s * 0.6; } },
+    ginger: (p, x, y, z) => { const c = M('#c9a26b', { r: 0.9 }); K.S(p, 0.022, c, x, y + 0.018, z, 1.8, 0.8, 1, 8); K.S(p, 0.016, c, x + 0.03, y + 0.022, z + 0.02, 1.5, 0.8, 1, 8); K.S(p, 0.014, c, x - 0.028, y + 0.02, z - 0.015, 1.4, 0.8, 1, 8); },
+    watermelon: (p, x, y, z, k) => { const m2 = K.m('#ffffff', { map: K.tex.stripes('#2f6b2a', '#4f8f3a', [3, 1]), r: 0.5 }); const s = K.S(p, 0.15, m2, x, y + 0.13, z, 1.3, 0.85, 0.95, 16); s.rotation.y = k; },
+    melon: (p, x, y, z) => { K.S(p, 0.1, M('#d2c472', { r: 0.9 }), x, y + 0.095, z, 1.1, 0.95, 1, 14); },
+    cabbage: (p, x, y, z) => { K.S(p, 0.095, M('#b4d688', { r: 0.8 }), x, y + 0.09, z, 1, 0.92, 1, 12); for (let i = 0; i < 3; i++) { const l = K.S(p, 0.09, M('#93c16a', { r: 0.8 }), x + Math.cos(i * 2.1) * 0.03, y + 0.08, z + Math.sin(i * 2.1) * 0.03, 1, 0.8, 0.4, 10); l.rotation.y = -i * 2.1; } },
+    pineapple: (p, x, y, z) => { const pm = K.m('#ffffff', { map: K.canvasTex('sm-pine', 64, 64, (g, w, h) => { rect(g, 0, 0, w, h, '#c9922f'); g.strokeStyle = '#7a5418'; g.lineWidth = 2; for (let i = -8; i < 16; i++) { g.beginPath(); g.moveTo(i * 8, 0); g.lineTo(i * 8 + 64, 64); g.stroke(); g.beginPath(); g.moveTo(i * 8 + 64, 0); g.lineTo(i * 8, 64); g.stroke(); } }, [2, 2]), r: 0.8 }); K.S(p, 0.07, pm, x, y + 0.1, z, 1, 1.45, 1, 12); for (let i = 0; i < 8; i++) { const l = K.C(p, 0.0, 0.012, 0.13, M('#4f8a3a'), 0, 0, 0, 4); l.position.set(x + Math.cos(i * 0.8) * 0.012, y + 0.2, z + Math.sin(i * 0.8) * 0.012); l.rotation.set(Math.sin(i * 0.8) * 0.45, 0, -Math.cos(i * 0.8) * 0.45); } },
+    coconut: (p, x, y, z) => { K.S(p, 0.07, K.m('#ffffff', { map: K.tex.noise('#6b4423', [2, 2], 0.18), r: 0.95 }), x, y + 0.065, z, 1, 0.95, 1, 12); },
+  };
+  // wall display: two tiers of crates along the left wall
+  K.B(crates, 0.55, 0.7, 6.0, woodM, -6.47, 0, -1.4); K.B(crates, 0.6, 1.0, 6.0, woodM, -7.1, 0, -1.4);
+  const wall = [['sm_bananas', 'banana', 'the bananas', 'banana', 3, 2, ['Pick a bunch of bananas', 'Put the bananas back']],
+    ['sm_apples', 'apple', 'the apples', 'apple', 5, 4, ['Pick an apple', 'Put the apple back']],
+    ['sm_oranges', 'orange', 'the oranges', 'orange', 5, 4, ['Pick an orange', 'Put the orange back']],
+    ['sm_grapes', 'grapes', 'the grapes', 'grapes', 3, 2, ['Pick a bunch of grapes', 'Put the grapes back']],
+    ['sm_strawberry', 'strawberry', 'the strawberries', 'strawberry', 3, 2, ['Take a box of strawberries', 'Put the strawberries back']],
+    ['sm_mango', 'mango', 'the mangoes', 'mango', 4, 3, ['Pick a mango', 'Put the mango back']]];
+  const wall2 = [['sm_pear', 'pear', 'the pears', 'pear', 5, 4, ['Pick a pear', 'Put the pear back']],
+    ['sm_plum', 'plum', 'the plums', 'plum', 6, 5, ['Pick a plum', 'Put the plum back']],
+    ['sm_avocado', 'avocado', 'the avocados', 'avocado', 4, 3, ['Pick an avocado', 'Put the avocado back']],
+    ['sm_lemon', 'lemon', 'the lemons', 'lemon', 5, 4, ['Pick a lemon', 'Put the lemon back']],
+    ['sm_lime', 'lime', 'the limes', 'lime', 6, 5, ['Pick a lime', 'Put the lime back']],
+    ['sm_papaya', 'papaya', 'the papayas', 'papaya', 3, 3, ['Pick a papaya', 'Put the papaya back']]];
+  wall.forEach(([id, w, say, f, nx, nz, labels], i) => heap(crate(-6.47, 0.7, -3.95 + i * 0.95, Math.PI / 2, 0.9, 0.5), id, w, say, F[f], nx, nz, { labels }));
+  wall2.forEach(([id, w, say, f, nx, nz, labels], i) => heap(crate(-7.1, 1.0, -3.95 + i * 0.95, Math.PI / 2, 0.9, 0.5, 0.3), id, w, say, F[f], nx, nz, { labels }));
+  // island of vegetables, two sloping sides
+  K.B(crates, 0.9, 0.68, 3.9, K.m('#4f7a3f', { r: 0.8 }), -4.75, 0, -1.05);
+  const isl = [['sm_tomato', 'tomato', 'the tomatoes', 'tomato', 6, 5], ['sm_cucumber', 'cucumber', 'the cucumbers', 'cucumber', 2, 5], ['sm_pepper', 'bell-pepper', 'the bell peppers', 'pepper', 5, 4],
+    ['sm_broccoli', 'broccoli', 'the broccoli', 'broccoli', 4, 3], ['sm_lettuce', 'lettuce', 'the lettuce', 'lettuce', 3, 2], ['sm_spinach', 'spinach', 'the spinach', 'spinach', 4, 2]];
+  const isl2 = [['sm_carrot', 'carrot', 'the carrots', 'carrot', 2, 6], ['sm_potato', 'potato', 'the potatoes', 'potato', 5, 4], ['sm_onion', 'onion', 'the onions', 'onion', 5, 4],
+    ['sm_garlic', 'garlic', 'the garlic', 'garlic', 7, 5], ['sm_corn', 'corn', 'the corn', 'corn', 2, 5], ['sm_ginger', 'ginger', 'the ginger', 'ginger', 4, 4]];
+  const pickLab = say => { const n = say.replace(/^the /, ''); return [`Pick some ${n}`, `Put the ${n} back`]; };
+  isl.forEach(([id, w, say, f, nx, nz], i) => heap(crate(-4.52, 0.68, -2.68 + i * 0.65, Math.PI / 2, 0.62, 0.44, 0.32), id, w, say, F[f], nx, nz, { labels: pickLab(say) }));
+  isl2.forEach(([id, w, say, f, nx, nz], i) => heap(crate(-4.98, 0.68, -2.68 + i * 0.65, -Math.PI / 2, 0.62, 0.44, 0.32), id, w, say, F[f], nx, nz, { labels: pickLab(say) }));
+  // floor bins for the big ones
+  const bins = [['sm_watermelon', 'watermelon', 'the watermelons', 'watermelon', 2, 2, -6.55, 2.4, ['Pick a watermelon', 'Put the watermelon back']],
+    ['sm_melon', 'melon', 'the melons', 'melon', 3, 3, -5.55, 2.4, ['Pick a melon', 'Put the melon back']],
+    ['sm_pineapple', 'pineapple', 'the pineapples', 'pineapple', 3, 2, -4.55, 2.4, ['Pick a pineapple', 'Put the pineapple back']],
+    ['sm_coconut', 'coconut', 'the coconuts', 'coconut', 4, 4, -6.55, 3.45, ['Pick a coconut', 'Put the coconut back']],
+    ['sm_cabbage', 'cabbage', 'the cabbages', 'cabbage', 3, 3, -5.55, 3.45, ['Pick a cabbage', 'Put the cabbage back']]];
+  for (const [id, w, say, f, nx, nz, x, z, labels] of bins) { K.B(crates, 0.86, 0.5, 0.86, woodM, x, 0, z); heap(crate(x, 0.5, z, 0, 0.86, 0.86, 0, 0.2), id, w, say, F[f], nx, nz, { labels, layers: f === 'watermelon' ? 1 : 2, lh: f === 'pineapple' ? 0.02 : 0.12 }); }
+  // little chalkboard prices
+  const chalkM = art('chalk', '#2c2f2e', (g, w, h) => { g.fillStyle = '#f5f1e6'; g.textAlign = 'center'; g.font = font(26); g.fillText('$1.99', w / 2, 52); g.font = font(16, 600); g.fillText('per lb', w / 2, 82); }, { w: 96, h: 112 });
+  for (let i = 0; i < 6; i++) { const t2 = K.B(deco, 0.003, 0.09, 0.08, chalkM, -6.19, 0.62, -3.95 + i * 0.95); t2.rotation.z = 0.1; }
+  const prod = hang(r, -5.6, 2.75, -1.0, 1.5, 0.42, sign('produce', 384, 108, '#3f8a3a', '#ffffff', [['PRODUCE', 58, 56]], g => { circ(g, 34, 54, 18, '#e74c3c'); circ(g, 350, 54, 18, '#f39c12'); }));
+  done(prod);
+  R.add('sm_produce', 'produce', prod, {}, { say: 'the produce sign' });
+  // hanging produce scale
+  const sc = K.G(r, -4.75, 0, 1.45);
+  K.C(sc, 0.012, 0.012, H - 1.95, wireM, 0, 1.95, 0, 6);
+  const dialFace = K.C(sc, 0.12, 0.12, 0.05, K.m('#ffffff', { map: K.canvasTex('sm-dial', 128, 128, (g, w, h) => { rect(g, 0, 0, w, h, '#ffffff'); g.strokeStyle = '#333'; g.lineWidth = 3; g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.stroke(); for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2; g.beginPath(); g.moveTo(64 + Math.sin(a) * 50, 64 - Math.cos(a) * 50); g.lineTo(64 + Math.sin(a) * (i % 5 ? 44 : 38), 64 - Math.cos(a) * (i % 5 ? 44 : 38)); g.stroke(); } }), r: 0.4 }), 0, 0, 0, 24);
+  dialFace.rotation.x = Math.PI / 2; dialFace.position.set(0, 1.78, 0);
+  K.T(sc, 0.12, 0.012, chromeM, 0, 1.78, 0, Math.PI * 2, 0, 0);
+  const needle = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.09, 0.004).translate(0, 0.045, 0), K.m('#d33b2c')); needle.position.set(0, 1.78, 0.03); sc.add(needle);
+  needle.userData.keep = true;
+  const pan = K.G(sc, 0, 1.45, 0);
+  K.S(pan, 0.2, chromeM, 0, 0.08, 0, 1, 0.35, 1, 16);
+  for (let i = 0; i < 3; i++) { const ch = K.C(pan, 0.003, 0.003, 0.26, wireM, Math.cos(i * 2.1) * 0.12, 0.1, Math.sin(i * 2.1) * 0.12, 4); ch.rotation.set(Math.sin(i * 2.1) * 0.3, 0, -Math.cos(i * 2.1) * 0.3); }
+  pan.userData.keep = true; K.merge(pan);
+  done(sc);
+  R.add('sm_scale', 'scale', sc, { weigh: A.once('Weigh the fruit', (o, eng) => { if (!eng) return; eng.tween(pan.position, { y: 1.38 }, 300, () => eng.tween(pan.position, { y: 1.45 }, 900)); eng.tween(needle.rotation, { z: -2.2 }, 300, () => setTimeout(() => eng.tween(needle.rotation, { z: 0 }, 600), 900)); }, { s: 'ding' }) }, { say: 'the scale' });
+
+  // ---------- bakery corner
+  const bak = K.G(r, -6.1, 0, -6.5);
+  cabinetBox(K, bak, 0, 0, 0, 2.0, 1.6, 0.5, '#a5774b', { shelves: 3 });
+  K.B(bak, 1.6, 0.4, 0.04, sign('bakery', 384, 96, '#7a4a25', '#ffe7c2', [['BAKERY', 58, 50]]), 0, 2.05, -0.45);
+  for (let i = 0; i < 6; i++) { const cr = K.T(bak, 0.05, 0.022, M('#d9a04a', { r: 0.7 }), -0.75 + i * 0.3, 1.13, 0.05, Math.PI * 1.2, Math.PI / 2, 0); cr.rotation.z = 0.3; }
+  for (let i = 0; i < 7; i++) K.C(bak, 0.045, 0.04, 0.06, M('#8a5a2b'), -0.8 + i * 0.27, 0.03, 0.04, 10);
+  done(bak);
+  R.add('sm_bakery', 'bakery', bak, {}, { say: 'the bakery' });
+  const bread = K.G(r, -6.1, 0.55, -6.45);
+  const loafM = M('#b9772f', { r: 0.7 }), scoreM = M('#e3b56b');
+  // the last two loaves are the bread's review picture
+  const near = K.G(bread); near.userData.keep = true;
+  for (let i = 0; i < 6; i++) { const lx = -0.78 + i * 0.27, gq = i >= 4 ? near : bread; K.RB(gq, 0.22, 0.12, 0.13, 0.05, loafM, lx, 0, 0.02); for (let k = 0; k < 3; k++) { const s = K.B(gq, 0.03, 0.004, 0.09, scoreM, lx - 0.06 + k * 0.06, 0.108, 0.02); s.rotation.y = 0.5; } }
+  K.C(bread, 0.12, 0.1, 0.24, M('#9c7a4a', { r: 0.9 }), 1.2, -0.55, 0.1, 12);
+  for (let i = 0; i < 5; i++) { const bg = K.C(bread, 0.028, 0.028, 0.6, loafM, 0, 0, 0, 10); bg.position.set(1.2 + Math.cos(i * 1.3) * 0.05, -0.25, 0.1 + Math.sin(i * 1.3) * 0.05); bg.rotation.set(Math.sin(i) * 0.12, 0, Math.cos(i) * 0.12); }
+  K.merge(near, [], { vc: true }); done(bread);
+  R.add('sm_bread', 'bread', bread, { smell: A.once('Smell the fresh bread', (o, eng) => bob(eng, bread, 0.02, 1), { s: 'whoosh' }) }, { say: 'the bread', whole: near });
+
+  // ---------- gondolas (three aisles)
+  const LV = [0.1, 0.55, 0.9, 1.22], GH = 1.55, GL = 4.8, GZ0 = -4.6, GD = 0.9, SEG = GL / 4, GX = [-2.2, 0.6, 3.4];
+  const shelfM = K.m('#e6e9ec', { r: 0.4, mt: 0.25 }), postM = K.m('#c9cfd4', { r: 0.4, mt: 0.45 }), stripM = K.m('#ffd84a', { r: 0.5 }), kickM = K.m('#4f5a63', { r: 0.6 }), tagM = K.m('#ffffff', { r: 0.6 });
+  const gondola = (id, gx) => {
+    const g = K.G(r, gx, 0, GZ0 + GL / 2);
+    K.B(g, 0.05, GH, GL, postM, 0, 0, 0);
+    K.B(g, GD, 0.1, GL, kickM, 0, 0, 0);
+    for (const s of [-1, 1]) for (const y of LV) {
+      K.B(g, GD / 2 - 0.03, 0.025, GL, shelfM, s * GD / 4, y - 0.025, 0);
+      K.B(g, 0.012, 0.04, GL, stripM, s * (GD / 2 - 0.01), y - 0.04, 0);
+      for (let k = 0; k < 8; k++) K.B(g, 0.004, 0.026, 0.07, tagM, s * (GD / 2 - 0.002), y - 0.034, -GL / 2 + 0.3 + k * 0.6);
+    }
+    K.B(g, GD, 0.03, GL, shelfM, 0, GH, 0);
+    for (const zz of [-GL / 2 + 0.02, GL / 2 - 0.02]) K.B(g, GD, GH, 0.04, postM, 0, 0, zz);
+    K.merge(g, [], { vc: true });
+    return R.add(id, 'shelf', g, {}, { say: 'the shelves' });
+  };
+  gondola('sm_shelf', GX[0]); gondola('sm_shelf2', GX[1]); gondola('sm_shelf3', GX[2]);
+  const aisleSign = (n, sub) => sign('aisle' + n, 320, 128, '#1d5c8f', '#ffffff', [['AISLE ' + n, 46, 44], [sub, 24, 96, 600]], g => { rect(g, 0, 70, 320, 3, '#7fb3dd'); });
+  [['sm_aisle', 1, 'Snacks · Sweets', -0.8], ['sm_aisle2', 2, 'Breakfast · Pantry', 2.0], ['sm_aisle3', 3, 'Home · Baby · Pets', 4.55]].forEach(([id, n, sub, x]) => {
+    const g = hang(r, x, 2.75, -2.2, 1.1, 0.44, aisleSign(n, sub)); done(g); R.add(id, 'aisle', g, {}, { say: 'the aisle sign' });
+  });
+  const used = new Set();
+  const cell = (gi, s, lv, seg) => { used.add(`${gi}${s}${lv}${seg}`); return { x: GX[gi] + s * 0.24, y: LV[lv], z: GZ0 + SEG * (seg + 0.5), ry: s * Math.PI / 2 }; };
+  // n facings of one product on a 1.2 m shelf section; the middle one can be taken off the shelf
+  const product = (id, word, say, c, make, n, o = {}) => {
+    const g = K.G(r, c.x, c.y, c.z, c.ry);
+    const span = (o.span || SEG) - 0.1, step = span / n, mid = Math.floor(n / 2);
+    let pick = null;
+    for (let i = 0; i < n; i++) {
+      const x = -span / 2 + step * (i + 0.5);
+      if (i === mid && o.take !== false) { pick = K.G(g, x, 0, 0); pick.userData.keep = true; make(pick, 0, i); K.merge(flatten(pick), [], { vc: true }); }
+      else make(g, x, i);
+    }
+    o.more && o.more(g);
+    done(g);
+    const acts = { ...(o.acts || {}) };
+    if (pick) acts.take = A.take(pick, pick.position.clone().add(V3(0, 0.24, 0.42)), { labels: o.labels, hide: true, needs: o.needs, needsMsg: o.needsMsg });
+    return R.add(id, word, g, acts, { say, facing: true, ...(pick && CLOSE.has(id) ? { whole: pick } : {}), ...(o.extra || {}) });
+  };
+  const box = (w, h, d, mat) => (g, x) => K.B(g, w, h, d, mat, x, 0, 0);
+  const bot = (cols, h, rr, cap, band) => (g, x, i) => { bottle(K, g, x, 0, 0, cols[i % cols.length], h, rr, cap); if (band) K.C(g, rr * 1.04, rr * 1.04, h * 0.28, band, x, h * 0.25, 0, 14); };
+  // product art
+  const cerealM = art('cereal', '#f2b632', (g, w, h) => { rect(g, 0, 0, w, 24, '#d9342b'); ell(g, 48, 92, 34, 16, '#ffffff'); ell(g, 48, 84, 32, 8, '#f8f3e6'); for (let i = 0; i < 9; i++) ell(g, 24 + (i * 7) % 50, 78 + (i % 3) * 3, 6, 3, '#e08a1e', i); circ(g, 70, 46, 12, '#ffffff'); });
+  const coffeeM = art('coffee', '#3b2415', (g, w, h) => { rect(g, 0, 0, w, 18, '#c0392b'); rect(g, 30, 60, 34, 30, '#ffffff'); g.strokeStyle = '#ffffff'; g.lineWidth = 5; g.beginPath(); g.arc(68, 75, 9, -1.4, 1.4); g.stroke(); ell(g, 47, 94, 28, 5, '#ffffff'); ell(g, 47, 62, 15, 3, '#6b3a1c'); g.lineWidth = 3; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(37 + i * 10, 52); g.quadraticCurveTo(42 + i * 10, 42, 37 + i * 10, 32); g.stroke(); } });
+  const teaM = art('tea', '#3f8a4a', (g, w, h) => { rect(g, 0, 0, w, 16, '#f2e6c8'); rect(g, 28, 58, 34, 26, '#ffffff'); ell(g, 45, 86, 26, 5, '#ffffff'); ell(g, 70, 44, 14, 8, '#9fd27a', -0.6); g.strokeStyle = '#ffffff'; g.lineWidth = 2; g.beginPath(); g.moveTo(45, 58); g.lineTo(45, 34); g.stroke(); rect(g, 40, 28, 10, 8, '#e8c26a'); });
+  const sugarM = art('sugar', '#ffffff', (g, w, h) => { rect(g, 0, 0, w, 30, '#2f6db5'); rect(g, 0, h - 14, w, 14, '#2f6db5'); g.strokeStyle = '#9db7dd'; g.lineWidth = 2; for (const [x, y] of [[22, 60], [50, 60], [36, 84], [62, 84], [24, 92]]) { rect(g, x, y, 20, 20, '#f6f8fb'); g.strokeRect(x, y, 20, 20); } });
+  const riceM = art('rice', '#f4f1e8', (g, w, h) => { rect(g, 0, 0, w, 26, '#c0392b'); rect(g, 12, 40, 72, 60, '#e9e4d6'); for (let i = 0; i < 70; i++) ell(g, 16 + K.rnd() * 64, 44 + K.rnd() * 52, 3.5, 1.6, '#ffffff', K.rnd() * 3); });
+  const beansM = art('beans', '#2b1e1a', (g, w, h) => { for (let i = 0; i < 90; i++) ell(g, K.rnd() * w, 30 + K.rnd() * (h - 30), 5, 3, i % 4 ? '#140b0b' : '#3d2a24', K.rnd() * 3); rect(g, 0, 0, w, 28, '#e67e22'); circ(g, 48, 14, 9, '#ffffff'); });
+  const pastaM = art('pasta', '#f1d27a', (g, w, h) => { g.strokeStyle = '#d9a83a'; g.lineWidth = 2; for (let i = 0; i < 14; i++) { g.beginPath(); g.moveTo(8 + i * 6, 30); g.lineTo(8 + i * 6, h - 6); g.stroke(); } rect(g, 0, 0, w, 28, '#1f5fa8'); circ(g, 48, 14, 8, '#ffffff'); });
+  const flourM = art('flour', '#fbfaf5', (g, w, h) => { rect(g, 0, 0, w, 22, '#e3b341'); g.strokeStyle = '#b8862a'; g.lineWidth = 3; g.beginPath(); g.moveTo(48, 112); g.lineTo(48, 44); g.stroke(); for (let i = 0; i < 5; i++) { ell(g, 40, 50 + i * 11, 7, 4, '#d9a83a', 0.6); ell(g, 56, 50 + i * 11, 7, 4, '#d9a83a', -0.6); } });
+  const chipsM = art('chips', '#e2412b', (g, w, h) => { rect(g, 0, 0, w, 14, '#f5c518'); for (let i = 0; i < 4; i++) ell(g, 30 + (i % 2) * 34, 56 + Math.floor(i / 2) * 30, 18, 12, '#f2c94c', i * 0.7); }, { r: 0.3 });
+  const crackM = art('crackers', '#1f5fa8', (g, w, h) => { rect(g, 0, 0, w, 16, '#f2e6c8'); for (let i = 0; i < 4; i++) { const x = 14 + (i % 2) * 36, y = 36 + Math.floor(i / 2) * 40; rect(g, x, y, 32, 32, '#e3b56b'); for (let k = 0; k < 4; k++) circ(g, x + 8 + (k % 2) * 16, y + 8 + Math.floor(k / 2) * 16, 2, '#a7742f'); } });
+  const cookieM = art('cookies', '#7a3d1c', (g, w, h) => { rect(g, 0, 0, w, 16, '#f2e6c8'); for (let i = 0; i < 3; i++) { circ(g, 48, 44 + i * 26, 20, '#d9a25a'); for (let k = 0; k < 4; k++) circ(g, 40 + (k * 7) % 18, 38 + i * 26 + (k % 2) * 9, 2.6, '#3b1e0c'); } });
+  const chocM = art('choc', '#4a2a7a', (g, w, h) => { rect(g, w * 0.55, 0, w * 0.45, h, '#5a3010'); g.strokeStyle = '#3a1f08'; g.lineWidth = 2; for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(w * 0.55, i * 32); g.lineTo(w, i * 32); g.stroke(); } g.beginPath(); g.moveTo(w * 0.78, 0); g.lineTo(w * 0.78, h); g.stroke(); circ(g, 24, 64, 12, '#e8c26a'); });
+  const nutsM = art('nuts', '#c99a5b', (g, w, h) => { rect(g, 0, 0, w, 22, '#c0392b'); for (let i = 0; i < 10; i++) { const x = 14 + (i % 4) * 22, y = 40 + Math.floor(i / 4) * 28; ell(g, x, y, 7, 9, '#e2c08a'); ell(g, x + 6, y + 10, 7, 9, '#e2c08a'); } });
+  const honeyM = art('honey', '#e0a11b', (g, w, h) => { g.strokeStyle = '#b57a0c'; g.lineWidth = 2; for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) { const x = 8 + i * 16 + (j % 2) * 8, y = 30 + j * 14; g.beginPath(); for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; g.lineTo(x + Math.cos(a) * 7, y + Math.sin(a) * 7); } g.closePath(); g.stroke(); } rect(g, 0, 0, w, 20, '#f6e7b0'); });
+  const canMs = [art('can1', '#c0392b', (g, w, h) => { rect(g, 0, 0, w, 14, '#f2e6c8'); rect(g, 0, h - 14, w, 14, '#f2e6c8'); circ(g, 48, 64, 22, '#e74c3c'); circ(g, 48, 46, 6, '#3f8a3a'); }),
+    art('can2', '#2f6b2a', (g, w, h) => { rect(g, 0, 0, w, 14, '#f2e6c8'); rect(g, 0, h - 14, w, 14, '#f2e6c8'); for (let i = 0; i < 9; i++) circ(g, 30 + (i % 3) * 18, 46 + Math.floor(i / 3) * 18, 8, '#8fd16b'); }),
+    art('can3', '#f2c12e', (g, w, h) => { rect(g, 0, 0, w, 14, '#2f6db5'); rect(g, 0, h - 14, w, 14, '#2f6db5'); ell(g, 48, 64, 14, 34, '#f7dc5a'); for (let i = 0; i < 6; i++) rect(g, 38, 34 + i * 10, 20, 2, '#d9a83a'); })];
+  const spicesM = [M('#b8321f'), M('#8a5a2b'), M('#d9a520'), M('#4f7a2a')];
+  const jarItem = (g, x, i) => { K.C(g, 0.022, 0.022, 0.07, K.m('#ffffff', { o: 0.5, r: 0.1 }), x, 0, 0, 10); K.C(g, 0.02, 0.02, 0.055, spicesM[i % 4], x, 0.004, 0, 10); K.C(g, 0.023, 0.023, 0.022, M('#222222'), x, 0.07, 0, 10); };
+  // Aisle 1 — gondola A, left side (drinks and snacks) and right side (sweets)
+  product('sm_water', 'water', 'the bottled water', cell(0, -1, 0, 0), (g, x) => { K.C(g, 0.085, 0.085, 0.3, K.m('#bfe3ff', { o: 0.7, r: 0.1 }), x, 0, 0, 14); K.C(g, 0.086, 0.086, 0.08, M('#2f8fd8'), x, 0.12, 0, 14); K.C(g, 0.03, 0.03, 0.05, M('#2a6fb0'), x, 0.3, 0, 10); }, 5, { labels: ['Take a bottle of water', 'Put the water back'] });
+  product('sm_soda', 'soda', 'the soda', cell(0, -1, 0, 2), bot(['#3b1b12', '#3aa655', '#f08a24'], 0.32, 0.05, '#c0392b', M('#c0392b')), 8, { labels: ['Take a bottle of soda', 'Put the soda back'] });
+  product('sm_peanuts', 'peanuts', 'the peanuts', cell(0, -1, 1, 1), (g, x) => { K.C(g, 0.05, 0.05, 0.12, nutsM, x, 0, 0, 14).rotation.y = Math.PI; K.C(g, 0.052, 0.052, 0.025, M('#c0392b'), x, 0.12, 0, 14); }, 8, { labels: ['Take a jar of peanuts', 'Put the peanuts back'] });
+  product('sm_chips', 'chips', 'the chips', cell(0, -1, 2, 2), (g, x) => { const b = K.RB(g, 0.17, 0.25, 0.08, 0.035, chipsM, x, 0, 0); b.scale.z = 0.9; }, 6, { labels: ['Take a bag of chips', 'Put the chips back'] });
+  product('sm_cookies', 'cookies', 'the cookies', cell(0, 1, 1, 0), box(0.14, 0.18, 0.05, cookieM), 7, { labels: ['Take a pack of cookies', 'Put the cookies back'] });
+  product('sm_chocolate', 'chocolate', 'the chocolate', cell(0, 1, 2, 1), (g, x) => { for (let k = 0; k < 3; k++) K.B(g, 0.16, 0.08, 0.015, chocM, x, k * 0.085, 0); }, 6, { labels: ['Take a chocolate bar', 'Put the chocolate back'] });
+  product('sm_crackers', 'crackers', 'the crackers', cell(0, 1, 1, 2), box(0.16, 0.21, 0.05, crackM), 6, { labels: ['Take a box of crackers', 'Put the crackers back'] });
+  // Aisle 1 — gondola B, left side (breakfast)
+  product('sm_cereal', 'cereal', 'the cereal', cell(1, -1, 2, 0), box(0.2, 0.28, 0.07, cerealM), 5, { labels: ['Take a box of cereal', 'Put the cereal back'] });
+  product('sm_coffee', 'coffee', 'the coffee', cell(1, -1, 1, 1), box(0.1, 0.17, 0.06, coffeeM), 9, { labels: ['Take a bag of coffee', 'Put the coffee back'] });
+  product('sm_tea', 'tea', 'the tea', cell(1, -1, 2, 2), (g, x) => { K.B(g, 0.13, 0.08, 0.07, teaM, x, 0, 0); K.B(g, 0.13, 0.08, 0.07, teaM, x, 0.082, 0); }, 7, { labels: ['Take a box of tea', 'Put the tea back'] });
+  product('sm_honey', 'honey', 'the honey', cell(1, -1, 3, 3), (g, x) => { K.C(g, 0.04, 0.04, 0.11, honeyM, x, 0, 0, 14).rotation.y = Math.PI; K.C(g, 0.042, 0.042, 0.025, M('#f2e6c8'), x, 0.11, 0, 14); }, 9, { labels: ['Take a jar of honey', 'Put the honey back'] });
+  product('sm_sugar', 'sugar', 'the sugar', cell(1, -1, 0, 3), box(0.13, 0.22, 0.08, sugarM), 7, { labels: ['Take a bag of sugar', 'Put the sugar back'] });
+  // the coupon dispenser hangs from the cereal shelf
+  const cp = K.G(r, GX[1] - 0.46, LV[2] - 0.12, GZ0 + SEG * 0.5 + 0.35, -Math.PI / 2);
+  K.B(cp, 0.09, 0.12, 0.05, M('#d33b2c'), 0, 0, 0); K.B(cp, 0.012, 0.012, 0.004, K.m('#ff3b30', { e: '#ff3b30', ei: 1.4 }), 0.02, 0.1, 0.026);
+  const coupon = K.G(cp, 0, 0.03, 0.03); K.B(coupon, 0.07, 0.004, 0.06, art('coupon', '#ffffff', (g, w, h) => { g.setLineDash([4, 3]); g.strokeStyle = '#d33b2c'; g.lineWidth = 3; g.strokeRect(4, 4, w - 8, h - 8); g.fillStyle = '#d33b2c'; g.textAlign = 'center'; g.font = font(30); g.fillText('$2', w / 2, h / 2 + 10); }, { w: 96, h: 80 }), 0, 0, 0.03); coupon.rotation.x = -1.2;
+  coupon.userData.keep = true; done(cp);
+  R.add('sm_coupon', 'coupon', cp, { take: A.take(coupon, V3(0, 0.1, 0.3), { labels: ['Take a coupon', 'Put the coupon back'], hide: true, s: 'print' }) }, { say: 'the coupon' });
+  // Aisle 2 — gondola B, right side (pantry)
+  product('sm_rice', 'rice', 'the rice', cell(1, 1, 0, 0), box(0.16, 0.26, 0.08, riceM), 6, { labels: ['Take a bag of rice', 'Put the rice back'] });
+  product('sm_beans', 'beans', 'the beans', cell(1, 1, 0, 1), box(0.13, 0.2, 0.06, beansM), 7, { labels: ['Take a bag of beans', 'Put the beans back'] });
+  product('sm_pasta', 'pasta', 'the pasta', cell(1, 1, 1, 2), box(0.075, 0.28, 0.04, pastaM), 11, { labels: ['Take a pack of pasta', 'Put the pasta back'] });
+  product('sm_flour', 'flour', 'the flour', cell(1, 1, 1, 0), box(0.13, 0.22, 0.08, flourM), 7, { labels: ['Take a bag of flour', 'Put the flour back'] });
+  product('sm_oil', 'olive-oil', 'the olive oil', cell(1, 1, 2, 1), bot(['#3d5a1e'], 0.29, 0.035, '#c9a227', M('#f2e6c8')), 11, { labels: ['Take a bottle of olive oil', 'Put the olive oil back'] });
+  product('sm_cans', 'canned-food', 'the canned food', cell(1, 1, 2, 3), (g, x, i) => { for (let k = 0; k < 2; k++) { const c = K.C(g, 0.04, 0.04, 0.1, canMs[(i + k) % 3], x, k * 0.102, 0, 16); c.rotation.y = Math.PI; K.C(g, 0.038, 0.038, 0.005, chromeM, x, k * 0.102 + 0.1, 0, 16); } }, 10, { labels: ['Take a can', 'Put the can back'] });
+  product('sm_spices', 'spices', 'the spices', cell(1, 1, 3, 2), jarItem, 16, { labels: ['Take a jar of spices', 'Put the spices back'] });
+  product('sm_hotsauce', 'hot-sauce', 'the hot sauce', cell(1, 1, 3, 0), bot(['#b3221b'], 0.17, 0.022, '#2f7a2f', M('#f2e6c8')), 16, { labels: ['Take a bottle of hot sauce', 'Put the hot sauce back'] });
+  // Aisle 2 — gondola C, left side (cleaning and home)
+  product('sm_cleaning', 'cleaning-products', 'the cleaning products', cell(2, -1, 1, 0), (g, x, i) => { const c = ['#4fb3e8', '#f3d23a', '#e85f9c'][i % 3]; K.RB(g, 0.09, 0.2, 0.06, 0.02, M(c, { r: 0.3 }), x, 0, 0); K.C(g, 0.015, 0.015, 0.03, M('#ffffff'), x, 0.2, 0, 8); K.B(g, 0.06, 0.03, 0.025, M('#ffffff'), x + 0.02, 0.225, 0); K.B(g, 0.012, 0.05, 0.02, M('#ffffff'), x + 0.012, 0.18, 0.03); }, 8, { labels: ['Take a cleaning spray', 'Put the cleaner back'] });
+  product('sm_detergent', 'detergent', 'the laundry detergent', cell(2, -1, 0, 1), (g, x) => { K.RB(g, 0.17, 0.3, 0.12, 0.03, M('#2a63c9', { r: 0.35 }), x, 0, 0); K.C(g, 0.03, 0.03, 0.04, M('#f08a24'), x - 0.04, 0.3, 0, 10); K.T(g, 0.04, 0.012, M('#2a63c9'), x + 0.04, 0.3, 0, Math.PI, 0, 0); }, 5, { labels: ['Take the detergent', 'Put the detergent back'] });
+  product('sm_sponge', 'sponge', 'the sponges', cell(2, -1, 2, 2), (g, x) => { K.B(g, 0.1, 0.045, 0.06, M('#f6d24a', { r: 0.95 }), x, 0, 0); K.B(g, 0.1, 0.015, 0.06, M('#3f9a4a'), x, 0.045, 0); K.B(g, 0.1, 0.045, 0.06, M('#f6d24a', { r: 0.95 }), x, 0.07, 0); K.B(g, 0.1, 0.015, 0.06, M('#3f9a4a'), x, 0.115, 0); }, 9, { labels: ['Take a pack of sponges', 'Put the sponges back'] });
+  product('sm_soap', 'soap', 'the soap', cell(2, -1, 2, 0), (g, x, i) => { K.B(g, 0.09, 0.06, 0.05, M(['#f6d6e3', '#d6ecf6', '#eaf6d6'][i % 3]), x, 0, 0); K.B(g, 0.09, 0.06, 0.05, M(['#d6ecf6', '#eaf6d6', '#f6d6e3'][i % 3]), x, 0.062, 0); }, 10, { labels: ['Take a bar of soap', 'Put the soap back'] });
+  product('sm_tp', 'toilet-paper', 'the toilet paper', cell(2, -1, 0, 3), (g, x) => { for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) { K.C(g, 0.055, 0.055, 0.12, M('#fbfbf8', { r: 0.95 }), x + (a - 0.5) * 0.11, b * 0.12, 0, 12); K.C(g, 0.02, 0.02, 0.122, M('#c9b48a'), x + (a - 0.5) * 0.11, b * 0.12, 0, 8); } K.B(g, 0.23, 0.03, 0.12, M('#5aa0e0', { r: 0.4 }), x, 0.24, 0); }, 4, { labels: ['Take a pack of toilet paper', 'Put the toilet paper back'] });
+  product('sm_trashbags', 'trash-bags', 'the trash bags', cell(2, -1, 1, 2), box(0.16, 0.13, 0.09, art('trash', '#2b2f33', (g, w, h) => { rect(g, 0, 0, w, 20, '#f2c12e'); circ(g, 48, 72, 26, '#111317'); circ(g, 48, 72, 9, '#5c6670'); })), 6, { labels: ['Take a box of trash bags', 'Put the trash bags back'] });
+  product('sm_bulbs', 'light-bulb', 'the light bulbs', cell(2, -1, 3, 1), (g, x) => { K.B(g, 0.07, 0.04, 0.07, M('#f2e6c8'), x, 0, 0); K.C(g, 0.014, 0.016, 0.03, chromeM, x, 0.04, 0, 10); K.S(g, 0.03, K.m('#fffbe8', { e: '#fff2c2', ei: 0.3, r: 0.1 }), x, 0.1, 0, 1, 1.15, 1, 12); }, 9, { labels: ['Take a light bulb', 'Put the light bulb back'] });
+  // Aisle 3 — gondola C, right side (baby, pets, party)
+  product('sm_diapers', 'diapers', 'the diapers', cell(2, 1, 0, 0), box(0.3, 0.38, 0.18, art('diapers', '#9fd3f5', (g, w, h) => { rect(g, 0, 0, w, 16, '#ffffff'); circ(g, 48, 66, 26, '#f6d2b5'); circ(g, 38, 60, 3, '#333'); circ(g, 58, 60, 3, '#333'); g.strokeStyle = '#333'; g.lineWidth = 2.5; g.beginPath(); g.arc(48, 70, 10, 0.3, Math.PI - 0.3); g.stroke(); ell(g, 48, 40, 14, 6, '#c98a4a'); })), 3, { labels: ['Take a pack of diapers', 'Put the diapers back'] });
+  product('sm_petfood', 'pet-food', 'the pet food', cell(2, 1, 0, 2), box(0.28, 0.4, 0.12, art('pet', '#c0392b', (g, w, h) => { rect(g, 0, 0, w, 16, '#f2c12e'); circ(g, 48, 74, 16, '#ffffff'); for (let i = 0; i < 4; i++) circ(g, 28 + i * 13, 50 - (i % 3 ? 6 : 0), 6, '#ffffff'); rect(g, 26, 104, 44, 8, '#f2e6c8'); circ(g, 26, 104, 6, '#f2e6c8'); circ(g, 26, 112, 6, '#f2e6c8'); circ(g, 70, 104, 6, '#f2e6c8'); circ(g, 70, 112, 6, '#f2e6c8'); })), 3, { labels: ['Take a bag of pet food', 'Put the pet food back'] });
+  product('sm_plates', 'paper-plates', 'the paper plates', cell(2, 1, 2, 1), (g, x) => { const p0 = K.C(g, 0.11, 0.11, 0.1, M('#fbfbf8', { r: 0.8 }), 0, 0, 0, 20); p0.rotation.x = Math.PI / 2; p0.position.set(x, 0.115, 0); const p1 = K.C(g, 0.075, 0.075, 0.102, M('#f0f0ea', { r: 0.8 }), 0, 0, 0, 20); p1.rotation.x = Math.PI / 2; p1.position.set(x, 0.115, 0.001); }, 4, { labels: ['Take a pack of paper plates', 'Put the plates back'] });
+  // an empty slot with an "out of stock" tag
+  const oc = cell(2, 1, 1, 3), emp = K.G(r, oc.x, oc.y, oc.z, oc.ry);
+  K.B(emp, 0.9, 0.02, 0.3, M('#c9a26b', { r: 0.9 }), 0, 0, 0);
+  K.B(emp, 0.2, 0.07, 0.006, sign('oos', 192, 64, '#d33b2c', '#ffffff', [['OUT OF', 22, 20], ['STOCK', 26, 46]]), 0, -0.07, 0.2);
+  done(emp);
+  R.add('sm_empty', 'out-of-stock', emp, {}, { say: 'the empty shelf' });
+  // every other shelf section is full of other things
+  const pal = ['#d9534f', '#f0ad4e', '#5cb85c', '#5bc0de', '#428bca', '#9b59b6', '#e67e22', '#f4d03f', '#ecf0f1', '#95a5a6', '#16a085', '#c0392b'];
+  for (let gi = 0; gi < 3; gi++) for (const s of [-1, 1]) for (let lv = 0; lv < 4; lv++) for (let seg = 0; seg < 4; seg++) {
+    if (used.has(`${gi}${s}${lv}${seg}`)) continue;
+    const c = cell(gi, s, lv, seg), g = K.G(filler, c.x, c.y, c.z, c.ry);
+    const hMax = lv === 0 ? 0.36 : 0.27, kind = (gi * 7 + lv * 3 + seg + (s > 0 ? 5 : 0)) % 4;
+    const bw = [0.12, 0.09, 0.16, 0.07][kind], bh = hMax * [0.85, 0.7, 0.95, 0.6][kind], n = Math.floor((SEG - 0.12) / (bw + 0.012));
+    const c1 = pal[(gi * 5 + lv * 3 + seg * 2 + (s > 0 ? 1 : 0)) % pal.length], c2 = pal[(gi * 3 + lv + seg * 5 + 4) % pal.length];
+    for (let i = 0; i < n; i++) {
+      const x = -(SEG - 0.12) / 2 + (bw + 0.012) * (i + 0.5);
+      if (kind === 1) { K.C(g, bw / 2, bw / 2, bh, M(c1), x, 0, 0, 10); K.C(g, bw / 2 + 0.002, bw / 2 + 0.002, bh * 0.3, M(c2), x, bh * 0.3, 0, 10); }
+      else { K.B(g, bw, bh, 0.12, M(c1), x, 0, 0); K.B(g, bw * 0.96, bh * 0.25, 0.122, M(c2), x, bh * 0.45, 0); }
+    }
+  }
+  // end caps facing the entrance: a chips display, the soda sale, a stack of paper towels
+  const capZ = GZ0 + GL + 0.32;
+  const capA = K.G(r, GX[0], 0, capZ);
+  cabinetBox(K, capA, 0, 0, 0, 0.9, 1.3, 0.55, '#d9dde1', { shelves: 3 });
+  for (let k = 0; k < 3; k++) for (let i = 0; i < 4; i++) K.RB(capA, 0.17, 0.24, 0.08, 0.035, chipsM, -0.3 + i * 0.2, 0.02 + k * 0.433, 0.08);
+  done(capA);
+  const price = K.G(r, GX[0] + 0.33, 1.05, capZ + 0.3);
+  K.B(price, 0.24, 0.16, 0.012, sign('price', 192, 128, '#ffd84a', '#c0392b', [['$1.99', 56, 58], ['was $2.49', 20, 104, 700]]), 0, 0, 0);
+  K.C(price, 0.004, 0.004, 0.12, chromeM, 0, -0.12, -0.005, 4);
+  done(price);
+  R.add('sm_price', 'price', price, {}, { say: 'the price tag' });
+  // the soda pyramid belongs to the sale display, so it hides what is behind it
+  const sale = K.G(r, GX[1], 0, capZ + 0.05);
+  const capB = K.G(sale, 0, 0, -0.05);
+  for (let k = 0; k < 4; k++) for (let i = 0; i < 4 - k; i++) for (let j = 0; j < 2; j++) { const cs = K.G(capB, (i - (3 - k) / 2) * 0.22, k * 0.21, (j - 0.5) * 0.24); K.B(cs, 0.21, 0.2, 0.23, M('#8a5a2b', { r: 0.9 }), 0, 0, 0); K.B(cs, 0.212, 0.07, 0.232, M(['#c0392b', '#3aa655'][(i + k) % 2]), 0, 0.12, 0); }
+
+  K.C(sale, 0.012, 0.012, 1.85, chromeM, 0, 0, -0.18, 6);
+  K.C(sale, 0.14, 0.16, 0.03, M('#3a3f44'), 0, 0, -0.18, 12);
+  const rim = K.C(sale, 0.32, 0.32, 0.02, M('#e5262f'), 0, 0, 0, 24); rim.rotation.x = Math.PI / 2; rim.position.set(0, 2.05, -0.17);
+  const face = new THREE.Mesh(new THREE.CircleGeometry(0.31, 28), sign('sale', 256, 256, '#e5262f', '#ffffff', [['SALE', 70, 104], ['50% OFF', 38, 166]], g => { g.strokeStyle = '#ffd84a'; g.lineWidth = 8; g.beginPath(); g.arc(128, 128, 118, 0, Math.PI * 2); g.stroke(); }));
+  face.position.set(0, 2.05, -0.155); sale.add(face);
+  done(sale);
+  R.add('sm_sale', 'sale', sale, {}, { say: 'the sale sign' });
+  const capC = K.G(r, GX[2], 0, capZ);
+  for (let k = 0; k < 3; k++) for (let i = 0; i < 3; i++) { K.C(capC, 0.12, 0.12, 0.3, M('#fbfbf8', { r: 0.9 }), (i - 1) * 0.26, k * 0.31, 0, 12); K.C(capC, 0.122, 0.122, 0.06, M('#5aa0e0'), (i - 1) * 0.26, k * 0.31 + 0.12, 0, 12); }
+  done(capC);
+  // line posts in front of the checkout
+  const ln = K.G(r, 2.35, 0, 1.6);
+  for (const z of [-0.8, 0.6]) { K.C(ln, 0.14, 0.16, 0.03, M('#3a3f44'), 0, 0, z, 14); K.C(ln, 0.025, 0.025, 0.95, chromeM, 0, 0, z, 10); K.C(ln, 0.035, 0.035, 0.05, chromeM, 0, 0.93, z, 10); }
+  K.B(ln, 0.012, 0.05, 1.4, K.m('#c0392b', { r: 0.5 }), 0, 0.86, -0.1);
+  done(ln);
+  R.add('sm_line', 'wait-in-line', ln, {}, { say: 'the line', labelY: 1.15 });
+
+  // ---------- dairy case (back wall)
+  const DX = -1.4, dairy = K.G(r, DX, 0, -D / 2 + 0.45);
+  const bodyM = K.m('#3a4249', { r: 0.5, mt: 0.3 });
+  K.B(dairy, 4.9, 0.3, 0.8, bodyM, 0, 0, 0); K.B(dairy, 4.9, 0.12, 0.8, bodyM, 0, 2.08, 0);
+  K.B(dairy, 4.9, 2.2, 0.04, K.m('#f4f7fa', { e: '#eef6ff', ei: 0.35 }), 0, 0, -0.38);
+  for (const x of [-2.43, 2.43]) K.B(dairy, 0.04, 2.2, 0.8, bodyM, x, 0, 0);
+  const wireShelf = K.m('#d8dde2', { mt: 0.5, r: 0.35 });
+  for (const y of [0.3, 0.75, 1.2, 1.62]) K.B(dairy, 4.8, 0.02, 0.62, wireShelf, 0, y - 0.02, -0.04);
+  K.B(dairy, 1.6, 0.34, 0.05, sign('dairy', 384, 96, '#2f6db5', '#ffffff', [['DAIRY', 62, 50]], g => { for (let i = 0; i < 3; i++) circ(g, 40 + i * 4, 48, 14 - i * 3, i % 2 ? '#2f6db5' : '#ffffff'); }), 0.4, 2.22, 0.05);
+  const fDoors = [];
+  for (let i = 0; i < 4; i++) {
+    const pv = K.G(dairy, -2.4 + i * 1.2, 0.3, 0.4); const lf = K.G(pv);
+    K.B(lf, 1.18, 0.05, 0.04, frameM, 0.59, 0, 0); K.B(lf, 1.18, 0.05, 0.04, frameM, 0.59, 1.73, 0);
+    K.B(lf, 0.05, 1.78, 0.04, frameM, 0.025, 0, 0); K.B(lf, 0.05, 1.78, 0.04, frameM, 1.155, 0, 0);
+    K.B(lf, 0.025, 0.5, 0.04, chromeM, 1.08, 0.7, 0.04);
+    const gl = K.P(lf, 1.1, 1.7, glassM, 0.59, 0.89, 0.005); gl.castShadow = false;
+    K.merge(lf, [gl]); pv.userData.keep = true; fDoors.push(pv);
+  }
+  done(dairy);
+  const fridgeOpen = () => R.objects.find(o => o.id === 'sm_dairy')?.st.open;
+  const dItem = (id, word, say, door, lv, make, n, labels) => {
+    const y = [0.3, 0.75, 1.2, 1.62][lv];
+    return product(id, word, say, { x: DX - 1.8 + door * 1.2, y, z: -D / 2 + 0.55, ry: 0 }, make, n, { labels, needs: fridgeOpen, needsMsg: 'closed', span: 1.15 });
+  };
+  const cartonM = art('juice', '#f39c12', (g, w, h) => { rect(g, 0, 0, w, 26, '#ffffff'); circ(g, 48, 74, 24, '#f7b733'); circ(g, 48, 74, 18, '#f39c12'); for (let i = 0; i < 6; i++) { g.strokeStyle = '#fbe3a6'; g.lineWidth = 2; g.beginPath(); g.moveTo(48, 74); g.lineTo(48 + Math.cos(i) * 18, 74 + Math.sin(i) * 18); g.stroke(); } ell(g, 60, 46, 10, 5, '#3f8a3a', -0.5); });
+  dItem('sm_milk', 'milk', 'the milk', 0, 1, (g, x, i) => { K.RB(g, 0.11, 0.24, 0.11, 0.03, M('#fbfbf8', { r: 0.35 }), x, 0, 0); K.B(g, 0.112, 0.07, 0.112, M(['#2f6db5', '#d33b2c'][i % 2]), x, 0.08, 0); K.C(g, 0.02, 0.02, 0.025, M(['#2f6db5', '#d33b2c'][i % 2]), x, 0.24, 0, 10); }, 8, ['Take the milk', 'Put the milk back']);
+  dItem('sm_juice', 'juice', 'the orange juice', 0, 2, (g, x) => { K.B(g, 0.08, 0.2, 0.08, cartonM, x, 0, 0); const tp = K.B(g, 0.056, 0.056, 0.08, M('#ffffff'), x, 0.17, 0); tp.rotation.z = Math.PI / 4; K.C(g, 0.012, 0.012, 0.012, M('#f39c12'), x - 0.02, 0.23, 0.02, 8); }, 10, ['Take a carton of juice', 'Put the juice back']);
+  dItem('sm_yogurt', 'yogurt', 'the yogurt', 0, 0, (g, x, i) => { for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) { K.C(g, 0.032, 0.027, 0.07, M('#fbfbf8', { r: 0.4 }), x + (a - 0.5) * 0.068, b * 0.072, 0, 12); K.C(g, 0.033, 0.033, 0.004, M(['#e85f9c', '#9b59b6', '#f0ad4e'][i % 3], { r: 0.3, mt: 0.4 }), x + (a - 0.5) * 0.068, b * 0.072 + 0.07, 0, 12); } }, 7, ['Take a yogurt', 'Put the yogurt back']);
+  dItem('sm_eggs', 'eggs', 'the eggs', 1, 0, (g, x) => { for (let b = 0; b < 2; b++) { K.B(g, 0.28, 0.045, 0.11, M('#c9c2b4', { r: 0.95 }), x, b * 0.085, 0); for (let a = 0; a < 6; a++) for (let c2 = 0; c2 < 2; c2++) K.S(g, 0.021, M('#f1e4cc', { r: 0.6 }), x + (a - 2.5) * 0.045, b * 0.085 + 0.05, (c2 - 0.5) * 0.05, 1, 1.25, 1, 8); } }, 3, ['Take a carton of eggs', 'Put the eggs back']);
+  dItem('sm_hotdogs', 'hot-dogs', 'the hot dogs', 1, 1, box(0.16, 0.11, 0.03, art('hotdogs', '#f2c12e', (g, w, h) => { rect(g, 10, 30, 76, 86, '#f6e9df'); for (let i = 0; i < 4; i++) { ell(g, 48, 44 + i * 20, 32, 7, '#c7533a'); ell(g, 44, 42 + i * 20, 20, 2, '#e98b6f'); } })), 6, ['Take a pack of hot dogs', 'Put the hot dogs back']);
+  dItem('sm_butter', 'butter', 'the butter', 1, 2, (g, x) => { K.B(g, 0.12, 0.05, 0.07, art('butter', '#f6d04d', (gg, w, h) => { rect(gg, 0, 0, w, 24, '#2f6db5'); rect(gg, 22, 60, 52, 34, '#fff1a8'); rect(gg, 22, 60, 52, 8, '#ffe066'); }), x, 0, 0); K.B(g, 0.12, 0.05, 0.07, art('butter', '#f6d04d', () => {}), x, 0.052, 0); }, 7, ['Take the butter', 'Put the butter back']);
+  // the rest of the dairy case: cream, cheese packs, milk cartons
+  for (const [door, lv] of [[2, 0], [2, 1], [2, 2], [3, 0], [3, 1], [3, 2], [0, 3], [1, 3], [2, 3], [3, 3]]) {
+    const y = [0.3, 0.75, 1.2, 1.62][lv], g = K.G(filler, DX - 1.8 + door * 1.2, y, -D / 2 + 0.55);
+    for (let i = 0; i < 8; i++) { const c = ['#fbfbf8', '#f6d04d', '#e8f0fb', '#fbe3e8'][(door + lv + i) % 4]; K.B(g, 0.11, 0.16 - (lv === 3 ? 0.04 : 0), 0.09, M(c, { r: 0.4 }), -0.5 + i * 0.14, 0, 0); K.B(g, 0.112, 0.04, 0.092, M(['#2f6db5', '#3aa655', '#d33b2c'][(door + i) % 3]), -0.5 + i * 0.14, 0.05, 0); }
+  }
+  R.add('sm_dairy', 'dairy', dairy, { open: { type: 'toggle', labels: ['Open the fridge doors', 'Close the fridge doors'], full: true, apply(v, o, eng, opts) {
+    snd(eng, opts, v ? 'door' : 'doorClose'); fDoors.forEach((pv, i) => tw(eng, pv.rotation, { y: v ? -1.25 : 0 }, 600 + i * 60, opts)); } } }, { say: 'the dairy case' });
+
+  // ---------- deli counter (back right)
+  const deli = K.G(r, 4.9, 0, -D / 2 + 0.75);
+  K.B(deli, 3.8, 0.85, 0.9, K.m('#ffffff', { map: K.tex.wood('#8a5a36', '#7a4c2c', [4, 1]), r: 0.7 }), 0, 0, 0);
+  K.B(deli, 3.82, 0.04, 0.95, M('#e9ecef', { mt: 0.3 }), 0, 0.85, 0);
+  K.B(deli, 3.7, 0.03, 0.75, M('#f6f6f2'), 0, 0.89, -0.05);
+  const front = K.P(deli, 3.76, 0.5, glassM, 0, 1.12, 0.36, 0, -0.35); front.castShadow = false;
+  K.B(deli, 3.8, 0.03, 0.35, M('#e9ecef', { mt: 0.3 }), 0, 1.36, -0.25);
+  K.B(deli, 3.9, 1.8, 0.05, K.m('#ffffff', { map: K.tex.tiles('#ffffff', '#d7dbdf', 6, [8, 3]), r: 0.4 }), 0, 0.85, -0.68);
+  K.B(deli, 1.3, 0.36, 0.05, sign('deli', 320, 96, '#8a2b2b', '#ffffff', [['DELI', 62, 50]]), 0, 2.2, -0.64);
+  done(deli);
+  R.add('sm_deli', 'deli', deli, {}, { say: 'the deli counter' });
+  const tray = (p, w, d) => K.B(p, w, 0.015, d, M('#ffffff', { r: 0.4 }), 0, 0, 0);
+  const deliItem = (id, word, say, x, build, label) => { const g = K.G(r, 4.9 + x, 0.92, -D / 2 + 0.72); build(g); done(g); return R.add(id, word, g, { order: A.once(label, (o, eng) => bob(eng, g, 0.04, 1), { s: 'ding' }) }, { say }); };
+  deliItem('sm_meat', 'meat', 'the meat', -1.45, g => { tray(g, 0.6, 0.45); for (let i = 0; i < 4; i++) { const sx = (i % 2 - 0.5) * 0.26, sz = (Math.floor(i / 2) - 0.5) * 0.2; K.S(g, 0.08, M('#f1e3d3', { r: 0.7 }), sx, 0.022, sz, 1.32, 0.16, 1.02, 14); K.S(g, 0.078, M('#a3262a', { r: 0.6 }), sx, 0.026, sz, 1.3, 0.18, 1, 14); } }, 'Ask for some meat');
+  deliItem('sm_chicken', 'chicken', 'the chicken', -0.75, g => { tray(g, 0.6, 0.45); for (const cx of [-0.13, 0.13]) { const sk = M('#f0c9a8', { r: 0.6 }); K.S(g, 0.09, sk, cx, 0.07, 0, 0.95, 0.68, 1.2, 14); for (const s of [-1, 1]) { K.S(g, 0.034, sk, cx + s * 0.06, 0.05, 0.1, 0.8, 0.8, 1.6, 10); K.S(g, 0.016, M('#fbf2e6'), cx + s * 0.065, 0.05, 0.155, 1, 1, 1, 6); } } }, 'Ask for a chicken');
+  deliItem('sm_fish', 'fish', 'the fish', 0.0, g => { K.B(g, 0.7, 0.04, 0.5, K.m('#ffffff', { map: K.tex.noise('#eef6fb', [2, 2], 0.12), r: 0.2 }), 0, 0, 0); for (let i = 0; i < 3; i++) { const z = (i - 1) * 0.14, fm = M('#aeb8c2', { mt: 0.55, r: 0.3 }); K.S(g, 0.05, fm, 0, 0.07, z, 3.0, 0.55, 0.85, 14); const tl = K.C(g, 0.0, 0.04, 0.07, fm, 0, 0, 0, 3); tl.rotation.z = -Math.PI / 2; tl.position.set(0.18, 0.07, z); K.S(g, 0.008, M('#111111'), -0.12, 0.08, z + 0.035, 1, 1, 1, 6); } }, 'Ask for some fish');
+  deliItem('sm_ham', 'ham', 'the ham', 0.75, g => { tray(g, 0.6, 0.45); const hm = M('#e8939a', { r: 0.5 }); const lg = K.C(g, 0.07, 0.07, 0.3, hm, 0, 0, 0, 16); lg.rotation.z = Math.PI / 2; lg.position.set(-0.08, 0.085, -0.05); for (let i = 0; i < 5; i++) { const s = K.C(g, 0.065, 0.065, 0.006, hm, 0.12 + i * 0.03, 0.02 + i * 0.004, 0.1, 16); s.rotation.x = 0.2; } }, 'Ask for some sliced ham');
+  deliItem('sm_cheese', 'cheese', 'the cheese', 1.45, g => { tray(g, 0.6, 0.45); const cm = M('#f2c94c', { r: 0.5 }); K.C(g, 0.15, 0.15, 0.11, cm, -0.08, 0.015, 0, 24); const wd = K.B(g, 0.14, 0.08, 0.08, cm, 0.17, 0.015, 0.07); wd.rotation.y = 0.5; for (let i = 0; i < 5; i++) K.S(g, 0.012, M('#d9a520'), -0.08 + Math.cos(i * 1.3) * 0.1, 0.07, Math.sin(i * 1.3) * 0.1 + 0.02, 1, 0.3, 1, 6); }, 'Ask for some cheese');
+
+  // ---------- chest freezer (right)
+  const FX = 5.7, FZ = -2.0, fz = K.G(r, FX, 0, FZ);
+  const fzM = K.m('#f4f6f8', { r: 0.35, mt: 0.2 }), fzB = K.m('#2f6db5', { r: 0.5 });
+  K.RB(fz, 1.05, 0.45, 4.0, 0.04, fzM, 0, 0, 0);
+  for (const s of [-1, 1]) { K.B(fz, 0.065, 0.4, 4.0, fzM, s * 0.49, 0.45, 0); K.B(fz, 1.05, 0.4, 0.065, fzM, 0, 0.45, s * 1.97); K.B(fz, 0.01, 0.06, 4.0, fzB, s * 0.53, 0.62, 0); K.B(fz, 1.07, 0.06, 0.01, fzB, 0, 0.62, s * 2.005); }
+  K.B(fz, 0.92, 0.02, 3.86, K.m('#cfe8f8', { e: '#dff2ff', ei: 0.4 }), 0, 0.45, 0);
+  const lid1 = K.G(fz, 0, 0.86, -0.98), lid2 = K.G(fz, 0, 0.87, 0.98);
+  for (const ld of [lid1, lid2]) { const gl = K.B(ld, 0.98, 0.012, 1.94, K.m('#dff1fb', { o: 0.22, r: 0.05 }), 0, 0, 0); gl.castShadow = false; K.B(ld, 1.0, 0.02, 0.04, frameM, 0, 0, 0.96); K.B(ld, 1.0, 0.02, 0.04, frameM, 0, 0, -0.96); K.merge(ld, [gl]); ld.userData.keep = true; }
+  K.B(fz, 0.5, 0.3, 0.02, sign('frozen', 192, 128, '#2f6db5', '#ffffff', [['FROZEN', 40, 48], ['FOOD', 40, 92]], g => { g.strokeStyle = '#bfe3ff'; g.lineWidth = 3; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(170 + Math.cos(i * 1.05) * 14, 20 + Math.sin(i * 1.05) * 14); g.lineTo(170 - Math.cos(i * 1.05) * 14, 20 - Math.sin(i * 1.05) * 14); g.stroke(); } }), 0, 0.15, 2.02);
+  done(fz);
+  R.add('sm_freezer', 'freezer', fz, { open: { type: 'toggle', labels: ['Open the freezer', 'Close the freezer'], full: true, apply(v, o, eng, opts) { snd(eng, opts, 'drawer'); tw(eng, lid1.position, { z: v ? 0.9 : -0.98 }, 600, opts); } } }, { say: 'the freezer' });
+  const frozenOpen = () => R.objects.find(o => o.id === 'sm_freezer')?.st.open;
+  const fItem = (id, word, say, z, make, nx, nz, labels) => {
+    const g = K.G(r, FX, 0.47, FZ + z); let pick = null;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      const x = (i - (nx - 1) / 2) * (0.8 / nx), zz = (j - (nz - 1) / 2) * (0.9 / nz);
+      if (i === Math.floor(nx / 2) && j === 0) { pick = K.G(g, x, 0, zz); pick.userData.keep = true; make(pick, 0, 0, i + j); K.merge(flatten(pick), [], { vc: true }); }
+      else make(g, x, zz, i + j);
+    }
+    done(g);
+    return R.add(id, word, g, { take: A.take(pick, V3(pick.position.x, 0.75, pick.position.z), { labels, hide: true, needs: frozenOpen, needsMsg: 'closed' }) }, { say });
+  };
+  const icM = [art('ic1', '#f6c7d6', (g, w, h) => { circ(g, 48, 64, 40, '#e85f9c'); circ(g, 48, 64, 22, '#fbe3ec'); }, { w: 128, h: 128 }), art('ic2', '#6b3a1c', (g, w, h) => { circ(g, 48, 64, 40, '#a0602e'); circ(g, 48, 64, 22, '#e8c99a'); }, { w: 128, h: 128 }), art('ic3', '#f6efd8', (g, w, h) => { circ(g, 48, 64, 40, '#f2e6c8'); circ(g, 48, 64, 22, '#c9a26b'); }, { w: 128, h: 128 })];
+  fItem('sm_icecream', 'ice-cream', 'the ice cream', -1.35, (g, x, z, k) => { K.C(g, 0.075, 0.065, 0.1, M('#ffffff', { r: 0.4 }), x, 0, z, 16); K.C(g, 0.078, 0.078, 0.02, icM[k % 3], x, 0.1, z, 16); }, 4, 3, ['Take the ice cream', 'Put the ice cream back']);
+  const pizzaM = art('pizza', '#c0392b', (g, w, h) => { circ(g, 48, 64, 40, '#e3b56b'); circ(g, 48, 64, 33, '#d9442f'); for (let i = 0; i < 8; i++) circ(g, 48 + Math.cos(i * 0.8) * 20, 64 + Math.sin(i * 0.8) * 20, 6, i % 2 ? '#f2e6a0' : '#8a1f1f'); });
+  fItem('sm_pizza', 'frozen-pizza', 'the frozen pizza', 0.0, (g, x, z) => { for (let k = 0; k < 3; k++) K.B(g, 0.28, 0.035, 0.28, pizzaM, x, k * 0.037, z); }, 3, 2, ['Take a frozen pizza', 'Put the pizza back']);
+  const peasM = art('peas', '#2f8a3a', (g, w, h) => { for (let i = 0; i < 20; i++) circ(g, 14 + (i % 5) * 17, 44 + Math.floor(i / 5) * 17, 7, '#8fd16b'); rect(g, 0, 0, w, 24, '#bfe3ff'); g.strokeStyle = '#2f6db5'; g.lineWidth = 3; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(48 + Math.cos(i * 1.05) * 9, 12 + Math.sin(i * 1.05) * 9); g.lineTo(48 - Math.cos(i * 1.05) * 9, 12 - Math.sin(i * 1.05) * 9); g.stroke(); } });
+  fItem('sm_frozen', 'frozen-food', 'the frozen food', 1.3, (g, x, z) => { const b = K.RB(g, 0.18, 0.06, 0.26, 0.025, peasM, x, 0, z); b.scale.y = 0.9; }, 4, 3, ['Take a bag of frozen peas', 'Put the frozen food back']);
+
+  // ---------- checkout lane 1
+  const CX = 3.25, ck = K.G(r, CX, 0, 3.75);
+  K.B(ck, 0.7, 0.86, 2.5, K.m('#ffffff', { map: K.tex.wood('#5a6772', '#52606b', [1, 3]), r: 0.6 }), 0, 0, 0);
+  K.B(ck, 0.72, 0.04, 2.52, M('#e3e6e9', { mt: 0.2 }), 0, 0.86, 0);
+  K.B(ck, 0.08, 0.06, 0.62, M('#c9cfd4'), -0.33, 0.9, 0.95);
+  const laneLight = K.C(ck, 0.09, 0.09, 0.12, K.m('#3aa655', { e: '#3aa655', ei: 0 }), 0.3, 2.0, -1.2, 16);
+  K.C(ck, 0.012, 0.012, 1.1, chromeM, 0.3, 0.9, -1.2, 6);
+  K.B(ck, 0.004, 0.08, 0.08, sign('lane', 64, 64, '#ffffff', '#1d5c8f', [['1', 44, 34]]), 0.3, 1.82, -1.2).rotation.y = Math.PI / 2;
+  laneLight.userData.keep = true;
+  done(ck);
+  R.add('sm_checkout', 'checkout', ck, { on: A.power(v => { laneLight.material.emissiveIntensity = v ? 1.4 : 0; }, { labels: ['Open the checkout', 'Close the checkout'] }) }, { say: 'the checkout' });
+  R.startStates.sm_checkout = { on: true };
+  const beltT = K.canvasTex('sm-belt', 64, 64, (g, w, h) => { rect(g, 0, 0, w, h, '#2b2b2b'); for (let i = 0; i < 4; i++) rect(g, 0, i * 16, w, 7, '#3b3b3b'); }, [1, 6]);
+  const beltM = K.m('#ffffff', { map: beltT, r: 0.85 });
+  const belt = K.G(r, CX - 0.08, 0.905, 3.2);
+  K.B(belt, 0.48, 0.012, 1.35, beltM, 0, 0, 0);
+  K.B(belt, 0.03, 0.04, 0.4, M('#e2554a'), 0.0, 0.012, 0.3);
+  let beltOn = false;
+  R.tick(dt => { if (beltOn) beltT.offset.y -= dt * 0.6; });
+  R.add('sm_belt', 'conveyor-belt', belt, { on: A.power(v => { beltOn = v; }, { labels: ['Start the conveyor belt', 'Stop the conveyor belt'], s: 'click' }) }, { say: 'the conveyor belt' });
+  const scn = K.G(r, CX - 0.05, 0.9, 4.15);
+  K.B(scn, 0.4, 0.01, 0.3, K.m('#1c2530', { r: 0.1, mt: 0.3 }), 0, 0, 0);
+  const laser = K.B(scn, 0.36, 0.004, 0.006, K.m('#ff2d2d', { e: '#ff2d2d', ei: 0.6 }), 0, 0.011, 0);
+  K.B(scn, 0.06, 0.18, 0.3, M('#2b333b'), 0.22, 0, 0);
+  laser.userData.keep = true;
+  done(scn);
+  R.add('sm_scanner', 'scanner', scn, { scan: A.once('Scan the barcode', (o, eng) => { if (!eng) return; laser.material.emissiveIntensity = 3; setTimeout(() => { laser.material.emissiveIntensity = 0.6; }, 400); }, { s: 'beep' }) }, { say: 'the scanner' });
+  const reg = K.G(r, CX + 0.15, 0.9, 4.5);
+  const regScr = screenTex(K, 'sm-reg', 256, 160, (g, w, h, total) => { rect(g, 0, 0, w, h, '#0f2a3d'); g.fillStyle = '#7fe0a7'; g.font = font(26, 700); g.textAlign = 'left'; g.fillText('Milk     $3.49', 16, 40); g.fillText('Cereal   $4.29', 16, 74); g.fillText('Apples   $2.10', 16, 108); g.fillStyle = '#ffffff'; g.fillText('TOTAL  ' + (total || '$9.88'), 16, 146); });
+  regScr.draw();
+  K.B(reg, 0.42, 0.12, 0.34, M('#2f363d', { r: 0.5 }), 0, 0, 0);
+  const drawer = K.G(reg, 0, 0.0, 0); K.B(drawer, 0.38, 0.09, 0.3, M('#3d454d'), 0, 0.012, 0); K.B(drawer, 0.12, 0.02, 0.01, chromeM, 0, 0.05, -0.155);
+  for (let i = 0; i < 4; i++) K.B(drawer, 0.07, 0.01, 0.12, M('#7fae72'), -0.13 + i * 0.085, 0.09, 0.0);
+  drawer.userData.keep = true; K.merge(drawer, [], { vc: true });
+  K.C(reg, 0.02, 0.02, 0.28, M('#2f363d'), 0.1, 0.12, 0.1, 8);
+  const scr = K.G(reg, 0.1, 0.42, 0.1, -Math.PI / 2 + 0.3); K.B(scr, 0.3, 0.2, 0.03, M('#20262b'), 0, 0, 0);
+  K.P(scr, 0.27, 0.17, K.m('#ffffff', { map: regScr.tex, basic: true }), 0, 0.1, 0.016);
+  scr.userData.keep = true;
+  K.B(reg, 0.22, 0.03, 0.12, M('#1f2428'), -0.05, 0.12, -0.05);
+  done(reg);
+  R.add('sm_register', 'cash-register', reg, { open: A.slide(drawer, 'x', 0.22, { labels: ['Open the cash register', 'Close the cash register'], s: 'ding' }) }, { say: 'the cash register', front: V3(-0.8, 0.55, 0.35) });
+  const rc = K.G(r, CX + 0.15, 1.02, 4.32);
+  K.B(rc, 0.12, 0.05, 0.08, M('#2f363d'), 0, 0, 0);
+  const paper = K.G(rc, 0, 0.05, -0.02); K.B(paper, 0.075, 0.16, 0.002, art('receipt', '#ffffff', (g, w, h) => { g.fillStyle = '#555'; for (let i = 0; i < 12; i++) rect(g, 8, 10 + i * 10, 20 + (i * 13) % 50, 3, '#777'); rect(g, 8, h - 18, 60, 5, '#222'); }, { w: 64, h: 160 }), 0, 0, 0);
+  paper.userData.keep = true; done(rc);
+  R.add('sm_receipt', 'receipt', rc, { take: A.take(paper, V3(-0.4, 0.25, -0.2), { labels: ['Take the receipt', 'Put the receipt down'], hide: true, s: 'print' }) }, { say: 'the receipt' });
+  const rd = K.G(r, CX - 0.52, 0, 4.25, -Math.PI / 2);
+  K.C(rd, 0.012, 0.012, 1.0, chromeM, 0, 0, 0, 6); K.C(rd, 0.09, 0.1, 0.02, M('#3a3f44'), 0, 0, 0, 12);
+  const term = K.G(rd, 0, 1.05, 0); term.rotation.x = -0.5;
+  K.RB(term, 0.1, 0.16, 0.04, 0.012, M('#24292e', { r: 0.4 }), 0, 0, 0);
+  const rdScr = screenTex(K, 'sm-pay', 128, 96, (g, w, h, ok) => { rect(g, 0, 0, w, h, ok ? '#1f8a43' : '#0f2a3d'); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.font = font(ok ? 22 : 18, 800); g.fillText(ok ? 'APPROVED' : 'TAP / INSERT', w / 2, ok ? 56 : 44); if (!ok) { g.font = font(28); g.fillText('$9.88', w / 2, 78); } });
+  rdScr.draw(false);
+  K.P(term, 0.08, 0.06, K.m('#ffffff', { map: rdScr.tex, basic: true }), 0, 0.12, 0.021);
+  for (let i = 0; i < 9; i++) K.B(term, 0.018, 0.012, 0.006, M('#c9cfd4'), -0.025 + (i % 3) * 0.025, 0.02 + Math.floor(i / 3) * 0.018, 0.021);
+  term.userData.keep = true; K.merge(term, [term.children.find(m => m.material.map === rdScr.tex)]);
+  done(rd);
+  R.add('sm_reader', 'card-machine', rd, { pay: A.once('Tap to pay', (o, eng) => { rdScr.draw(true); setTimeout(() => rdScr.draw(false), 2500); }, { s: 'beep', reset: () => rdScr.draw(false) }) }, { say: 'the card machine', whole: term });
+  const card = K.G(r, CX - 0.24, 0.905, 4.42);
+  K.RB(card, 0.085, 0.003, 0.054, 0.004, art('card', '#1d5c8f', (g, w, h) => { rect(g, 0, 20, w, 12, '#0f2a3d'); rect(g, 10, 44, 20, 16, '#e3c35a'); for (let i = 0; i < 4; i++) rect(g, 10 + i * 20, 70, 16, 4, '#bcd3ea'); }, { w: 96, h: 64 }), 0, 0, 0);
+  done(card);
+  R.add('sm_card', 'credit-card', card, { pay: A.once('Pay with your card', (o, eng) => { if (!eng) return; eng.tween(card.position, { x: CX - 0.5, y: 1.15, z: 4.3 }, 500, () => { rdScr.draw(true); sound.one('beep'); setTimeout(() => { eng.tween(card.position, { x: CX - 0.24, y: 0.905, z: 4.42 }, 500); rdScr.draw(false); }, 1500); }); }, { s: 'whoosh' }) }, { say: 'the credit card' });
+  const cash = K.G(r, CX - 0.23, 0.905, 4.6);
+  for (let i = 0; i < 4; i++) { const b = K.B(cash, 0.155, 0.002, 0.066, art('bill', '#8fbf7a', (g, w, h) => { g.strokeStyle = '#3f6b3a'; g.lineWidth = 3; g.strokeRect(4, 4, w - 8, h - 8); circ(g, w / 2, h / 2, 14, '#c9e2b8'); g.fillStyle = '#3f6b3a'; g.font = font(18); g.fillText('20', 10, 24); }, { w: 128, h: 56 }), 0, i * 0.003, 0); b.rotation.y = i * 0.25; }
+  done(cash);
+  R.add('sm_money', 'money', cash, { pay: A.once('Pay in cash', (o, eng) => { if (!eng) return; eng.tween(cash.position, { x: CX + 0.15, y: 1.1 }, 500, () => setTimeout(() => eng.tween(cash.position, { x: CX - 0.23, y: 0.905 }, 500), 900)); }, { s: 'coin' }) }, { say: 'the money' });
+  const coins = K.G(r, CX - 0.2, 0.905, 4.75);
+  for (let i = 0; i < 6; i++) K.C(coins, 0.012, 0.012, 0.003, M(i % 2 ? '#c9a24a' : '#b8bcc0', { mt: 0.8, r: 0.3 }), 0, i * 0.0032, 0, 14);
+  for (let i = 0; i < 3; i++) K.C(coins, 0.011, 0.011, 0.003, M('#c9a24a', { mt: 0.8, r: 0.3 }), 0.04 + i * 0.03, 0, 0.02 * i, 14);
+  done(coins);
+  R.add('sm_coins', 'coins', coins, { count: A.once('Count the coins', (o, eng) => bob(eng, coins, 0.03, 2), { s: 'coin' }) }, { say: 'the coins' });
+  // bagging area at the end of the lane: two full grocery bags and a reusable bag on a hook
+  const gro = K.G(r, CX - 0.05, 0.9, 4.8);
+  for (const bx of [-0.14, 0.14]) {
+    K.B(gro, 0.22, 0.3, 0.14, K.m('#ffffff', { map: K.tex.noise('#c9a26b', [1, 1], 0.08), r: 0.95 }), bx, 0, 0.12);
+    K.C(gro, 0.028, 0.028, 0.3, M('#c98a3a'), bx - 0.04, 0.2, 0.12, 8).rotation.z = 0.25;
+    K.S(gro, 0.05, M('#7fbe4c'), bx + 0.05, 0.31, 0.12, 1, 0.8, 1, 10);
+  }
+  done(gro);
+  R.add('sm_groceries', 'groceries', gro, { take: A.take(gro, V3(CX - 0.8, 1.0, 5.4), { labels: ['Carry the groceries', 'Put the groceries down'] }) }, { say: 'the groceries' });
+  const bag = K.G(r, CX + 0.37, 0.55, 4.95, Math.PI / 2);
+  K.B(bag, 0.36, 0.34, 0.012, M('#3aa655', { r: 0.95 }), 0, 0, 0.03);
+  K.T(bag, 0.08, 0.01, M('#2f8a43', { r: 0.95 }), 0, 0.36, 0.03, Math.PI, 0, 0);
+  K.C(bag, 0.012, 0.012, 0.05, chromeM, 0, 0.42, 0.0, 6).rotation.x = Math.PI / 2;
+  done(bag);
+  R.add('sm_bag', 'bag', bag, { take: A.take(bag, V3(CX + 0.6, 0.9, 5.2), { labels: ['Take a reusable bag', 'Hang the bag back'], s: 'whoosh' }) }, { say: 'the reusable bag' });
+  // impulse buys at the start of the lane: lollipops and gum
+  const rack = K.G(r, CX - 0.55, 0, 2.55, -Math.PI / 2);
+  cabinetBox(K, rack, 0, 0, 0, 0.6, 1.1, 0.3, '#d9dde1', { shelves: 2 });
+  done(rack);
+  const candy = K.G(r, CX - 0.55, 0.57, 2.55, -Math.PI / 2);
+  for (let i = 0; i < 3; i++) { K.C(candy, 0.06, 0.05, 0.1, K.m('#ffffff', { o: 0.5, r: 0.1 }), -0.18 + i * 0.18, 0, 0, 12); for (let k = 0; k < 5; k++) { const a = k * 1.25; K.C(candy, 0.003, 0.003, 0.14, M('#ffffff'), -0.18 + i * 0.18 + Math.cos(a) * 0.02, 0.05, Math.sin(a) * 0.02, 4); K.S(candy, 0.022, M(['#e74c3c', '#f1c40f', '#9b59b6', '#2ecc71', '#e67e22'][(k + i) % 5], { r: 0.2 }), -0.18 + i * 0.18 + Math.cos(a) * 0.03, 0.2, Math.sin(a) * 0.03, 1, 1, 0.5, 10); } }
+  done(candy);
+  R.add('sm_candy', 'candy', candy, { take: A.once('Ask for a lollipop', (o, eng) => bob(eng, candy, 0.03, 1), { s: 'pop' }) }, { say: 'the candy' });
+  const gum = K.G(r, CX - 0.55, 0.02, 2.55, -Math.PI / 2);
+  for (let i = 0; i < 8; i++) K.B(gum, 0.06, 0.09, 0.018, art('gum', ['#2ecc71', '#e85f9c', '#3498db'][i % 3], (g, w, h) => { rect(g, 0, h * 0.4, w, h * 0.2, '#ffffff'); }, { w: 48, h: 96 }), -0.24 + i * 0.07, 0, 0.08);
+  done(gum);
+  R.add('sm_gum', 'chewing-gum', gum, { take: A.once('Take a pack of gum', (o, eng) => bob(eng, gum, 0.03, 1), { s: 'whoosh' }) }, { say: 'the chewing gum' });
+  // self-checkout kiosk
+  const sk = K.G(r, 5.9, 0, 3.7, -Math.PI / 2);
+  K.B(sk, 0.6, 0.85, 0.5, M('#e9ecef', { r: 0.4 }), 0, 0, 0);
+  K.B(sk, 0.5, 0.01, 0.35, K.m('#1c2530', { r: 0.1 }), 0, 0.85, 0.03);
+  K.B(sk, 0.5, 0.04, 0.4, M('#d0d5da'), 0.6, 0.72, 0);
+  K.C(sk, 0.012, 0.012, 0.4, chromeM, 0.6, 0.76, -0.18, 6);
+  const skScr = screenTex(K, 'sm-self', 256, 192, (g, w, h, step) => { rect(g, 0, 0, w, h, '#ffffff'); rect(g, 0, 0, w, 40, '#2f7d4f'); g.fillStyle = '#ffffff'; g.font = font(22); g.textAlign = 'center'; g.fillText('Welcome!', w / 2, 28); g.fillStyle = '#1d2b36'; g.font = font(24, 700); g.fillText(step ? 'Scan your first item' : 'Touch to start', w / 2, 100); rect(g, 64, 130, 128, 40, step ? '#e6a23a' : '#2f7d4f'); g.fillStyle = '#ffffff'; g.font = font(20); g.fillText(step ? 'Pay' : 'Start', w / 2, 158); });
+  skScr.draw(false);
+  const sks = K.G(sk, 0, 1.2, -0.12); sks.rotation.x = -0.35; K.B(sks, 0.42, 0.32, 0.04, M('#24292e'), 0, 0, 0); K.P(sks, 0.38, 0.28, K.m('#ffffff', { map: skScr.tex, basic: true }), 0, 0.16, 0.021);
+  K.C(sk, 0.03, 0.03, 0.3, M('#24292e'), 0, 0.85, -0.12, 8);
+  sks.userData.keep = true;
+  done(sk);
+  R.add('sm_self', 'self-checkout', sk, { start: A.once('Touch the screen', () => { skScr.draw(true); }, { s: 'click', reset: () => skScr.draw(false) }) }, { say: 'the self-checkout' });
+
+  // ---------- finish: merge the static pieces
+  K.merge(flatten(deco), [], { vc: true });
+  K.merge(flatten(crates));
+  K.merge(flatten(filler), [], { vc: true });
+  R.bounds = { minX: -W / 2 + 0.4, maxX: W / 2 - 0.4, minZ: -D / 2 + 0.4, maxZ: D / 2 - 0.4 };
+}
+
+const BUILDERS = { bedroom, kitchen, bathroom, living, office, laundry, garage, garden, supermarket };
 export const ROOM_IDS = Object.keys(BUILDERS);
 
 export function buildRoom(id, env) {
   const K = kit(env);
-  const prefix = { bedroom: 'b', kitchen: 'k', bathroom: 'ba', living: 'l', office: 'o', laundry: 'la', garage: 'g', garden: 'ga' }[id];
+  const prefix = { bedroom: 'b', kitchen: 'k', bathroom: 'ba', living: 'l', office: 'o', laundry: 'la', garage: 'g', garden: 'ga', supermarket: 'sm' }[id];
   const R = new Room(K, env, { p: prefix, id });
   R.engine = env.engine;
   BUILDERS[id](K, R);
