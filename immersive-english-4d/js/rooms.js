@@ -22,8 +22,11 @@ export const ROOMS = [
   { id: 'supermarket', en: 'Supermarket', pt: 'Supermercado', color: '#D2453B', time: 'day', zone: 'out',
     ambient: ['hum'], blurb: ['Pegue o carrinho, encontre os produtos e pague no caixa.', 'Grab a cart, find the groceries and pay at the checkout.'] },
   { id: 'restaurant', en: 'Restaurant', pt: 'Restaurante', color: '#C9772B', time: 'day', zone: 'out',
-    ambient: ['hum'], blurb: ['Escolha a mesa, leia o cardápio, peça e pague a conta.', 'Pick a table, read the menu, order and pay the check.'] },  { id: 'clothing', en: 'Clothing Store', pt: 'Loja de roupas', color: '#7A5BA6', time: 'day', zone: 'out',
+    ambient: ['hum'], blurb: ['Escolha a mesa, leia o cardápio, peça e pague a conta.', 'Pick a table, read the menu, order and pay the check.'] },
+  { id: 'clothing', en: 'Clothing Store', pt: 'Loja de roupas', color: '#7A5BA6', time: 'day', zone: 'out',
     ambient: ['hum'], blurb: ['Experimente roupas no provador, escolha o tamanho e pague no caixa.', 'Try clothes on, pick your size and pay at the register.'] },
+  { id: 'park', en: 'Park', pt: 'Parque', color: '#3E8E5A', time: 'day', zone: 'out',
+    ambient: ['birds', 'wind', 'city'], blurb: ['Atravesse a rua, brinque no parquinho, faça um piquenique e ande de pedalinho no lago.', 'Cross the street, play at the playground, have a picnic and ride a pedal boat on the lake.'] },
 ];
 
 export const roomById = id => ROOMS.find(r => r.id === id);
@@ -270,7 +273,8 @@ export const MISSIONS = {
         { say: 'Get a refill.', pt: 'Peça para encher o copo de novo.', obj: 'rs_soda', act: 'refill' },
         { say: 'Ask for a to-go box.', pt: 'Peça uma embalagem para viagem.', obj: 'rs_togo', act: 'ask' },
       ] },
-  ],  clothing: [
+  ],
+  clothing: [
     { id: 'cs-try', en: 'Trying on clothes', pt: 'Provando roupas',
       setup: { cs_door: { open: false }, cs_dress: { take: false }, cs_curtains: { open: false }, cs_bag: { take: false }, cs_size: { check: false }, cs_fitting: { try: false }, cs_mirror: { look: false }, cs_reader: { pay: false } },
       steps: [
@@ -294,6 +298,33 @@ export const MISSIONS = {
         { say: 'Put the insoles in the boots.', pt: 'Coloque as palmilhas nas botas.', obj: 'cs_insoles', act: 'take', val: true },
         { say: 'Ask to exchange the sweater.', pt: 'Peça para trocar o suéter.', obj: 'cs_returns', act: 'ask' },
         { say: 'Wrap the gift with a ribbon.', pt: 'Embrulhe o presente com uma fita.', obj: 'cs_ribbon', act: 'wrap' },
+      ] },
+  ],
+  park: [
+    { id: 'pk-play', en: 'A day at the playground', pt: 'Um dia no parquinho',
+      setup: { pk_gate: { open: false }, pk_hopscotch: { hop: false }, pk_swings: { push: false }, pk_slide: { slide: false }, pk_seesaw: { ride: false }, pk_merry: { spin: false }, pk_zip: { ride: false }, pk_drinking: { drink: false } },
+      steps: [
+        { say: 'Open the gate.', pt: 'Abra o portão.', obj: 'pk_gate', act: 'open', val: true },
+        { say: 'Play hopscotch.', pt: 'Brinque de amarelinha.', obj: 'pk_hopscotch', act: 'hop' },
+        { say: 'Push the swing.', pt: 'Empurre o balanço.', obj: 'pk_swings', act: 'push' },
+        { say: 'Slide down the slide.', pt: 'Desça pelo escorregador.', obj: 'pk_slide', act: 'slide' },
+        { say: 'Ride the seesaw.', pt: 'Brinque na gangorra.', obj: 'pk_seesaw', act: 'ride' },
+        { say: 'Spin the merry-go-round.', pt: 'Gire o gira-gira.', obj: 'pk_merry', act: 'spin' },
+        { say: 'Ride the zip line.', pt: 'Desça na tirolesa.', obj: 'pk_zip', act: 'ride' },
+        { say: 'Drink from the drinking fountain.', pt: 'Beba água no bebedouro.', obj: 'pk_drinking', act: 'drink' },
+      ] },
+    { id: 'pk-picnic', en: 'Picnic by the lake', pt: 'Piquenique no lago',
+      setup: { pk_blanket: { spread: false }, pk_sunscreen: { apply: false }, pk_kite: { fly: false }, pk_popsicle: { buy: false }, pk_vest: { take: false }, pk_boat: { ride: false }, pk_trash: { throw: false }, pk_walk: { press: false }, pk_crosswalk: { cross: false } },
+      steps: [
+        { say: 'Spread out the picnic blanket.', pt: 'Estenda a toalha de piquenique.', obj: 'pk_blanket', act: 'spread', val: true },
+        { say: 'Put on sunscreen.', pt: 'Passe protetor solar.', obj: 'pk_sunscreen', act: 'apply' },
+        { say: 'Fly the kite higher.', pt: 'Solte a pipa mais alto.', obj: 'pk_kite', act: 'fly', val: true },
+        { say: 'Buy a popsicle.', pt: 'Compre um picolé.', obj: 'pk_popsicle', act: 'buy' },
+        { say: 'Put on a life jacket.', pt: 'Vista o colete salva-vidas.', obj: 'pk_vest', act: 'take', val: true },
+        { say: 'Ride the pedal boat.', pt: 'Ande de pedalinho.', obj: 'pk_boat', act: 'ride' },
+        { say: 'Throw away the trash.', pt: 'Jogue o lixo fora.', obj: 'pk_trash', act: 'throw' },
+        { say: 'Push the crosswalk button.', pt: 'Aperte o botão da faixa de pedestres.', obj: 'pk_walk', act: 'press' },
+        { say: 'Cross the street.', pt: 'Atravesse a rua.', obj: 'pk_crosswalk', act: 'cross' },
       ] },
   ],
 };

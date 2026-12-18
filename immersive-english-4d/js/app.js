@@ -785,7 +785,7 @@ function bindEngine() {
   });
   engine.on('act', ev => onAct(ev));
   engine.on('blocked', ({ reason }) => {
-    const m = { closed: L('Está fechado. Abra primeiro.', "It's closed. Open it first."), off: L('Ligue primeiro.', 'Turn it on first.'), 'not-ringing': L('O alarme não está tocando.', "The alarm isn't ringing."), locked: L('Está trancada. Destranque primeiro.', "It's locked. Unlock it first."), 'open-door': L('Feche a porta primeiro.', 'Close the door first.'), fitting: L('Leve o vestido para o provador e abra a cortina primeiro.', 'Take the dress to the fitting room and open the curtain first.'), 'no-water': L('Não tem água. Abra a torneira primeiro.', 'There is no water. Turn on the faucet first.') }[reason] || L('Ainda não dá.', "You can't do that yet.");
+    const m = { closed: L('Está fechado. Abra primeiro.', "It's closed. Open it first."), off: L('Ligue primeiro.', 'Turn it on first.'), 'not-ringing': L('O alarme não está tocando.', "The alarm isn't ringing."), locked: L('Está trancada. Destranque primeiro.', "It's locked. Unlock it first."), 'open-door': L('Feche a porta primeiro.', 'Close the door first.'), fitting: L('Leve o vestido para o provador e abra a cortina primeiro.', 'Take the dress to the fitting room and open the curtain first.'), 'no-water': L('Não tem água. Abra a torneira primeiro.', 'There is no water. Turn on the faucet first.'), walk: L('Aperte o botão e espere o sinal de pedestres abrir.', 'Push the button and wait for the walk signal.'), vest: L('Vista o colete salva-vidas primeiro.', 'Put on a life jacket first.') }[reason] || L('Ainda não dá.', "You can't do that yet.");
     notify(m, 'bad'); sound.one('error');
   });
   engine.on('interact', () => $('#hint')?.classList.add('gone'));
@@ -923,7 +923,7 @@ function repeatWord(w) {
 }
 
 // ---------- commands (typed or spoken, in English) ----------
-const ROOM_NAMES = ROOMS.flatMap(r => [[r.id, r.en.toLowerCase()], [r.id, r.pt.toLowerCase()], [r.id, r.id]]).concat([['living', 'living room'], ['garden', 'yard'], ['garden', 'garden'], ['office', 'office'], ['supermarket', 'grocery store'], ['supermarket', 'mercado'], ['supermarket', 'market'], ['restaurant', 'diner'], ['clothing', 'clothing store'], ['clothing', 'clothes store'], ['clothing', 'store'], ['clothing', 'loja']]);
+const ROOM_NAMES = ROOMS.flatMap(r => [[r.id, r.en.toLowerCase()], [r.id, r.pt.toLowerCase()], [r.id, r.id]]).concat([['living', 'living room'], ['garden', 'yard'], ['garden', 'garden'], ['office', 'office'], ['supermarket', 'grocery store'], ['supermarket', 'mercado'], ['supermarket', 'market'], ['restaurant', 'diner'], ['clothing', 'clothing store'], ['clothing', 'clothes store'], ['clothing', 'store'], ['clothing', 'loja'], ['park', 'playground'], ['park', 'parquinho'], ['park', 'praça']]);
 function runCommand(raw) {
   const s = ' ' + normalize(raw).replace(/\bswitch\b/g, 'turn').replace(/\bshut\b/g, 'close').replace(/-/g, ' ') + ' ';
   const say = (en, pt) => { const m = imm() ? en : `${en} — ${pt}`; notify(m); speech.speak(en); };
@@ -1198,7 +1198,7 @@ function placeLabels() {
     const p = engine.project(id), el = labelEls[id];
     // (a thing with a box is judged below by how much of it shows: a whiteboard whose top is past the
     // screen edge still gets its label on it)
-    if (!(p && p.visible && p.dist < 7 && (p.box || (p.y > lo + 8 && p.y < hi + 4)))) { el.hidden = true; continue; }
+    if (!(p && p.visible && p.dist < (engine.room?.labelDist || 7) && (p.box || (p.y > lo + 8 && p.y < hi + 4)))) { el.hidden = true; continue; }
     if (el.hidden) el.hidden = false;
     if (!el._w) { el._w = el.offsetWidth; el._h = el.offsetHeight; }
     const bx = p.box;

@@ -377,14 +377,20 @@ export class Engine {
     const o = this.obj(id); if (!o) return false;
     const a = o.acts?.[key]; if (!a) return false;
     if (a.needs && !a.needs(o, this)) { this.emit('blocked', { id, key, reason: a.needsMsg }); return false; }
+    // an action on the glowing object changes its real materials, not the glow's copies
+    const lit = this.highlight === o;
     if (a.type === 'toggle') {
       const nv = val === undefined ? !o.st[key] : !!val;
       if (o.st[key] === nv && !opts.force) return true;
       o.st[key] = nv;
+      if (lit) this.unglow(o);
       a.apply(nv, o, this, opts); this.shadowDirty = 3;
+      if (lit) this.glow(o);
       if (!opts.quiet) this.emit('act', { id, key, val: nv });
     } else {
+      if (lit) this.unglow(o);
       a.apply(true, o, this, opts);
+      if (lit) this.glow(o);
       if (!opts.quiet) this.emit('act', { id, key, val: undefined });
     }
     return true;
@@ -405,15 +411,18 @@ export class Engine {
     if (this.highlight) this.unglow(this.highlight);
     this.highlight = id ? this.obj(id) : null;
     this.selected = id;
-    if (this.highlight) {
-      this.highlight._mats = [];
-      this.highlight.g.traverse(m => { if (m.isMesh && m.userData.oid === id && m.material.emissive) { if (!m.userData.ownMat) { m.material = m.material.clone(); m.userData.ownMat = true; } this.highlight._mats.push([m.material, m.material.emissive.clone(), m.material.emissiveIntensity]); } });
-    }
+    if (this.highlight) this.glow(this.highlight);
   }
-  unglow(o) { for (const [m, c, i] of o._mats || []) { m.emissive.copy(c); m.emissiveIntensity = i; } o._mats = []; }
+  // The glow works on a copy of each material (other objects may share it). The copy is dropped when the
+  // glow ends, so a light or screen that an action switched on its shared material shows the change.
+  glow(o) {
+    o._mats = [];
+    o.g.traverse(m => { if (m.isMesh && m.userData.oid === o.id && m.material.emissive) { const src = m.material, c = src.clone(); m.material = c; o._mats.push([m, src, c]); } });
+  }
+  unglow(o) { for (const [m, src, c] of o._mats || []) { if (m.material === c) m.material = src; c.dispose(); } o._mats = []; }
   pulse(t) {
     const k = 0.25 + 0.2 * Math.sin(t * 5);
-    for (const [m] of this.highlight._mats || []) { m.emissive.setRGB(1, 0.78, 0.35); m.emissiveIntensity = k; }
+    for (const [, , c] of this.highlight._mats || []) { c.emissive.setRGB(1, 0.78, 0.35); c.emissiveIntensity = k; }
   }
   // Screen position (px) for an object's label, plus its on-screen box.
   // Labels sit just above the object's top edge as seen now, so they stay close at any distance.
