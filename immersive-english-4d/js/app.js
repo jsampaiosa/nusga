@@ -923,7 +923,7 @@ function repeatWord(w) {
 }
 
 // ---------- commands (typed or spoken, in English) ----------
-const ROOM_NAMES = ROOMS.flatMap(r => [[r.id, r.en.toLowerCase()], [r.id, r.pt.toLowerCase()], [r.id, r.id]]).concat([['living', 'living room'], ['garden', 'yard'], ['garden', 'garden'], ['office', 'office'], ['supermarket', 'grocery store'], ['supermarket', 'mercado'], ['supermarket', 'market']]);
+const ROOM_NAMES = ROOMS.flatMap(r => [[r.id, r.en.toLowerCase()], [r.id, r.pt.toLowerCase()], [r.id, r.id]]).concat([['living', 'living room'], ['garden', 'yard'], ['garden', 'garden'], ['office', 'office'], ['supermarket', 'grocery store'], ['supermarket', 'mercado'], ['supermarket', 'market'], ['restaurant', 'diner']]);
 function runCommand(raw) {
   const s = ' ' + normalize(raw).replace(/\bswitch\b/g, 'turn').replace(/\bshut\b/g, 'close').replace(/-/g, ' ') + ' ';
   const say = (en, pt) => { const m = imm() ? en : `${en} — ${pt}`; notify(m); speech.speak(en); };

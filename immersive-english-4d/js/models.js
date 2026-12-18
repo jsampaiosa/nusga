@@ -3544,12 +3544,964 @@ function supermarket(K0, R) {
   R.bounds = { minX: -W / 2 + 0.4, maxX: W / 2 - 0.4, minZ: -D / 2 + 0.4, maxZ: D / 2 - 0.4 };
 }
 
-const BUILDERS = { bedroom, kitchen, bathroom, living, office, laundry, garage, garden, supermarket };
+// ================================================================ PLACES OUTSIDE THE HOUSE: shared helpers
+// Drawing helpers for the places after the supermarket (restaurant, store, park, playroom).
+function placeKit(K, key) {
+  const { THREE } = K;
+  // bring every mesh of a group (and of its sub-groups) up to the group itself, so it can be merged
+  const flatten = grp => {
+    grp.updateMatrixWorld(true);
+    const list = [];
+    const walk = n => { for (const c of n.children) { if (c.userData.keep || c.userData.isObj) continue; if (c.isMesh) { if (c.parent !== grp) list.push(c); } else if (!c.isLight) walk(c); } };
+    walk(grp);
+    for (const me of list) grp.attach(me);
+    for (const c of [...grp.children]) if (!c.isMesh && !c.isLight && !c.userData.keep && !c.userData.isObj) grp.remove(c);
+    return grp;
+  };
+  const done = g => K.merge(flatten(g), [], { vc: true });
+  const M = (c, o) => K.m(c, { r: 0.55, ...(o || {}) });
+  const font = (s, w = 800) => `${w} ${s}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`;
+  const rect = (g, x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  const circ = (g, x, y, rr, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fill(); };
+  const art = (k, bg, draw, o = {}) => K.m('#ffffff', { map: K.canvasTex(key + '-' + k, o.w || 96, o.h || 128, (g, w, h) => { rect(g, 0, 0, w, h, bg); draw(g, w, h); }, o.rep), r: o.r ?? 0.55 });
+  // a flat sign: lines of [text, size, y, weight]
+  const sign = (k, w, h, bg, fg, lines, extra) => K.m('#ffffff', { map: K.canvasTex(key + 's-' + k, w, h, (g, W2, H2) => {
+    rect(g, 0, 0, W2, H2, bg);
+    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const [t, size, y, wt] of lines) { g.font = font(size, wt); g.fillText(t, W2 / 2, y); }
+    extra && extra(g, W2, H2);
+  }), r: 0.6 });
+  // a mesh from any geometry, with the kit's shadow rules
+  const mesh = (p, geo, mat, x = 0, y = 0, z = 0) => {
+    const me = new THREE.Mesh(geo, mat); me.position.set(x, y, z);
+    geo.computeBoundingSphere(); me.castShadow = K.shadows && geo.boundingSphere.radius > 0.09 && !mat.transparent; me.receiveShadow = K.shadows;
+    if (p) p.add(me); return me;
+  };
+  return { flatten, done, M, font, rect, circ, art, sign, mesh };
+}
+
+// ================================================================ RESTAURANT
+function restaurant(K0, R) {
+  const K = liteKit(K0);
+  const { THREE } = K, V3 = (x, y, z) => new THREE.Vector3(x, y, z), PI = Math.PI;
+  const { flatten, done, M, font, rect, circ, art, sign, mesh } = placeKit(K, 'rs');
+  R.lights('day', [-3, 8, 5]);
+  R.cfg.p = 'rs';
+  const r = R.root, W = 13, D = 12, H = 3.3;
+  const checker = K.canvasTex('rs-checker', 128, 128, (g) => { for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) rect(g, i * 32, j * 32, 32, 32, (i + j) % 2 ? '#2f2b2a' : '#efe8dc'); });
+  R.shell({ w: W, d: D, h: H, floor: K.m('#ffffff', { map: checker, r: 0.32 }), wall: K.m('#f3e5cc', { r: 0.9 }), ceil: K.m('#f2ece2', { r: 0.95 }), base: '#7b2f2a',
+    windows: [{ side: 'front', c: -3.5, w: 3.8, y: 0.95, h: 1.4, view: 'city' },
+      { side: 'left', c: -0.55, w: 3.4, y: 1.0, h: 1.3, view: 'city', n: 2, noObj: true },
+      { side: 'front', c: 4.6, w: 2.0, y: 0.95, h: 1.3, view: 'city', n: 3, noObj: true }],
+    openings: [{ side: 'front', a: 1.05, b: 2.15, lo: 0, hi: 2.3 }, { side: 'back', a: -0.55, b: 1.55, lo: 1.0, hi: 1.8 }, { side: 'back', a: 2.6, b: 3.5, lo: 0, hi: 2.15 }] });
+  R.start = { pos: [1.6, 1.6, 5.0], from: [1.6, 1.6, 8.4], yaw: 0.42 };
+  R.ambient = ['hum'];
+
+  // ---------- materials and small tools
+  const deco = K.G(r);   // static pieces, merged at the end
+  const woodM = K.m('#ffffff', { map: K.tex.wood('#9a6a45', '#8a5d3b', [1, 1]), r: 0.6 });
+  const darkWood = M('#5a3826', { r: 0.6 });
+  const metalM = K.m('#3a3a3c', { r: 0.4, mt: 0.6 });
+  const chromeM = K.m('#cfd3d6', { mt: 0.85, r: 0.25 });
+  const steelM = K.m('#b9bec3', { mt: 0.7, r: 0.35 });
+  const plateM = M('#fbfaf6', { r: 0.25 });
+  const bowlM = K.m('#fbfaf6', { r: 0.25, side: true });
+  const glassM = K.m('#e6f3fa', { o: 0.3, r: 0.05, side: true });
+  const redM = M('#b5352e', { r: 0.4 });
+  const TY = 0.76, CY = 0.766;   // table top, and the top of a tablecloth
+  const plate = (p, x, y, z, rr = 0.12) => { K.C(p, rr, rr * 0.82, 0.016, plateM, x, y, z, 20); return y + 0.016; };
+  const bowl = (p, x, y, z, rr = 0.08, h = 0.06, mat = bowlM) => { K.C(p, rr, rr * 0.6, h, mat, x, y, z, 18, true); K.C(p, rr * 0.6, rr * 0.6, 0.004, mat, x, y, z, 12); };
+  const glass = (p, x, y, z, rr = 0.034, h = 0.12) => { K.C(p, rr, rr * 0.85, h, glassM, x, y, z, 14, true); K.C(p, rr * 0.85, rr * 0.85, 0.006, glassM, x, y, z, 12); };
+  // a liquid level that can rise: a unit-high cylinder inside a group scaled on y
+  const level = (p, x, y, z, rr, mat, v) => { const g = K.G(p, x, y, z); K.C(g, rr, rr * 0.86, 1, mat, 0, 0, 0, 14); g.scale.y = v; g.userData.keep = true; return g; };
+  const straw = (p, x, y, z, len = 0.2, c = '#d6312a', tilt = 0.18) => { const s = K.C(p, 0.0045, 0.0045, len, K.m('#ffffff', { map: K.tex.stripes('#ffffff', c, [1, 4]), r: 0.4 }), x, y, z, 6); s.rotation.z = tilt; return s; };
+  const table = (p, x, z, w, d) => {
+    const g = K.G(p, x, 0, z);
+    K.B(g, w, 0.04, d, woodM, 0, 0.72, 0);
+    if (w > 1.05 || d > 1.05) { for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) K.B(g, 0.05, 0.72, 0.05, darkWood, a * (w / 2 - 0.08), 0, b * (d / 2 - 0.08)); }
+    else { K.C(g, 0.045, 0.045, 0.7, metalM, 0, 0.02, 0, 12); K.C(g, 0.26, 0.3, 0.03, metalM, 0, 0, 0, 16); }
+    return g;
+  };
+  const gingham = (key, c) => K.m('#ffffff', { map: K.canvasTex('rs-cloth' + key, 64, 64, (g, w, h) => {
+    rect(g, 0, 0, w, h, '#ffffff'); g.globalAlpha = 0.5; for (let i = 0; i < 8; i += 2) { rect(g, i * 8, 0, 8, h, c); rect(g, 0, i * 8, w, 8, c); }
+    g.globalAlpha = 1; for (let i = 0; i < 8; i += 2) for (let j = 0; j < 8; j += 2) rect(g, i * 8, j * 8, 8, 8, c);
+  }, [3, 3]), r: 0.85 });
+  const cloth = (p, x, z, w, d, mat) => {
+    const g = K.G(p, x, 0, z);
+    K.Bs(g, w + 0.1, 0.006, d + 0.1, mat, 0, 0.76, 0);
+    for (const s of [-1, 1]) { K.Bs(g, w + 0.1, 0.22, 0.006, mat, 0, 0.545, s * (d / 2 + 0.05)); K.Bs(g, 0.006, 0.22, d + 0.1, mat, s * (w / 2 + 0.05), 0.545, 0); }
+    return g;
+  };
+  // knife, fork and spoon lying along z, handle towards +z
+  const fork = (p, x, y, z) => { const g = K.G(p, x, y, z); K.Bs(g, 0.012, 0.004, 0.12, chromeM, 0, 0, 0.03); K.Bs(g, 0.022, 0.004, 0.035, chromeM, 0, 0, -0.045); for (let i = 0; i < 4; i++) K.Bs(g, 0.003, 0.004, 0.035, chromeM, -0.009 + i * 0.006, 0, -0.08); return g; };
+  const knife = (p, x, y, z) => { const g = K.G(p, x, y, z); K.Bs(g, 0.014, 0.008, 0.09, M('#2f2f31', { r: 0.5 }), 0, 0, 0.05); K.Bs(g, 0.016, 0.003, 0.12, chromeM, 0, 0.002, -0.055); return g; };
+  const spoon = (p, x, y, z) => { const g = K.G(p, x, y, z); K.Bs(g, 0.01, 0.004, 0.12, chromeM, 0, 0, 0.03); K.S(g, 0.02, chromeM, 0, 0.004, -0.055, 1, 0.25, 1.4, 10); return g; };
+  const setting = (p, x, z, flip, matC = '#f4efe2') => {   // a place setting for decoration: placemat, plate, fork, knife, glass
+    const s = flip ? -1 : 1, y = p.userData.cy ?? TY;
+    K.Bs(p, 0.42, 0.003, 0.3, M(matC, { r: 0.9 }), x, y, z);
+    plate(p, x, y + 0.003, z, 0.11);
+    const f = fork(p, x - 0.17 * s, y + 0.003, z); f.rotation.y = flip ? PI : 0;
+    const k = knife(p, x + 0.17 * s, y + 0.003, z); k.rotation.y = flip ? PI : 0;
+    glass(p, x + 0.2 * s, y, z - 0.2 * s);
+  };
+  const chairs = (p, list) => { for (const [x, z, ry] of list) chairMesh(K, p, x, z, ry, '#7a4a2e'); };
+
+  // ---------- the building: wainscot, pendants, door, outside
+  const panelM = M('#8c5a3c', { r: 0.6 }), railM = M('#7b2f2a', { r: 0.45 });
+  const wains = (x1, x2, z1, z2) => {   // a lower wood panel along a wall, with a red rail on top
+    const along = Math.abs(x2 - x1) > Math.abs(z2 - z1), len = along ? x2 - x1 : z2 - z1, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
+    K.Bs(deco, along ? len : 0.02, 0.8, along ? 0.02 : len, panelM, cx, 0, cz);
+    K.Bs(deco, along ? len : 0.045, 0.05, along ? 0.045 : len, railM, cx, 0.8, cz);
+  };
+  wains(-6.5, 2.6, -5.99, -5.99); wains(3.5, 6.5, -5.99, -5.99);
+  wains(-6.49, -6.49, -6, 6); wains(6.49, 6.49, -6, 6);
+  wains(-6.5, 1.05, 5.99, 5.99); wains(2.15, 6.5, 5.99, 5.99);
+  // pendant lamps over the tables
+  const shadeM = M('#2f5d4a', { r: 0.4 }), bulbM = K.m('#fff1c9', { basic: true });
+  for (const [x, z] of [[-1.6, 2.6], [2.3, 0.6], [-1.6, -1.65], [-1.6, -0.75], [2.3, -2.6], [-4.3, 4.1], [-5.85, -2.1], [-5.85, 1.0]]) {
+    K.C(deco, 0.006, 0.006, 0.8, metalM, x, H - 0.8, z, 5);
+    K.C(deco, 0.05, 0.2, 0.17, shadeM, x, H - 0.97, z, 16);
+    K.S(deco, 0.05, bulbM, x, H - 0.98, z, 1, 1, 1, 10);
+  }
+  R.ceilingLight(0.4, 2.2, { i: 9, dist: 13, color: '#ffe6c2' });
+  R.lightSwitch(0.75, 1.25, D / 2 - 0.012, PI);
+  R.startStates = { rs_light: { on: true } };
+  // glass front door
+  const frameM = M('#2c2c2e', { r: 0.4, mt: 0.4 });
+  K.Bs(deco, 0.06, 2.3, 0.14, frameM, 1.02, 0, D / 2); K.Bs(deco, 0.06, 2.3, 0.14, frameM, 2.18, 0, D / 2); K.Bs(deco, 1.22, 0.08, 0.14, frameM, 1.6, 2.26, D / 2);
+  const dPivot = K.G(r, 1.08, 0, D / 2 - 0.02);
+  K.Bs(dPivot, 1.04, 0.1, 0.05, frameM, 0.52, 0, 0); K.Bs(dPivot, 1.04, 0.1, 0.05, frameM, 0.52, 2.12, 0);
+  K.Bs(dPivot, 0.06, 2.22, 0.05, frameM, 0.03, 0, 0); K.Bs(dPivot, 0.06, 2.22, 0.05, frameM, 1.01, 0, 0);
+  const dGlass = K.P(dPivot, 0.92, 2.02, K.m('#d6ecfb', { o: 0.18, r: 0.05 }), 0.52, 1.11, 0); dGlass.castShadow = false;
+  const bar = K.C(dPivot, 0.014, 0.014, 0.7, chromeM, 0.52, 1.0, -0.06, 8); bar.rotation.z = PI / 2;
+  K.Bs(dPivot, 0.3, 0.12, 0.004, sign('hours', 150, 60, '#ffffff', '#7b2f2a', [['OPEN', 26, 22], ['7am – 10pm', 14, 46, 600]]), 0.75, 1.45, 0.027);
+  K.merge(dPivot, [dGlass]);
+  R.add('rs_door', 'door', dPivot, { open: A.hinge(dPivot, 'y', 1.45, { s: 'door' }) }, { say: 'the door', focus: dGlass });
+  R.entryDoor = 'rs_door';
+  const outside = K.G(r);
+  K.P(outside, 30, 7, K.m('#ffffff', { map: K.tex.noise('#b7b4ac', [10, 3], 0.05), r: 0.95 }), 0, -0.004, D / 2 + 3.5, 0, -PI / 2);
+  K.P(outside, 40, 14, K.m('#ffffff', { basic: true, map: K.tex.sky('#8cc4f2', '#e6f2fb', 'city') }), 0, 5, D / 2 + 7, PI);
+  K.B(outside, 3.2, 0.6, 0.08, sign('front', 480, 90, '#7b2f2a', '#ffe6a8', [['SUNNY TABLE', 52, 46]]), 1.6, 2.6, D / 2 + 0.16);
+  K.merge(outside);
+
+  // ---------- entrance: wait sign, host stand, booster seats, bench, coat rack, plant
+  const ws = K.G(r, 0.55, 0, 4.6);
+  K.C(ws, 0.17, 0.2, 0.03, metalM, 0, 0, 0, 16); K.C(ws, 0.014, 0.014, 1.08, chromeM, 0, 0.03, 0, 8);
+  K.B(ws, 0.46, 0.6, 0.025, frameM, 0, 1.05, 0);
+  K.P(ws, 0.42, 0.56, sign('wait', 210, 280, '#fdf8ee', '#7b2f2a', [['PLEASE', 34, 58], ['WAIT TO BE', 32, 112], ['SEATED', 40, 164], ['Thank you!', 20, 232, 600]], g => { rect(g, 30, 196, 150, 3, '#c8a35a'); }), 0, 1.35, 0.014);
+  done(ws);
+  R.add('rs_wait', 'wait-to-be-seated', ws, {}, { say: 'the sign', labelY: 1.75 });
+  const host = K.G(r, 3.0, 0, 4.55);
+  K.B(host, 0.62, 1.04, 0.46, darkWood, 0, 0, 0);
+  K.B(host, 0.5, 0.8, 0.01, panelM, 0, 0.12, 0.232);
+  K.B(host, 0.68, 0.04, 0.52, woodM, 0, 1.04, 0);
+  for (let i = 0; i < 4; i++) K.B(host, 0.22, 0.012, 0.3, M(i % 2 ? '#6e1f1c' : '#7b2f2a', { r: 0.5 }), -0.15, 1.08 + i * 0.013, -0.04);
+  const lamp = K.G(host, 0.22, 1.08, -0.15); K.C(lamp, 0.05, 0.06, 0.02, metalM, 0, 0, 0, 10); K.C(lamp, 0.006, 0.006, 0.25, metalM, 0, 0.02, 0, 6); K.C(lamp, 0.03, 0.07, 0.08, shadeM, 0, 0.25, 0, 12);
+  done(host);
+  R.add('rs_host', 'host-stand', host, {}, { say: 'the host stand' });
+  // booster seats stacked by the host stand; the top one goes on a chair
+  const boosterOne = (p, y) => {
+    const g = K.G(p, 0, y, 0), bm = M('#9aa3ab', { r: 0.5 });
+    K.RB(g, 0.32, 0.1, 0.32, 0.03, bm, 0, 0, 0); K.RB(g, 0.32, 0.16, 0.04, 0.015, bm, 0, 0.08, -0.14);
+    for (const s of [-1, 1]) K.RB(g, 0.04, 0.08, 0.28, 0.015, bm, s * 0.14, 0.08, 0);
+    K.Bs(g, 0.2, 0.006, 0.16, M('#e9edf0'), 0, 0.1, 0.02);
+    return g;
+  };
+  const boost = K.G(r, 3.62, 0, 4.72);
+  boosterOne(boost, 0); boosterOne(boost, 0.1);
+  const topBoost = boosterOne(boost, 0.2); topBoost.userData.keep = true; K.merge(topBoost);
+  done(boost);
+  R.add('rs_booster', 'booster-seat', boost, { take: A.take(topBoost, V3(-1.6 - 3.62, 0.5, 1.8 - 4.72), { labels: ['Put the booster seat on the chair', 'Take the booster seat off'], s: 'whoosh' }) }, { say: 'the booster seat' });
+  // crayons for the kids, on the host stand
+  const cray = K.G(r, 3.12, 1.08, 4.48);
+  K.B(cray, 0.1, 0.022, 0.065, art('crayons', '#f1c232', (g, w, h) => { rect(g, 0, h * 0.35, w, h * 0.3, '#2e7d32'); g.fillStyle = '#ffffff'; g.font = font(13); g.textAlign = 'center'; g.fillText('CRAYONS', w / 2, h * 0.55); }, { w: 96, h: 64 }), 0, 0, 0);
+  ['#d32f2f', '#1e88e5', '#43a047', '#fdd835', '#8e24aa'].forEach((c, i) => { const cr = K.C(cray, 0.005, 0.005, 0.11, M(c, { r: 0.6 }), -0.035 + i * 0.017, 0.012, 0.0, 6); cr.rotation.x = PI / 2; cr.position.z = -0.02 - (i % 2) * 0.015; });
+  done(cray);
+  R.add('rs_crayons', 'crayons', cray, { take: A.take(cray, V3(-1.2, CY, 2.25), { labels: ['Give the kids the crayons', 'Put the crayons back'], rot: { x: 0, y: 0.4, z: 0 } }) }, { say: 'the crayons' });
+  const bench = K.G(r, 4.6, 0, 5.5);
+  K.B(bench, 1.8, 0.06, 0.44, woodM, 0, 0.4, -0.02); K.RB(bench, 1.76, 0.07, 0.4, 0.03, M('#a8322d', { r: 0.4 }), 0, 0.46, -0.02);
+  K.B(bench, 1.8, 0.5, 0.06, woodM, 0, 0.5, 0.2);
+  for (const x of [-0.82, 0.82]) for (const z of [-0.18, 0.15]) K.B(bench, 0.06, 0.4, 0.06, darkWood, x, 0, z);
+  done(bench);
+  R.add('rs_bench', 'bench', bench, {}, { say: 'the bench' });
+  const rack = K.G(r, 6.05, 0, 5.45);
+  K.C(rack, 0.2, 0.22, 0.03, darkWood, 0, 0, 0, 14); K.C(rack, 0.02, 0.02, 1.75, darkWood, 0, 0.03, 0, 8);
+  for (let i = 0; i < 4; i++) { const hk = K.C(rack, 0.008, 0.008, 0.16, darkWood, Math.cos(i * 1.57) * 0.06, 1.66, Math.sin(i * 1.57) * 0.06, 6); hk.rotation.set(Math.sin(i * 1.57) * 0.9, 0, -Math.cos(i * 1.57) * 0.9); }
+  K.RB(rack, 0.36, 0.7, 0.12, 0.05, M('#3b5b7a', { r: 0.8 }), 0.1, 0.95, 0.0);
+  K.C(rack, 0.1, 0.11, 0.06, M('#5b4636', { r: 0.8 }), -0.08, 1.74, 0.02, 14); K.C(rack, 0.16, 0.16, 0.008, M('#5b4636', { r: 0.8 }), -0.08, 1.74, 0.02, 16);
+  done(rack);
+  R.add('rs_coatrack', 'coat-rack', rack, {}, { say: 'the coat rack' });
+  R.add('rs_plant', 'plant', plant(K, r, -0.5, 0, 5.5, 1.3, '#7b2f2a'), {}, { say: 'the plant' });
+  const clock = K.G(r, -6.47, 2.4, 3.4);
+  const clockTex = K.canvasTex('rs-clock', 128, 128, (g, w) => {
+    circ(g, 64, 64, 62, '#fdfaf2'); g.fillStyle = '#2b2b2b';
+    for (let i = 0; i < 12; i++) { const a = i * PI / 6; g.fillRect(64 + Math.sin(a) * 50 - 2, 64 - Math.cos(a) * 50 - 5, 4, 10); }
+    g.strokeStyle = '#2b2b2b'; g.lineCap = 'round'; g.lineWidth = 6; g.beginPath(); g.moveTo(64, 64); g.lineTo(64 + 26, 64 - 14); g.stroke();
+    g.lineWidth = 4; g.beginPath(); g.moveTo(64, 64); g.lineTo(64 - 4, 64 - 46); g.stroke(); circ(g, 64, 64, 5, '#b5352e');
+  });
+  const face = K.C(clock, 0.2, 0.2, 0.03, K.m('#ffffff', { map: clockTex, r: 0.4 }), 0.02, 0, 0, 24); face.rotation.z = -PI / 2;
+  K.T(clock, 0.2, 0.018, M('#7b2f2a', { r: 0.4 }), 0.035, 0, 0, PI * 2, 0, PI / 2);
+  done(clock);
+  R.add('rs_clock', 'clock', clock, {}, { say: 'the clock', front: V3(1, 0.1, 0.3) });
+
+  // ---------- booth 1 (a family lunch): burger, fries, sauces, milkshake, kids' menu, high chair, bib
+  const vinylM = M('#a8322d', { r: 0.35 }), vinylDark = M('#7f2420', { r: 0.45 });
+  const booth = (id, zc) => {
+    const g = K.G(r, -5.85, 0, zc);
+    K.B(g, 1.2, 0.04, 0.78, woodM, 0, 0.72, 0);
+    K.C(g, 0.045, 0.045, 0.7, metalM, 0.35, 0.02, 0, 12); K.C(g, 0.2, 0.24, 0.03, metalM, 0.35, 0, 0, 14);
+    for (const s of [-1, 1]) {
+      K.B(g, 1.25, 0.4, 0.5, vinylDark, 0, 0, s * 0.72);
+      K.RB(g, 1.25, 0.1, 0.52, 0.04, vinylM, 0, 0.4, s * 0.72);
+      K.RB(g, 1.25, 0.72, 0.14, 0.05, vinylM, 0, 0.45, s * 1.0);
+      K.B(g, 1.27, 0.05, 0.18, woodM, 0, 1.17, s * 1.0);
+    }
+    done(g);
+    return R.add(id, 'booth', g, {}, { say: 'the booth' });
+  };
+  booth('rs_booth', -2.1); booth('rs_booth2', 1.0);
+  const hc = K.G(r, -4.98, 0, -2.1, -PI / 2), hcM = M('#f4efe6', { r: 0.5 });
+  for (const [a, b] of [[-0.16, -0.15], [0.16, -0.15], [-0.16, 0.15], [0.16, 0.15]]) { const l = K.C(hc, 0.014, 0.018, 0.56, hcM, a, 0, b, 8); l.rotation.set(b * 0.5, 0, -a * 0.5); }
+  K.RB(hc, 0.36, 0.05, 0.34, 0.02, hcM, 0, 0.55, 0); K.RB(hc, 0.36, 0.45, 0.04, 0.02, hcM, 0, 0.6, -0.16);
+  for (const s of [-1, 1]) K.B(hc, 0.03, 0.03, 0.3, hcM, s * 0.17, 0.75, 0);
+  K.RB(hc, 0.46, 0.03, 0.3, 0.012, M('#e9e2d6', { r: 0.4 }), 0, 0.77, 0.26);
+  K.B(hc, 0.3, 0.02, 0.1, hcM, 0, 0.22, 0.2);
+  done(hc);
+  R.add('rs_highchair', 'high-chair', hc, {}, { say: 'the high chair' });
+  const bib = K.G(r, -5.24, 0.8, -2.1, 0.4);
+  K.RB(bib, 0.16, 0.006, 0.19, 0.03, art('bib', '#8fc9e8', (g, w, h) => { rect(g, 0, 0, w, 10, '#ffffff'); circ(g, w / 2, h * 0.55, 20, '#fdd835'); circ(g, w / 2 + 14, h * 0.45, 9, '#fdd835'); circ(g, w / 2 + 17, h * 0.43, 2, '#333'); rect(g, w / 2 + 22, h * 0.46, 8, 4, '#f57c00'); }), 0, 0, 0);
+  done(bib);
+  R.add('rs_bib', 'bib', bib, { take: A.take(bib, V3(-5.24, 1.2, -2.1), { labels: ['Put on the bib', 'Take off the bib'], s: 'whoosh', hide: true }) }, { say: 'the bib' });
+  const bun = M('#d4914a', { r: 0.6 });
+  const burgerOn = (p, x, y, z) => {
+    K.S(p, 0.062, bun, x, y + 0.018, z, 1, 0.32, 1, 14);
+    K.C(p, 0.064, 0.064, 0.022, M('#5a3420', { r: 0.85 }), x, y + 0.026, z, 16);
+    const ch = K.Bs(p, 0.11, 0.006, 0.11, M('#f3c33a', { r: 0.5 }), x, y + 0.048, z); ch.rotation.y = 0.6;
+    K.C(p, 0.058, 0.058, 0.007, M('#d23a2f', { r: 0.5 }), x, y + 0.054, z, 14);
+    K.S(p, 0.07, M('#6db33f', { r: 0.7 }), x, y + 0.064, z, 1, 0.09, 1, 12);
+    K.S(p, 0.064, bun, x, y + 0.066, z, 1, 0.62, 1, 14);
+    for (let i = 0; i < 9; i++) { const a = i * 2.4, rr = 0.012 + (i % 3) * 0.013; const s = K.S(p, 0.004, M('#f6ecd0'), x + Math.cos(a) * rr, y + 0.066 + 0.0397 * Math.sqrt(1 - (rr / 0.064) ** 2), z + Math.sin(a) * rr, 1.6, 0.6, 1, 6); s.rotation.y = a; }
+  };
+  const bg = K.G(r, -5.95, TY, -2.27);
+  plate(bg, 0, 0, 0); burgerOn(bg, 0, 0.016, 0); K.S(bg, 0.012, M('#4f7f2f'), 0.07, 0.025, 0.05, 2.4, 0.8, 1, 8);
+  done(bg);
+  R.add('rs_burger', 'burger', bg, { eat: A.once('Take a bite of the burger', (o, eng) => bob(eng, bg, 0.03, 1), { s: 'pop' }) }, { say: 'the burger' });
+  const fr = K.G(r, -5.68, TY, -2.32);
+  const holder = K.C(fr, 0.06, 0.044, 0.09, art('fries', '#d6312a', (g, w, h) => { rect(g, 0, h * 0.4, w, 10, '#ffd54f'); }, { w: 64, h: 64 }), 0, 0, 0, 4); holder.rotation.y = PI / 4;
+  const fryM = M('#f2c14e', { r: 0.7 });
+  for (let i = 0; i < 16; i++) { const f = K.Bs(fr, 0.011, 0.11, 0.011, fryM, ((i % 4) - 1.5) * 0.018, 0.04 + (i % 3) * 0.012, (Math.floor(i / 4) - 1.5) * 0.016); f.rotation.set((i % 3 - 1) * 0.18, 0, ((i * 7) % 5 - 2) * 0.09); }
+  done(fr);
+  R.add('rs_fries', 'french-fries', fr, { eat: A.once('Eat a french fry', (o, eng) => bob(eng, fr, 0.03, 1), { s: 'pop' }) }, { say: 'the french fries' });
+  const squeeze = (id, word, say, x, z, c, cap, label, txt) => {
+    const g = K.G(r, x, TY, z);
+    K.C(g, 0.027, 0.03, 0.12, M(c, { r: 0.3 }), 0, 0, 0, 12);
+    K.C(g, 0.0275, 0.0305, 0.05, art(label, c, (g2, w, h) => { rect(g2, 0, 10, w, h - 20, '#ffffff'); g2.fillStyle = c; g2.font = font(17); g2.textAlign = 'center'; g2.fillText(txt, w / 2, h / 2 + 6); }, { w: 96, h: 48 }), 0, 0.04, 0, 12);
+    K.C(g, 0.008, 0.024, 0.035, M(cap, { r: 0.4 }), 0, 0.12, 0, 10);
+    K.C(g, 0.003, 0.006, 0.015, M(cap, { r: 0.4 }), 0, 0.155, 0, 6);
+    done(g);
+    return R.add(id, word, g, { squeeze: A.once('Squeeze the ' + say.replace('the ', ''), (o, eng) => { if (eng) wiggle(eng, g, 'x', 0.35, 2, 110); }, { s: 'squeak' }) }, { say });
+  };
+  squeeze('rs_ketchup', 'ketchup', 'the ketchup', -6.33, -2.27, '#c9271f', '#c9271f', 'ketchup', 'KETCHUP');
+  squeeze('rs_mustard', 'mustard', 'the mustard', -6.33, -2.12, '#f1c40f', '#f1c40f', 'mustard', 'MUSTARD');
+  squeeze('rs_mayo', 'mayonnaise', 'the mayonnaise', -6.33, -1.97, '#f4efe2', '#4a7fc1', 'mayo', 'MAYO');
+  const shake = K.G(r, -5.52, TY, -1.88);
+  glass(shake, 0, 0, 0, 0.042, 0.17);
+  K.C(shake, 0.038, 0.032, 0.15, M('#f2a7b8', { r: 0.6 }), 0, 0.006, 0, 14);
+  K.S(shake, 0.04, M('#ffffff', { r: 0.8 }), 0, 0.17, 0, 1, 0.75, 1, 12);
+  K.S(shake, 0.013, M('#c4142b', { r: 0.25 }), 0, 0.205, 0, 1, 1, 1, 8);
+  straw(shake, 0.015, 0.1, 0, 0.26, '#e85f9c', -0.2);
+  done(shake);
+  R.add('rs_milkshake', 'milkshake', shake, { drink: A.once('Drink the milkshake', (o, eng) => bob(eng, shake, 0.03, 1), { s: 'pop' }) }, { say: 'the milkshake' });
+  const km = K.G(r, -5.96, TY, -1.9, 0.08);
+  K.Bs(km, 0.22, 0.004, 0.15, art('kidsmenu', '#fff7e0', (g, w, h) => {
+    rect(g, 0, 0, w, 26, '#43a047'); g.fillStyle = '#ffffff'; g.font = font(17); g.textAlign = 'center'; g.fillText("KIDS' MENU", w / 2, 19);
+    g.fillStyle = '#2b2b2b'; g.font = font(11, 700); g.textAlign = 'left';
+    ['Mini burger', 'Mac & cheese', 'Chicken nuggets', 'Grilled cheese'].forEach((t, i) => g.fillText('• ' + t, 8, 46 + i * 16));
+    circ(g, w - 26, 70, 14, '#e53935'); circ(g, w - 44, 92, 12, '#1e88e5'); circ(g, w - 18, 104, 11, '#fdd835');
+  }, { w: 160, h: 112 }), 0, 0, 0);
+  done(km);
+  R.add('rs_kidsmenu', 'kids-menu', km, { open: A.once("Read the kids' menu", (o, eng) => bob(eng, km, 0.05, 1), { s: 'whoosh' }) }, { say: "the kids' menu" });
+
+  // ---------- booth 2 (breakfast): pancakes, syrup, waffles, omelet, bacon, smoothie, hot chocolate
+  const pc = K.G(r, -5.95, TY, 0.84);
+  plate(pc, 0, 0, 0);
+  for (let i = 0; i < 4; i++) K.C(pc, 0.078 - i * 0.002, 0.08 - i * 0.002, 0.017, M('#d7a05e', { r: 0.7 }), (i % 2) * 0.004, 0.016 + i * 0.017, 0, 18);
+  K.C(pc, 0.074, 0.074, 0.004, M('#8a4512', { r: 0.15 }), 0.004, 0.084, 0, 18);
+  for (let i = 0; i < 3; i++) K.S(pc, 0.012, M('#8a4512', { r: 0.15 }), Math.cos(i * 2.2) * 0.07, 0.06 - i * 0.01, Math.sin(i * 2.2) * 0.07, 1, 1.8, 1, 6);
+  K.Bs(pc, 0.03, 0.016, 0.03, M('#f6dd84', { r: 0.4 }), 0, 0.09, 0);
+  done(pc);
+  R.add('rs_pancakes', 'pancakes', pc, { eat: A.once('Cut the pancakes', (o, eng) => bob(eng, pc, 0.02, 1), { s: 'click' }) }, { say: 'the pancakes' });
+  const sy = K.G(r, -6.3, TY, 0.84);
+  K.C(sy, 0.03, 0.034, 0.1, M('#a04f16', { r: 0.15 }), 0, 0, 0, 12);
+  K.C(sy, 0.0345, 0.0345, 0.04, art('syrup', '#f4ead2', (g, w, h) => { g.fillStyle = '#7b2f2a'; g.font = font(13); g.textAlign = 'center'; g.fillText('MAPLE', w / 2, 20); g.fillText('SYRUP', w / 2, 38); }, { w: 96, h: 48 }), 0, 0.025, 0, 12);
+  K.C(sy, 0.012, 0.03, 0.025, M('#a04f16', { r: 0.15 }), 0, 0.1, 0, 10); K.C(sy, 0.013, 0.013, 0.02, M('#2f2f31'), 0, 0.125, 0, 8);
+  K.T(sy, 0.022, 0.006, M('#a04f16', { r: 0.15 }), 0.033, 0.08, 0, PI, 0, 0).rotation.z = -PI / 2;
+  done(sy);
+  R.add('rs_syrup', 'syrup', sy, { pour: A.once('Pour syrup on the pancakes', (o, eng) => { if (eng) wiggle(eng, sy, 'x', 0.5, 2, 160); }, { s: 'pour' }) }, { say: 'the syrup' });
+  const wf = K.G(r, -5.95, TY, 1.2);
+  plate(wf, 0, 0, 0);
+  const wfM = K.m('#ffffff', { map: K.canvasTex('rs-waffle', 64, 64, (g, w, h) => { rect(g, 0, 0, w, h, '#d9a25a'); for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) rect(g, 3 + i * 12.5, 3 + j * 12.5, 8, 8, '#b97f3a'); }), r: 0.7 });
+  for (const [x, ry] of [[-0.03, 0.2], [0.035, -0.35]]) { const w = K.Bs(wf, 0.1, 0.02, 0.1, wfM, x, 0.016 + (x > 0 ? 0.02 : 0), 0); w.rotation.y = ry; }
+  for (let i = 0; i < 3; i++) K.S(wf, 0.014, M('#d5222c', { r: 0.4 }), -0.02 + i * 0.02, 0.07, 0.02 - i * 0.01, 1, 1.2, 1, 8);
+  K.S(wf, 0.022, M('#ffffff', { r: 0.8 }), 0.03, 0.065, -0.02, 1, 0.7, 1, 10);
+  done(wf);
+  R.add('rs_waffle', 'waffles', wf, {}, { say: 'the waffles' });
+  const om = K.G(r, -5.56, TY, 1.16);
+  plate(om, 0, 0, 0);
+  K.S(om, 0.07, M('#f2cf5b', { r: 0.6 }), -0.01, 0.026, 0.035, 1.3, 0.27, 0.72, 16);
+  for (let i = 0; i < 6; i++) K.Bs(om, 0.008, 0.003, 0.003, M('#3f8a3a'), -0.05 + i * 0.016, 0.044, 0.03 + (i % 2) * 0.02);
+  done(om);
+  R.add('rs_omelet', 'omelet', om, {}, { say: 'the omelet' });
+  const bc = K.G(r, -5.55, TY + 0.016, 1.1);
+  const bacM = K.m('#ffffff', { map: K.canvasTex('rs-bacon', 64, 16, (g, w, h) => { rect(g, 0, 0, w, h, '#a3402b'); rect(g, 0, 5, w, 3, '#e8b48f'); rect(g, 0, 11, w, 2, '#e8b48f'); }), r: 0.5 });
+  for (let k = 0; k < 3; k++) for (let i = 0; i < 4; i++) { const s = K.Bs(bc, 0.035, 0.005, 0.018, bacM, -0.05 + i * 0.033, 0.003 + (i % 2) * 0.006, -0.03 + k * 0.022); s.rotation.z = (i % 2 ? -1 : 1) * 0.35; }
+  done(bc);
+  R.add('rs_bacon', 'bacon', bc, {}, { say: 'the bacon' });
+  const sm = K.G(r, -5.45, TY, 0.76);
+  glass(sm, 0, 0, 0, 0.038, 0.16);
+  K.C(sm, 0.035, 0.03, 0.14, M('#e8743a', { r: 0.6 }), 0, 0.006, 0, 14);
+  const sb = K.S(sm, 0.016, M('#d5222c', { r: 0.4 }), 0.035, 0.16, 0, 1, 1.2, 1, 8); sb.rotation.z = 0.4;
+  straw(sm, -0.01, 0.1, 0, 0.24, '#43a047', 0.15);
+  done(sm);
+  R.add('rs_smoothie', 'smoothie', sm, { drink: A.once('Drink the smoothie', (o, eng) => bob(eng, sm, 0.03, 1), { s: 'pop' }) }, { say: 'the smoothie' });
+  const hcc = K.G(r, -6.28, TY, 1.25);
+  K.C(hcc, 0.045, 0.04, 0.1, K.m('#f4efe6', { r: 0.4, side: true }), 0, 0, 0, 16, true); K.C(hcc, 0.04, 0.04, 0.005, M('#f4efe6'), 0, 0, 0, 12);
+  K.C(hcc, 0.043, 0.043, 0.004, M('#5a3220', { r: 0.3 }), 0, 0.088, 0, 16);
+  K.T(hcc, 0.026, 0.007, M('#f4efe6', { r: 0.4 }), 0.05, 0.05, 0, PI * 2, 0, 0);
+  for (let i = 0; i < 4; i++) K.Bs(hcc, 0.014, 0.012, 0.014, M('#ffffff', { r: 0.9 }), Math.cos(i * 1.6) * 0.018, 0.094, Math.sin(i * 1.6) * 0.018);
+  done(hcc);
+  R.add('rs_hotchoc', 'hot-chocolate', hcc, { blow: A.once('Blow on the hot chocolate', (o, eng) => bob(eng, hcc, 0.02, 1), { s: 'whoosh' }) }, { say: 'the hot chocolate' });
+
+  // ---------- table A: our table, fully set (the "ordering lunch" mission happens here)
+  const tA = table(r, -1.6, 2.6, 1.1, 1.4); done(tA);
+  R.add('rs_table', 'table', tA, {}, { say: 'the table' });
+  const tcA = cloth(r, -1.6, 2.6, 1.1, 1.4, gingham('A', '#c0392b')); done(tcA);
+  R.add('rs_tablecloth', 'tablecloth', tcA, {}, { say: 'the tablecloth' });
+  const decoA = K.G(r); decoA.userData.cy = CY;
+  // the other diner's place (facing +z) and the chairs
+  K.Bs(decoA, 0.42, 0.003, 0.3, M('#f4efe2', { r: 0.9 }), -1.6, CY, 2.2); plate(decoA, -1.6, CY + 0.003, 2.2, 0.12);
+  const f2 = fork(decoA, -1.41, CY + 0.003, 2.2); f2.rotation.y = PI; const k2 = knife(decoA, -1.78, CY + 0.003, 2.2); k2.rotation.y = PI;
+  chairs(decoA, [[-1.6, 1.72, 0]]);
+  done(decoA);
+  const chA = K.G(r); chairMesh(K, chA, -1.6, 3.45, PI, '#7a4a2e'); done(chA);
+  R.add('rs_chair', 'chair', chA, { pull: A.slide(chA, 'z', 0.32, { labels: ['Pull out the chair', 'Push in the chair'], s: 'drawer' }) }, { say: 'the chair' });
+  const pm = K.G(r, -1.6, CY, 3.0);
+  K.Bs(pm, 0.44, 0.003, 0.3, art('placemat', '#e2bd7c', (g, w, h) => { for (let i = 0; i < w; i += 6) rect(g, i, 0, 2, h, '#d3a964'); g.strokeStyle = '#c0392b'; g.lineWidth = 5; g.strokeRect(6, 6, w - 12, h - 12); g.fillStyle = '#7b2f2a'; g.font = font(14); g.textAlign = 'center'; g.fillText('SUNNY TABLE', w / 2, 28); g.lineWidth = 2; g.strokeStyle = '#d9a25a'; for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(w / 2, h / 2 + 12, 18 + i * 12, PI * 0.1, PI * 0.9); g.stroke(); } }, { w: 176, h: 120 }), 0, 0, 0);
+  done(pm);
+  R.add('rs_placemat', 'placemat', pm, {}, { say: 'the placemat' });
+  const pl = K.G(r, -1.6, CY + 0.003, 3.0); plate(pl, 0, 0, 0, 0.125); mesh(pl, new THREE.TorusGeometry(0.1, 0.003, 4, 48), M('#c0392b', { r: 0.4 }), 0, 0.016, 0).rotation.x = PI / 2; done(pl);
+  R.add('rs_plate', 'plate', pl, {}, { say: 'the plate' });
+  const nap = K.G(r, -1.91, CY + 0.003, 3.02);
+  K.Bs(nap, 0.1, 0.014, 0.18, M('#ffffff', { r: 0.9 }), 0, 0, 0); K.Bs(nap, 0.1, 0.004, 0.03, M('#c0392b', { r: 0.8 }), 0, 0.014, 0.05);
+  done(nap);
+  R.add('rs_napkin', 'napkin', nap, { take: A.take(nap, V3(-1.6, 0.62, 3.35), { labels: ['Put the napkin on your lap', 'Put the napkin on the table'], s: 'whoosh' }) }, { say: 'the napkin' });
+  const fk = fork(r, -1.79, CY + 0.004, 3.0); done(fk); R.add('rs_fork', 'fork', fk, {}, { say: 'the fork' });
+  const kn = knife(r, -1.42, CY + 0.004, 3.0); done(kn); R.add('rs_knife', 'knife', kn, {}, { say: 'the knife' });
+  const sp = spoon(r, -1.355, CY + 0.004, 3.0); done(sp); R.add('rs_spoon', 'spoon', sp, {}, { say: 'the spoon' });
+  const gl = K.G(r, -1.38, CY, 2.79);
+  glass(gl, 0, 0, 0, 0.035, 0.12);
+  const water = level(gl, 0, 0.006, 0, 0.031, K.m('#cfe9f7', { o: 0.55, r: 0.05 }), 0.03);
+  done(gl);
+  R.add('rs_glass', 'glass', gl, {}, { say: 'the glass' });
+  const stw = K.G(r, -1.24, CY + 0.006, 3.25, 0); stw.rotation.z = PI / 2;
+  K.C(stw, 0.005, 0.005, 0.2, K.m('#ffffff', { map: K.tex.stripes('#ffffff', '#d6312a', [1, 4]), r: 0.4 }), 0, -0.1, 0, 6);
+  done(stw);
+  R.add('rs_straw', 'straw', stw, { take: A.take(stw, V3(-1.37, CY + 0.12, 2.79), { labels: ['Put the straw in the glass', 'Take the straw out'], rot: { x: 0, y: 0, z: 0.16 }, s: 'whoosh' }) }, { say: 'the straw' });
+  const pit = K.G(r, -1.95, CY, 2.7), pitIn = K.G(pit);
+  K.C(pitIn, 0.055, 0.06, 0.2, glassM, 0, 0, 0, 16, true); K.C(pitIn, 0.06, 0.06, 0.006, glassM, 0, 0, 0, 14);
+  K.C(pitIn, 0.052, 0.056, 0.14, K.m('#cfe9f7', { o: 0.55, r: 0.05 }), 0, 0.006, 0, 14);
+  K.T(pitIn, 0.055, 0.009, glassM, -0.058, 0.11, 0, PI, 0, 0).rotation.z = PI / 2;
+  const spout = K.C(pitIn, 0.012, 0.022, 0.04, glassM, 0.055, 0.18, 0, 8, true); spout.rotation.z = -0.8;
+  pitIn.userData.keep = true;
+  done(pit);
+  R.add('rs_pitcher', 'pitcher', pit, { pour: A.once('Pour some water', (o, eng) => {
+    if (!eng) { water.scale.y = 0.08; return; }
+    eng.tween(pitIn.rotation, { z: -0.7 }, 450, () => { eng.tween(water.scale, { y: 0.085 }, 700, () => eng.tween(pitIn.rotation, { z: 0 }, 450)); });
+  }, { s: 'pour', reset: () => { water.scale.y = 0.03; } }) }, { say: 'the pitcher' });
+  const bb = K.G(r, -1.75, CY, 2.48);
+  K.C(bb, 0.09, 0.07, 0.06, K.m('#ffffff', { map: K.tex.stripes('#b98547', '#9c6d36', [8, 2]), r: 0.9 }), 0, 0, 0, 14);
+  K.S(bb, 0.085, gingham('A', '#c0392b'), 0, 0.06, 0, 1, 0.12, 1, 12);
+  const rolls = K.G(bb);
+  for (const [x, z, ry] of [[-0.03, -0.02, 0.3], [0.035, 0.0, -0.4], [0.0, 0.04, 1.2]]) { const rl = K.S(rolls, 0.034, M('#c98a4b', { r: 0.7 }), x, 0.075, z, 1.25, 0.8, 1, 10); rl.rotation.y = ry; }
+  rolls.userData.keep = true; K.merge(rolls);
+  done(bb);
+  R.add('rs_breadbasket', 'bread-basket', bb, { take: A.once('Take a roll', (o, eng) => bob(eng, rolls, 0.06, 1), { s: 'whoosh' }) }, { say: 'the bread basket' });
+  const bu = K.G(r, -1.75, CY, 2.72);
+  K.C(bu, 0.045, 0.038, 0.01, plateM, 0, 0, 0, 14);
+  K.Bs(bu, 0.028, 0.012, 0.022, M('#f6dd84', { r: 0.45 }), -0.012, 0.01, 0); K.Bs(bu, 0.028, 0.012, 0.022, M('#f6dd84', { r: 0.45 }), 0.016, 0.01, 0.008);
+  done(bu);
+  R.add('rs_butter', 'butter', bu, {}, { say: 'the butter' });
+  const cd = K.G(r, -1.58, CY, 2.6);
+  K.C(cd, 0.032, 0.028, 0.026, K.m('#c0392b', { o: 0.8, r: 0.1 }), 0, 0, 0, 12);
+  K.C(cd, 0.017, 0.017, 0.085, M('#f8f0dc', { r: 0.6 }), 0, 0.004, 0, 10);
+  K.S(cd, 0.017, M('#efe3c4', { r: 0.6 }), 0, 0.089, 0, 1, 0.25, 1, 8);
+  K.C(cd, 0.0016, 0.0016, 0.012, M('#2b2b2b'), 0, 0.09, 0, 5);
+  const flame = K.C(cd, 0.0, 0.008, 0.022, K.m('#ffb347', { e: '#ff9a2e', ei: 1.5 }), 0, 0.1, 0, 8); flame.userData.keep = true;
+  flame.visible = false;
+  done(cd);
+  R.add('rs_candle', 'candle', cd, { on: A.power(v => { flame.visible = v; }, { labels: ['Light the candle', 'Blow out the candle'], s: 'click' }) }, { say: 'the candle' });
+  const va = K.G(r, -1.45, CY, 2.52);
+  K.C(va, 0.014, 0.024, 0.1, K.m('#3f78b8', { r: 0.18 }), 0, 0, 0, 12);
+  K.S(va, 0.026, K.m('#3f78b8', { r: 0.18 }), 0, 0.03, 0, 1, 1.1, 1, 12);
+  K.C(va, 0.017, 0.014, 0.012, K.m('#3f78b8', { r: 0.18 }), 0, 0.1, 0, 12);
+  K.C(va, 0.003, 0.003, 0.11, M('#3f7a30'), 0, 0.1, 0, 5);
+  for (let i = 0; i < 6; i++) K.S(va, 0.018, M('#e2554a', { r: 0.6 }), Math.cos(i * 1.05) * 0.019, 0.215, Math.sin(i * 1.05) * 0.019, 1, 0.55, 1, 8);
+  K.S(va, 0.011, M('#f6c544'), 0, 0.222, 0, 1, 0.8, 1, 6);
+  for (const s of [-1, 1]) { const lf = K.S(va, 0.02, M('#3f8a3a'), s * 0.016, 0.16, 0, 1.5, 0.3, 0.6, 6); lf.rotation.z = s * 0.5; }
+  done(va);
+  R.add('rs_vase', 'vase', va, {}, { say: 'the vase' });
+  const shaker = (id, word, say, x, z, fill, label) => {
+    const g = K.G(r, x, CY, z);
+    K.C(g, 0.016, 0.019, 0.065, glassM, 0, 0, 0, 10, true);
+    K.C(g, 0.015, 0.017, 0.045, M(fill, { r: 0.9 }), 0, 0.002, 0, 10);
+    K.C(g, 0.017, 0.017, 0.012, chromeM, 0, 0.065, 0, 10); K.S(g, 0.017, chromeM, 0, 0.077, 0, 1, 0.45, 1, 10);
+    done(g);
+    return R.add(id, word, g, { shake: A.once(label, (o, eng) => { if (eng) wiggle(eng, g, 'z', 0.45, 4, 80); }, { s: 'sweep' }) }, { say });
+  };
+  shaker('rs_salt', 'salt', 'the salt', -1.29, 2.58, '#ffffff', 'Shake the salt');
+  shaker('rs_pepper', 'pepper', 'the pepper', -1.29, 2.47, '#3a3430', 'Shake the pepper');
+  const sug = K.G(r, -1.2, CY, 2.4);
+  K.C(sug, 0.034, 0.028, 0.045, plateM, 0, 0, 0, 14); K.C(sug, 0.036, 0.036, 0.008, plateM, 0, 0.045, 0, 14); K.S(sug, 0.008, plateM, 0, 0.056, 0, 1, 1, 1, 8);
+  K.T(sug, 0.014, 0.004, plateM, 0.036, 0.025, 0, PI * 2, 0, 0);
+  done(sug);
+  R.add('rs_sugarbowl', 'sugar-bowl', sug, {}, { say: 'the sugar bowl' });
+  const tp = K.G(r, -1.42, CY, 2.39);
+  K.C(tp, 0.014, 0.016, 0.04, glassM, 0, 0, 0, 10, true);
+  for (let i = 0; i < 9; i++) { const t = K.C(tp, 0.0012, 0.0012, 0.065, M('#e3c48f', { r: 0.8 }), Math.cos(i * 0.7) * 0.007, 0.005, Math.sin(i * 0.7) * 0.007, 4); t.rotation.set(Math.sin(i) * 0.12, 0, Math.cos(i) * 0.12); }
+  done(tp);
+  R.add('rs_toothpicks', 'toothpicks', tp, { take: A.once('Take a toothpick', (o, eng) => bob(eng, tp, 0.02, 1), { s: 'click' }) }, { say: 'the toothpicks' });
+  // the menu lies at our place; "reading" it lifts it up towards the diner
+  const mn = K.G(r, -1.18, CY + 0.003, 3.18);
+  const menuM = art('menu', '#6e1f1c', (g, w, h) => {
+    g.strokeStyle = '#d9b56a'; g.lineWidth = 3; g.strokeRect(8, 8, w - 16, h - 16);
+    g.fillStyle = '#f3d28a'; g.textAlign = 'center'; g.font = font(26); g.fillText('MENU', w / 2, 46);
+    g.font = font(10, 700); ['Soup of the day', 'Burger & fries', 'Grilled steak', 'Pasta', 'Salads', 'Desserts'].forEach((t, i) => g.fillText(t, w / 2, 76 + i * 15));
+  }, { w: 112, h: 160 });
+  const mBody = K.G(mn, 0, 0, -0.14);
+  K.Bs(mBody, 0.2, 0.008, 0.28, M('#6e1f1c', { r: 0.6 }), 0, 0, 0); K.Bs(mBody, 0.2, 0.002, 0.28, menuM, 0, 0.008, 0);
+  done(mn);
+  R.add('rs_menu', 'menu', mn, { open: A.hinge(mn, 'x', 1.15, { labels: ['Read the menu', 'Put the menu down'], s: 'whoosh', sc: 'whoosh', ms: 500 }) }, { say: 'the menu' });
+  // the other diner's coffee: cup and saucer
+  const sau = K.G(r, -1.86, CY, 2.3); K.C(sau, 0.066, 0.05, 0.01, plateM, 0, 0, 0, 16); K.T(sau, 0.055, 0.002, M('#c0392b'), 0, 0.01, 0, PI * 2, PI / 2, 0); done(sau);
+  R.add('rs_saucer', 'saucer', sau, {}, { say: 'the saucer' });
+  const cup = K.G(r, -1.86, CY + 0.01, 2.3);
+  K.C(cup, 0.04, 0.028, 0.055, K.m('#fbfaf6', { r: 0.25, side: true }), 0, 0, 0, 16, true); K.C(cup, 0.028, 0.028, 0.004, plateM, 0, 0, 0, 12);
+  K.C(cup, 0.037, 0.037, 0.003, M('#4a2a18', { r: 0.2 }), 0, 0.045, 0, 14);
+  K.T(cup, 0.017, 0.005, plateM, 0.045, 0.03, 0, PI * 2, 0, 0);
+  done(cup);
+  R.add('rs_cup', 'cup', cup, { drink: A.once('Drink the coffee', (o, eng) => bob(eng, cup, 0.04, 1), { s: 'pour' }) }, { say: 'the cup' });
+  // the tip, next to our napkin; "leaving" it puts it on the check
+  const tip = K.G(r, -1.93, CY + 0.002, 3.22);
+  for (let i = 0; i < 2; i++) { const b = K.Bs(tip, 0.12, 0.002, 0.052, art('bill', '#8fbf7a', (g, w, h) => { g.strokeStyle = '#3f6b3a'; g.lineWidth = 3; g.strokeRect(4, 4, w - 8, h - 8); circ(g, w / 2, h / 2, 12, '#c9e2b8'); g.fillStyle = '#3f6b3a'; g.font = font(15); g.fillText('5', 10, 22); }, { w: 112, h: 48 }), 0, i * 0.003, 0); b.rotation.y = 0.15 + i * 0.25; }
+  K.C(tip, 0.012, 0.012, 0.003, M('#c9a24a', { mt: 0.8, r: 0.3 }), 0.05, 0.006, 0.0, 14);
+  done(tip);
+  R.add('rs_tip', 'tip', tip, { leave: A.take(tip, V3(-1.2, CY + 0.016, 2.01), { labels: ['Leave a tip', 'Take the tip back'], s: 'coin', rot: { x: 0, y: PI / 2, z: 0 } }) }, { say: 'the tip' });
+
+  // ---------- table E (by the window): reserved
+  const tE = K.G(r);
+  table(tE, -4.3, 4.1, 0.9, 0.9); cloth(tE, -4.3, 4.1, 0.9, 0.9, M('#fbf8f1', { r: 0.9 }));
+  tE.userData.cy = CY; setting(tE, -4.3, 4.35, false); setting(tE, -4.3, 3.85, true);
+  chairs(tE, [[-4.3, 4.75, PI], [-4.3, 3.45, 0]]);
+  done(tE);
+  const rsv = K.G(r, -4.3, CY, 4.1, 0.5);
+  const rsvM = sign('reserved', 128, 64, '#ffffff', '#7b2f2a', [['RESERVED', 22, 34]], g => { g.strokeStyle = '#c8a35a'; g.lineWidth = 3; g.strokeRect(5, 5, 118, 54); });
+  for (const s of [-1, 1]) { const c = K.Bs(rsv, 0.13, 0.065, 0.003, rsvM, 0, 0, s * 0.016); c.rotation.x = s * 0.25; c.position.y = 0.0; }
+  done(rsv);
+  R.add('rs_reserved', 'reservation', rsv, {}, { say: 'the reserved sign' });
+
+  // ---------- table B: lunch plates — salad, dressing, steak, mashed potatoes, fried chicken, iced tea
+  const tB = K.G(r); table(tB, 2.3, 0.6, 1.0, 1.0); chairs(tB, [[2.3, -0.12, 0], [2.3, 1.32, PI]]); done(tB);
+  const sal = K.G(r, 2.05, TY, 0.36);
+  bowl(sal, 0, 0, 0, 0.1, 0.06);
+  for (let i = 0; i < 9; i++) { const l = K.S(sal, 0.035, M(i % 3 ? '#7fbe4c' : '#a6d46f', { r: 0.8 }), Math.cos(i * 0.9) * 0.045 * (i % 2 ? 1 : 0.5), 0.05, Math.sin(i * 0.9) * 0.045 * (i % 2 ? 1 : 0.5), 1, 0.4, 0.75, 8); l.rotation.y = i; }
+  for (let i = 0; i < 4; i++) K.S(sal, 0.013, M('#d4322a', { r: 0.35 }), Math.cos(i * 1.6 + 0.4) * 0.05, 0.068, Math.sin(i * 1.6 + 0.4) * 0.05, 1, 1, 1, 8);
+  for (let i = 0; i < 3; i++) { const c = K.C(sal, 0.016, 0.016, 0.005, M('#cfe3a0', { r: 0.6 }), Math.cos(i * 2.1 + 1) * 0.03, 0.07, Math.sin(i * 2.1 + 1) * 0.03, 10); c.rotation.x = 0.3; }
+  for (let i = 0; i < 4; i++) K.Bs(sal, 0.012, 0.012, 0.012, M('#d9a25a'), Math.cos(i * 1.5) * 0.02, 0.072, Math.sin(i * 1.5) * 0.02);
+  done(sal);
+  R.add('rs_salad', 'salad', sal, { mix: A.once('Toss the salad', (o, eng) => bob(eng, sal, 0.02, 2), { s: 'whoosh' }) }, { say: 'the salad' });
+  const drs = K.G(r, 2.3, TY, 0.28);
+  K.C(drs, 0.024, 0.026, 0.1, glassM, 0, 0, 0, 14, true);
+  K.C(drs, 0.022, 0.024, 0.072, M('#f1e6c6', { r: 0.4 }), 0, 0.003, 0, 12);
+  K.S(drs, 0.024, glassM, 0, 0.1, 0, 1, 0.5, 1, 12);
+  K.C(drs, 0.008, 0.011, 0.035, glassM, 0, 0.108, 0, 10, true);
+  K.C(drs, 0.0095, 0.0095, 0.014, M('#c0392b', { r: 0.4 }), 0, 0.14, 0, 10);
+  K.C(drs, 0.0268, 0.0268, 0.036, art('dressing', '#2f6b3a', (g, w, h) => { g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; for (const u of [0.07, 0.57, 1.07]) { g.font = font(30); g.fillText('RANCH', w * u, h * 0.42); g.font = font(14, 600); g.fillText('dressing', w * u, h * 0.8); } }, { w: 256, h: 64 }), 0, 0.028, 0, 16, true);
+  done(drs);
+  R.add('rs_dressing', 'dressing', drs, { pour: A.once('Pour the dressing on the salad', (o, eng) => { if (eng) wiggle(eng, drs, 'x', 0.5, 2, 140); }, { s: 'pour' }) }, { say: 'the dressing' });
+  const stk = K.G(r, 2.55, TY, 0.36);
+  plate(stk, 0, 0, 0, 0.13);
+  const grill = K.m('#ffffff', { map: K.canvasTex('rs-steak', 64, 64, (g, w, h) => { rect(g, 0, 0, w, h, '#6e3b22'); g.globalAlpha = 0.85; for (let i = -2; i < 6; i++) { g.save(); g.translate(i * 14, 0); g.rotate(0.6); rect(g, 0, -20, 4, 120, '#2a1408'); g.restore(); } }), r: 0.6 });
+  K.S(stk, 0.07, grill, -0.015, 0.026, 0, 1.25, 0.22, 0.85, 14);
+  K.Bs(stk, 0.022, 0.01, 0.022, M('#f6dd84'), -0.02, 0.045, 0.0);
+  for (let i = 0; i < 3; i++) K.S(stk, 0.016, M('#2f6b2a', { r: 0.9 }), 0.075, 0.03, -0.035 + i * 0.035, 1, 0.8, 1, 8);
+  done(stk);
+  R.add('rs_steak', 'steak', stk, { cut: A.once('Cut the steak', (o, eng) => bob(eng, stk, 0.015, 2), { s: 'click' }) }, { say: 'the steak' });
+  const msh = K.G(r, 2.6, TY, 0.74);
+  bowl(msh, 0, 0, 0, 0.06, 0.045);
+  K.S(msh, 0.055, M('#efe2b0', { r: 0.85 }), 0, 0.04, 0, 1, 0.55, 1, 12);
+  K.Bs(msh, 0.02, 0.008, 0.02, M('#f6dd84'), 0, 0.07, 0);
+  K.S(msh, 0.03, M('#8a5a2a', { r: 0.3 }), 0.012, 0.064, 0.0, 1, 0.12, 1, 10);
+  done(msh);
+  R.add('rs_mashed', 'mashed-potatoes', msh, {}, { say: 'the mashed potatoes' });
+  const ck = K.G(r, 2.05, TY, 0.82, 0.3);
+  K.B(ck, 0.2, 0.012, 0.15, redM, 0, 0, 0);
+  for (const s of [-1, 1]) { K.B(ck, 0.2, 0.05, 0.01, redM, 0, 0, s * 0.07); K.B(ck, 0.01, 0.05, 0.15, redM, s * 0.095, 0, 0); }
+  K.Bs(ck, 0.19, 0.003, 0.14, gingham('B', '#d6312a'), 0, 0.012, 0);
+  const crisp = K.m('#ffffff', { map: K.tex.noise('#c98a3a', [2, 2], 0.2), r: 0.9 });
+  for (let i = 0; i < 4; i++) {
+    const d = K.G(ck, -0.05 + (i % 2) * 0.09, 0.04, -0.03 + Math.floor(i / 2) * 0.06, i * 1.3);
+    K.S(d, 0.03, crisp, 0, 0, 0, 1.5, 0.95, 1, 10); K.C(d, 0.006, 0.006, 0.04, M('#f3ecdc'), 0.05, -0.006, 0, 6).rotation.z = PI / 2;
+    K.S(d, 0.009, M('#f3ecdc'), 0.072, 0, 0, 1, 1, 1, 6);
+  }
+  done(ck);
+  R.add('rs_chicken', 'fried-chicken', ck, {}, { say: 'the fried chicken' });
+  const it = K.G(r, 2.38, TY, 0.86);
+  glass(it, 0, 0, 0, 0.037, 0.15);
+  K.C(it, 0.034, 0.029, 0.13, K.m('#a0521d', { o: 0.88, r: 0.1 }), 0, 0.006, 0, 14);
+  for (let i = 0; i < 3; i++) { const c = K.Bs(it, 0.022, 0.022, 0.022, K.m('#eef7fb', { o: 0.6, r: 0.05 }), Math.cos(i * 2.1) * 0.012, 0.125, Math.sin(i * 2.1) * 0.012); c.rotation.set(i, i * 2, 0); }
+  const lem = K.C(it, 0.026, 0.026, 0.006, M('#f3d335', { r: 0.4 }), 0.034, 0.15, 0, 12); lem.rotation.x = PI / 2;
+  straw(it, -0.01, 0.1, 0, 0.22, '#e6a23a', 0.15);
+  done(it);
+  R.add('rs_icedtea', 'iced-tea', it, { stir: A.once('Stir the iced tea', (o, eng) => { if (eng) wiggle(eng, it, 'y', 0.6, 3, 120); }, { s: 'click' }) }, { say: 'the iced tea' });
+
+  // ---------- table C (a big family table): pizza, spaghetti and meatballs, sushi, chopsticks, tacos, fried rice, shrimp
+  const tC = K.G(r); table(tC, -1.6, -1.2, 1.3, 1.8);
+  chairs(tC, [[-2.45, -1.8, PI / 2], [-2.45, -1.2, PI / 2], [-2.45, -0.6, PI / 2], [-0.75, -1.8, -PI / 2], [-0.75, -1.2, -PI / 2], [-0.75, -0.6, -PI / 2]]);
+  done(tC);
+  const pz = K.G(r, -1.6, TY, -1.2);
+  K.C(pz, 0.06, 0.07, 0.01, chromeM, 0, 0, 0, 14); K.C(pz, 0.01, 0.01, 0.09, chromeM, 0, 0.01, 0, 6); K.C(pz, 0.19, 0.19, 0.006, chromeM, 0, 0.1, 0, 24);
+  const crustM = M('#d9a05b', { r: 0.75 }), sauceM = M('#c8402c', { r: 0.6 }), cheeseM = K.m('#ffffff', { map: K.tex.noise('#f4d27a', [2, 2], 0.1), r: 0.6 });
+  const pie = (p, a0, len) => {
+    mesh(p, new THREE.CylinderGeometry(0.18, 0.18, 0.018, 24, 1, false, a0, len), crustM, 0, 0.009, 0);
+    mesh(p, new THREE.CylinderGeometry(0.165, 0.165, 0.006, 24, 1, false, a0, len), sauceM, 0, 0.02, 0);
+    mesh(p, new THREE.CylinderGeometry(0.158, 0.158, 0.006, 24, 1, false, a0, len), cheeseM, 0, 0.024, 0);
+  };
+  const pzTop = K.G(pz, 0, 0.106, 0);
+  pie(pzTop, PI / 4, PI * 1.75);
+  for (let i = 0; i < 9; i++) { const a = PI / 4 + 0.25 + i * 0.62, rr = 0.06 + (i % 3) * 0.035; K.C(pzTop, 0.022, 0.022, 0.004, M('#a8322d', { r: 0.5 }), Math.sin(a) * rr, 0.027, Math.cos(a) * rr, 12); }
+  for (let i = 0; i < 4; i++) { const a = PI / 4 + 0.6 + i * 1.3; K.S(pzTop, 0.012, M('#3f8a3a'), Math.sin(a) * 0.11, 0.03, Math.cos(a) * 0.11, 1.4, 0.2, 0.8, 6); }
+  const slice = K.G(pzTop); pie(slice, 0, PI / 4);
+  K.C(slice, 0.02, 0.02, 0.004, M('#a8322d', { r: 0.5 }), Math.sin(PI / 8) * 0.1, 0.027, Math.cos(PI / 8) * 0.1, 12);
+  slice.userData.keep = true; K.merge(slice);
+  done(pz);
+  R.add('rs_pizza', 'pizza', pz, { take: A.take(slice, V3(0.05, 0.3, 0.35), { labels: ['Take a slice of pizza', 'Put the slice back'], hide: true }) }, { say: 'the pizza' });
+  const mb = K.G(r, -1.95, TY, -1.78);
+  plate(mb, 0, 0, 0, 0.125);
+  const noodleM = K.m('#ffffff', { map: K.canvasTex('rs-noodles', 64, 64, (g, w, h) => { rect(g, 0, 0, w, h, '#e9cd84'); g.strokeStyle = '#f6e3a8'; g.lineWidth = 2; for (let i = 0; i < 26; i++) { g.beginPath(); g.arc(((i * 37) % 64), ((i * 23) % 64), 6 + (i % 4) * 3, 0, PI * 1.4); g.stroke(); } }, [2, 2]), r: 0.6 });
+  K.S(mb, 0.085, noodleM, 0, 0.022, 0, 1, 0.38, 1, 14);
+  K.S(mb, 0.055, sauceM, 0, 0.045, 0, 1, 0.25, 1, 12);
+  for (let i = 0; i < 3; i++) K.S(mb, 0.022, M('#6b3a22', { r: 0.8 }), Math.cos(i * 2.1) * 0.03, 0.06, Math.sin(i * 2.1) * 0.03, 1, 0.95, 1, 10);
+  K.S(mb, 0.01, M('#3f8a3a'), 0, 0.085, 0, 1.4, 0.3, 0.8, 6);
+  done(mb);
+  R.add('rs_meatballs', 'meatballs', mb, {}, { say: 'the meatballs' });
+  const su = K.G(r, -1.25, TY, -1.8);
+  K.B(su, 0.26, 0.022, 0.13, woodM, 0, 0, 0);
+  for (let i = 0; i < 4; i++) {
+    K.C(su, 0.02, 0.02, 0.026, M('#1f2a22', { r: 0.6 }), -0.09 + i * 0.045, 0.022, -0.03, 10);
+    K.C(su, 0.017, 0.017, 0.002, M('#f7f4ea', { r: 0.9 }), -0.09 + i * 0.045, 0.048, -0.03, 10);
+    K.C(su, 0.007, 0.007, 0.003, M('#f07c4a', { r: 0.4 }), -0.09 + i * 0.045, 0.049, -0.03, 8);
+  }
+  const salmonM = K.m('#ffffff', { map: K.canvasTex('rs-salmon', 32, 32, (g, w, h) => { rect(g, 0, 0, w, h, '#f07c4a'); for (let i = 0; i < 4; i++) { g.save(); g.translate(i * 9, 0); g.rotate(0.5); rect(g, 0, -4, 2, 40, '#fbd0b8'); g.restore(); } }), r: 0.35 });
+  for (let i = 0; i < 2; i++) { K.Bs(su, 0.05, 0.018, 0.024, M('#f7f4ea', { r: 0.9 }), -0.05 + i * 0.07, 0.022, 0.035); K.Bs(su, 0.056, 0.008, 0.028, salmonM, -0.05 + i * 0.07, 0.04, 0.035); }
+  K.S(su, 0.012, M('#8cbf4a'), 0.105, 0.03, 0.035, 1, 0.7, 1, 6); K.S(su, 0.014, M('#f4b8b0'), 0.105, 0.028, -0.025, 1.3, 0.4, 1, 6);
+  done(su);
+  R.add('rs_sushi', 'sushi', su, {}, { say: 'the sushi' });
+  const chp = K.G(r, -1.06, TY, -1.62);
+  K.Bs(chp, 0.034, 0.012, 0.014, M('#2f2f31'), 0, 0, -0.07);
+  for (const x of [-0.009, 0.009]) { const c = K.C(chp, 0.0035, 0.0055, 0.23, M('#7b1f1c', { r: 0.25 }), x, 0.014, 0, 6); c.rotation.x = PI / 2 - 0.04; }
+  done(chp);
+  K.Bs(r, 0.036, 0.002, 0.11, art('chopsleeve', '#f4efe4', (g, w, h) => rect(g, 0, h * 0.38, w, h * 0.24, '#c0392b'), { w: 16, h: 64 }), -1.01, TY, -1.6);
+  R.add('rs_chopsticks', 'chopsticks', chp, { take: A.take(chp, V3(-1.06, TY + 0.25, -1.4), { labels: ['Pick up the chopsticks', 'Put the chopsticks down'], rot: { x: -0.5, y: 0, z: 0 } }) }, { say: 'the chopsticks', front: V3(0.55, 1, 0.25) });
+  const tc = K.G(r, -1.95, TY, -0.66);
+  plate(tc, 0, 0, 0, 0.125);
+  const shellM = K.m('#e9c46a', { r: 0.7, side: true });
+  for (let i = 0; i < 3; i++) {
+    const t = K.G(tc, 0, 0.065, -0.055 + i * 0.055, 0.1);
+    const sh = mesh(t, new THREE.CylinderGeometry(0.048, 0.048, 0.11, 12, 1, true, PI, PI), shellM); sh.rotation.z = PI / 2;
+    K.S(t, 0.036, M('#6db33f', { r: 0.8 }), 0, -0.004, 0, 1.4, 0.35, 0.5, 8);
+    K.S(t, 0.03, M('#7a4528', { r: 0.9 }), 0, -0.012, 0, 1.5, 0.35, 0.45, 8);
+    for (let j = 0; j < 3; j++) K.Bs(t, 0.01, 0.008, 0.01, M('#d4322a'), -0.03 + j * 0.03, 0.002, 0);
+    K.Bs(t, 0.07, 0.004, 0.012, M('#f6c544'), 0, 0.006, 0.005);
+  }
+  done(tc);
+  R.add('rs_tacos', 'tacos', tc, {}, { say: 'the tacos' });
+  const ri = K.G(r, -1.25, TY, -0.66);
+  bowl(ri, 0, 0, 0, 0.09, 0.055, K.m('#ffffff', { map: K.tex.stripes('#fbfaf6', '#3f6fb5', [12, 1]), r: 0.3, side: true }));
+  K.S(ri, 0.078, K.m('#ffffff', { map: K.canvasTex('rs-rice', 64, 64, (g, w, h) => { rect(g, 0, 0, w, h, '#e7cf8e'); for (let i = 0; i < 160; i++) { g.fillStyle = '#f7ecc8'; g.fillRect((i * 37) % 64, (i * 53) % 64, 3, 2); } for (let i = 0; i < 14; i++) circ(g, (i * 29) % 64, (i * 41) % 64, 2.2, '#5fa83f'); for (let i = 0; i < 12; i++) rect(g, (i * 19 + 7) % 64, (i * 31 + 11) % 64, 3, 3, '#e8792a'); for (let i = 0; i < 10; i++) rect(g, (i * 23 + 3) % 64, (i * 17 + 29) % 64, 4, 3, '#f6d34c'); }, [2, 2]), r: 0.85 }), 0, 0.04, 0, 1, 0.5, 1, 14);
+  done(ri);
+  R.add('rs_friedrice', 'fried-rice', ri, {}, { say: 'the fried rice' });
+  const shr = K.G(r, -1.2, TY, -1.2);
+  plate(shr, 0, 0, 0, 0.115);
+  const shrM = K.m('#ffffff', { map: K.tex.stripes('#f08a5d', '#f6b48f', [6, 1]), r: 0.45 });
+  for (let i = 0; i < 5; i++) { const a = i * 1.26; const s = K.T(shr, 0.022, 0.009, shrM, Math.cos(a) * 0.055, 0.026, Math.sin(a) * 0.055, PI * 1.45, PI / 2, -a); K.C(shr, 0.0, 0.01, 0.018, M('#e0552f'), Math.cos(a) * 0.055 + Math.cos(a + 1.6) * 0.022, 0.027, Math.sin(a) * 0.055 + Math.sin(a + 1.6) * 0.022, 5).rotation.z = PI / 2; s.rotation.order = 'YXZ'; }
+  K.S(shr, 0.022, M('#f3d335', { r: 0.4 }), 0, 0.03, 0, 1.3, 0.8, 0.7, 8);
+  done(shr);
+  R.add('rs_shrimp', 'shrimp', shr, {}, { say: 'the shrimp' });
+
+  // ---------- table D: sandwich, grilled cheese, appetizer, to-go box
+  const tD = K.G(r); table(tD, 2.3, -2.6, 1.0, 1.0); chairs(tD, [[2.3, -3.32, 0], [2.3, -1.88, PI]]); done(tD);
+  const tri = (p, x, y, z, rr, h, mat, ry) => { const m = K.C(p, rr, rr, h, mat, x, y, z, 3); m.rotation.y = ry; return m; };
+  const sw = K.G(r, 2.05, TY, -2.85);
+  plate(sw, 0, 0, 0, 0.13);
+  const breadM = M('#f1dcaa', { r: 0.85 }), crustS = M('#c98a4b', { r: 0.8 });
+  for (const [x, z, ry] of [[-0.035, 0.01, 0.2], [0.04, -0.01, PI + 0.2]]) {
+    const y0 = 0.016;
+    tri(sw, x, y0, z, 0.068, 0.012, crustS, ry); tri(sw, x, y0 + 0.012, z, 0.07, 0.006, M('#6db33f'), ry + 0.05); tri(sw, x, y0 + 0.018, z, 0.066, 0.004, M('#d23a2f'), ry);
+    tri(sw, x, y0 + 0.022, z, 0.067, 0.012, M('#e9b5a1', { r: 0.7 }), ry); tri(sw, x, y0 + 0.034, z, 0.067, 0.004, M('#f3c33a'), ry - 0.05); tri(sw, x, y0 + 0.038, z, 0.068, 0.012, breadM, ry);
+  }
+  K.C(sw, 0.0015, 0.0015, 0.09, M('#e3c48f'), -0.035, 0.02, 0.01, 4); K.C(sw, 0.0, 0.007, 0.018, M('#e53935'), -0.035, 0.105, 0.01, 6);
+  K.S(sw, 0.014, M('#4f7f2f'), 0.06, 0.025, 0.08, 2.6, 0.8, 1, 8);
+  done(sw);
+  R.add('rs_sandwich', 'sandwich', sw, { eat: A.once('Eat half of the sandwich', (o, eng) => bob(eng, sw, 0.03, 1), { s: 'pop' }) }, { say: 'the sandwich' });
+  const gc = K.G(r, 2.55, TY, -2.85);
+  plate(gc, 0, 0, 0, 0.13);
+  for (const [x, z, ry] of [[-0.035, 0.0, 0.5], [0.04, 0.0, PI + 0.5]]) { tri(gc, x, 0.016, z, 0.07, 0.012, M('#d99a4e', { r: 0.7 }), ry); tri(gc, x, 0.028, z, 0.074, 0.006, M('#f6c544', { r: 0.4 }), ry); tri(gc, x, 0.034, z, 0.07, 0.012, M('#d99a4e', { r: 0.7 }), ry); }
+  done(gc);
+  R.add('rs_grilledcheese', 'grilled-cheese', gc, {}, { say: 'the grilled cheese' });
+  const ap = K.G(r, 2.55, TY, -2.36);
+  plate(ap, 0, 0, 0, 0.12);
+  const ringM = K.m('#ffffff', { map: K.tex.noise('#d79a45', [2, 1], 0.18), r: 0.85 });
+  for (let i = 0; i < 6; i++) K.T(ap, 0.03, 0.011, ringM, Math.cos(i * 1.05) * 0.045 * (i < 5 ? 1 : 0), 0.028 + (i === 5 ? 0.02 : 0), Math.sin(i * 1.05) * 0.045 * (i < 5 ? 1 : 0), PI * 2, PI / 2 + (i % 2) * 0.3, i);
+  K.C(ap, 0.024, 0.02, 0.022, bowlM, 0.075, 0.016, 0.06, 10); K.C(ap, 0.021, 0.021, 0.003, M('#c8402c'), 0.075, 0.034, 0.06, 10);
+  done(ap);
+  R.add('rs_appetizer', 'appetizer', ap, {}, { say: 'the onion rings' });
+  const tg = K.G(r, 2.06, TY, -2.36);
+  const foam = M('#c39a62', { r: 0.85 });
+  K.B(tg, 0.17, 0.045, 0.15, foam, 0, 0, 0);
+  K.P(tg, 0.13, 0.034, sign('togo', 128, 32, '#c39a62', '#5a3a1c', [['TO GO', 24, 17, 900]], (g, w, h) => { rect(g, 4, 3, w - 8, 2, '#5a3a1c'); rect(g, 4, h - 5, w - 8, 2, '#5a3a1c'); }), 0, 0.0225, 0.0755);
+  const lid = K.G(tg, 0, 0.045, -0.075); K.B(lid, 0.17, 0.035, 0.15, foam, 0, 0, 0.075);
+  K.P(lid, 0.08, 0.08, art('togolid', '#c39a62', (g, w, h) => { g.strokeStyle = '#5a3a1c'; g.lineWidth = 5; g.beginPath(); g.arc(w / 2, h / 2, w * 0.44, 0, PI * 2); g.stroke(); g.fillStyle = '#5a3a1c'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = font(24); g.fillText('THANK', w / 2, h * 0.4); g.fillText('YOU!', w / 2, h * 0.62); }, { w: 128, h: 128 }), 0, 0.0355, 0.075, 0, -PI / 2);
+  lid.userData.keep = true; K.merge(lid);
+  done(tg);
+  R.add('rs_togo', 'to-go-box', tg, { ask: A.once('Ask for a to-go box', (o, eng) => { if (!eng) return; bob(eng, tg, 0.04, 1); eng.tween(lid.rotation, { x: -1.2 }, 400, () => setTimeout(() => eng.tween(lid.rotation, { x: 0 }, 400), 700)); }, { s: 'whoosh', reset: () => { lid.rotation.x = 0; } }) }, { say: 'the to-go box' });
+
+  // ---------- the counter: stools, register, card machine, tip jar, sundae, whipped cream, cherries, trays, the check
+  const cnt = K.G(r, 4.3, 0, -1.2);
+  K.B(cnt, 0.6, 1.0, 5.2, M('#a8322d', { r: 0.4 }), 0, 0, 0);
+  K.B(cnt, 0.02, 0.06, 5.2, chromeM, -0.3, 0.15, 0); K.B(cnt, 0.02, 0.04, 5.2, chromeM, -0.3, 0.9, 0);
+  K.B(cnt, 0.72, 0.05, 5.3, M('#f2ede3', { r: 0.3 }), -0.04, 1.0, 0);
+  const foot = K.C(cnt, 0.018, 0.018, 5.0, chromeM, -0.42, 0.2, 0, 8); foot.rotation.x = PI / 2; foot.position.set(-0.42, 0.2, 0);
+  done(cnt);
+  R.add('rs_counter', 'counter', cnt, {}, { say: 'the counter' });
+  const CT = 1.05;
+  const st = K.G(r), spin = [];
+  for (let i = 0; i < 5; i++) {
+    const s = K.G(st, 3.62, 0, -3.2 + i * 0.9);
+    K.C(s, 0.2, 0.22, 0.03, chromeM, 0, 0, 0, 16); K.C(s, 0.035, 0.035, 0.62, chromeM, 0, 0.03, 0, 10);
+    const seat = K.G(s, 0, 0.65, 0); K.C(seat, 0.19, 0.19, 0.08, vinylM, 0, 0, 0, 18); K.C(seat, 0.195, 0.195, 0.02, chromeM, 0, -0.01, 0, 18); K.Bs(seat, 0.04, 0.01, 0.06, M('#7f2420'), 0, 0.08, 0.12);
+    if (i === 2) { seat.userData.keep = true; K.merge(seat, [], { vc: true }); spin.push(seat); }
+  }
+  done(st);
+  R.add('rs_stools', 'bar-stool', st, { spin: A.once('Spin a stool', (o, eng) => { if (eng) eng.tween(spin[0].rotation, { y: spin[0].rotation.y + PI * 2 }, 900); }, { s: 'squeak' }) }, { say: 'the bar stools' });
+  // register (staff side faces +x)
+  const reg = K.G(r, 4.42, CT, 1.12);
+  const regScr = screenTex(K, 'rs-reg', 256, 160, (g, w, h) => { rect(g, 0, 0, w, h, '#0f2a3d'); g.fillStyle = '#7fe0a7'; g.font = font(24, 700); g.textAlign = 'left'; g.fillText('Soup        $5.50', 14, 38); g.fillText('Orange juice $3.25', 14, 72); g.fillText('Tax          $0.70', 14, 106); g.fillStyle = '#ffffff'; g.fillText('TOTAL   $9.45', 14, 144); });
+  regScr.draw();
+  K.B(reg, 0.3, 0.1, 0.36, M('#2f363d', { r: 0.5 }), 0, 0, 0);
+  const rdrw = K.G(reg); K.B(rdrw, 0.27, 0.07, 0.32, M('#3d454d'), 0, 0.012, 0); K.B(rdrw, 0.01, 0.02, 0.1, chromeM, 0.14, 0.04, 0); rdrw.userData.keep = true; K.merge(rdrw);
+  K.C(reg, 0.018, 0.018, 0.2, M('#2f363d'), 0, 0.1, 0, 8);
+  const rs = K.G(reg, 0, 0.36, 0, PI / 2 - 0.25); K.B(rs, 0.3, 0.2, 0.03, M('#20262b'), 0, 0, 0); K.P(rs, 0.27, 0.17, K.m('#ffffff', { map: regScr.tex, basic: true }), 0, 0.1, 0.016); rs.userData.keep = true;
+  done(reg);
+  R.add('rs_register', 'cash-register', reg, { open: A.slide(rdrw, 'x', 0.18, { labels: ['Open the cash register', 'Close the cash register'], s: 'ding' }) }, { say: 'the cash register', front: V3(0.8, 0.55, 0.35) });
+  // card machine, facing the customers (-x)
+  const rd = K.G(r, 4.16, CT, 0.74, -PI / 2);
+  K.C(rd, 0.05, 0.06, 0.02, M('#3a3f44'), 0, 0, 0, 12);
+  const term = K.G(rd, 0, 0.07, 0); term.rotation.x = -0.6;
+  K.RB(term, 0.09, 0.15, 0.035, 0.012, M('#24292e', { r: 0.4 }), 0, 0, 0);
+  const rdScr = screenTex(K, 'rs-pay', 128, 96, (g, w, h, ok) => { rect(g, 0, 0, w, h, ok ? '#1f8a43' : '#0f2a3d'); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.font = font(ok ? 22 : 18, 800); g.fillText(ok ? 'APPROVED' : 'TAP / INSERT', w / 2, ok ? 56 : 42); if (!ok) { g.font = font(28); g.fillText('$9.45', w / 2, 78); } });
+  rdScr.draw(false);
+  const rdP = K.P(term, 0.075, 0.055, K.m('#ffffff', { map: rdScr.tex, basic: true }), 0, 0.11, 0.019);
+  for (let i = 0; i < 9; i++) K.B(term, 0.017, 0.011, 0.005, M('#c9cfd4'), -0.024 + (i % 3) * 0.024, 0.015 + Math.floor(i / 3) * 0.017, 0.018);
+  term.userData.keep = true; K.merge(term, [rdP]);
+  done(rd);
+  R.add('rs_reader', 'card-machine', rd, { pay: A.once('Pay with your card', () => { rdScr.draw(true); setTimeout(() => rdScr.draw(false), 2500); }, { s: 'beep', reset: () => rdScr.draw(false) }) }, { say: 'the card machine', whole: term });
+  const tj = K.G(r, 4.2, CT, 0.42);
+  K.C(tj, 0.05, 0.05, 0.13, glassM, 0, 0, 0, 14, true); K.C(tj, 0.05, 0.05, 0.006, glassM, 0, 0, 0, 12);
+  K.C(tj, 0.052, 0.052, 0.012, chromeM, 0, 0.13, 0, 14, true);
+  for (let i = 0; i < 5; i++) { const b = K.Bs(tj, 0.06, 0.02, 0.03, M('#8fbf7a', { r: 0.8 }), Math.cos(i * 1.3) * 0.015, 0.02 + i * 0.012, Math.sin(i * 1.3) * 0.015); b.rotation.set(i, i * 0.7, 0.4); }
+  K.C(tj, 0.0505, 0.0505, 0.04, art('tips', '#fff7e0', (g, w, h) => { g.fillStyle = '#7b2f2a'; g.font = font(20); g.textAlign = 'center'; g.fillText('TIPS', w / 2, h / 2 + 7); g.fillText('♥', w * 0.85, h / 2 + 7); }, { w: 128, h: 32 }), 0, 0.06, 0, 14, true);
+  done(tj);
+  R.add('rs_tipjar', 'tip-jar', tj, { drop: A.once('Put a coin in the tip jar', (o, eng) => bob(eng, tj, 0.015, 1), { s: 'coin' }) }, { say: 'the tip jar' });
+  // the check, in a black folder by the register; asking for it brings it to our table
+  const chk = K.G(r, 4.18, CT + 0.002, 1.02);
+  K.Bs(chk, 0.11, 0.012, 0.22, M('#1d1d1f', { r: 0.5 }), 0, 0, 0);
+  K.Bs(chk, 0.075, 0.002, 0.1, art('check', '#ffffff', (g, w, h) => { g.fillStyle = '#333'; g.font = font(11); g.fillText('CHECK', 8, 16); for (let i = 0; i < 6; i++) rect(g, 8, 26 + i * 12, 30 + (i * 17) % 36, 3, '#888'); rect(g, 8, h - 16, 60, 5, '#222'); }, { w: 80, h: 112 }), 0.0, 0.012, -0.08);
+  done(chk);
+  R.add('rs_check', 'check', chk, { ask: A.take(chk, V3(-1.2, CY + 0.001, 2.01), { labels: ['Ask for the check', 'Give the check back'], rot: { x: 0, y: PI / 2, z: 0 }, s: 'whoosh' }) }, { say: 'the check' });
+  // sundae, whipped cream and cherries
+  const sun = K.G(r, 4.25, CT, -0.45);
+  K.C(sun, 0.035, 0.04, 0.006, glassM, 0, 0, 0, 14); K.C(sun, 0.008, 0.008, 0.06, glassM, 0, 0.006, 0, 8);
+  K.C(sun, 0.062, 0.022, 0.08, glassM, 0, 0.066, 0, 16, true);
+  for (const [x, y, z, c] of [[-0.022, 0.15, 0.012, '#f6efdc'], [0.022, 0.15, 0.012, '#6b3a22'], [0, 0.152, -0.025, '#f5a3b6']]) K.S(sun, 0.034, M(c, { r: 0.8 }), x, y, z, 1, 0.9, 1, 12);
+  K.S(sun, 0.045, M('#4a2a18', { r: 0.2 }), 0, 0.172, 0, 1, 0.25, 1, 12);
+  const wh = K.G(sun, 0, 0.18, 0); K.S(wh, 0.04, M('#ffffff', { r: 0.85 }), 0, 0.012, 0, 1, 0.7, 1, 12); K.S(wh, 0.024, M('#ffffff', { r: 0.85 }), 0, 0.04, 0, 1, 0.9, 1, 10);
+  wh.userData.keep = true; K.merge(wh); wh.scale.setScalar(0.001); wh.visible = false;
+  done(sun);
+  R.add('rs_sundae', 'sundae', sun, {}, { say: 'the sundae' });
+  const wc = K.G(r, 4.43, CT, -0.72);
+  K.C(wc, 0.028, 0.028, 0.14, art('whip', '#ffffff', (g, w, h) => { rect(g, 0, h * 0.3, w, h * 0.4, '#d6312a'); g.fillStyle = '#ffffff'; g.font = font(11); g.textAlign = 'center'; g.fillText('WHIPPED', w / 2, h / 2 - 2); g.fillText('CREAM', w / 2, h / 2 + 12); }, { w: 96, h: 64 }), 0, 0, 0, 12);
+  K.S(wc, 0.028, M('#d0d4d8', { mt: 0.6, r: 0.3 }), 0, 0.14, 0, 1, 0.5, 1, 10); K.C(wc, 0.006, 0.01, 0.03, M('#ffffff'), 0, 0.15, 0, 6);
+  done(wc);
+  const showCream = (v, eng) => { wh.visible = v; if (eng && v) eng.tween(wh.scale, { x: 1, y: 1, z: 1 }, 500); else wh.scale.setScalar(v ? 1 : 0.001); };
+  R.add('rs_whipped', 'whipped-cream', wc, { add: A.once('Add whipped cream to the sundae', (o, eng) => { if (eng) wiggle(eng, wc, 'z', 0.4, 2, 120); showCream(true, eng); }, { s: 'spray', reset: () => showCream(false) }) }, { say: 'the whipped cream' });
+  const chr = K.G(r, 4.2, CT, -0.92);
+  K.C(chr, 0.05, 0.035, 0.04, glassM, 0, 0, 0, 14, true);
+  const cherry = (p, x, y, z) => { K.S(p, 0.012, M('#9e0f1f', { r: 0.2 }), x, y, z, 1, 1, 1, 8); const s = K.C(p, 0.0012, 0.0012, 0.03, M('#4a7a2a'), x, y + 0.01, z, 4); s.rotation.z = 0.3; };
+  for (let i = 0; i < 8; i++) cherry(chr, Math.cos(i * 0.8) * 0.025 * (i % 2 ? 1 : 0.5), 0.02 + (i % 3) * 0.008, Math.sin(i * 0.8) * 0.025 * (i % 2 ? 1 : 0.5));
+  const oneCherry = K.G(chr, 0.0, 0.045, 0.0); cherry(oneCherry, 0, 0, 0); oneCherry.userData.keep = true; K.merge(oneCherry);
+  done(chr);
+  R.add('rs_cherry', 'cherry', chr, { take: A.take(oneCherry, V3(0.05, 0.255, 0.47), { labels: ['Put a cherry on top', 'Take the cherry off'], s: 'pop' }) }, { say: 'the cherries' });
+  const trs = K.G(r, 4.3, CT, -3.45);
+  for (let i = 0; i < 4; i++) K.RB(trs, 0.42, 0.014, 0.32, 0.01, M(i % 2 ? '#7b2f2a' : '#5a3826', { r: 0.5 }), 0, i * 0.016, 0);
+  const topTray = K.G(trs, 0, 0.064, 0); K.RB(topTray, 0.42, 0.014, 0.32, 0.01, M('#7b2f2a', { r: 0.5 }), 0, 0, 0); topTray.userData.keep = true;
+  done(trs);
+  R.add('rs_trays', 'tray', trs, { take: A.take(topTray, V3(-0.7, -0.05, 0.25), { labels: ['Take a tray', 'Put the tray back'], s: 'whoosh' }) }, { say: 'the trays' });
+
+  // ---------- dessert case at the end of the counter: cake, pie, fruit salad, cupcakes, brownies, flan, Jell-O
+  const cs = K.G(r, 4.35, 0, 2.2);
+  K.B(cs, 0.7, 0.95, 1.3, M('#a8322d', { r: 0.4 }), 0, 0, 0); K.B(cs, 0.02, 0.05, 1.3, chromeM, -0.35, 0.88, 0);
+  K.B(cs, 0.7, 0.01, 1.3, M('#f7f4ee'), 0, 0.95, 0);
+  for (const [x, z] of [[-0.34, -0.64], [0.34, -0.64], [-0.34, 0.64], [0.34, 0.64]]) K.B(cs, 0.02, 0.6, 0.02, chromeM, x, 0.95, z);
+  K.B(cs, 0.72, 0.03, 1.32, chromeM, 0, 1.55, 0);
+  K.B(cs, 0.66, 0.008, 1.26, glassM, 0, 1.25, 0);
+  const pane = (w, h, x, z, ry) => { const p = K.P(cs, w, h, K.m('#e6f3fa', { o: 0.18, r: 0.05, side: true }), x, 1.25, z, ry); p.castShadow = false; return p; };
+  const panes = [pane(1.26, 0.6, 0.34, 0, PI / 2), pane(0.66, 0.6, 0, -0.64, 0), pane(0.66, 0.6, 0, 0.64, 0)];
+  K.B(cs, 0.6, 0.012, 0.02, K.m('#ffffff', { basic: true }), 0, 1.535, 0);
+  const csDoor = K.G(cs, -0.35, 1.55, 0);
+  const dp = K.P(csDoor, 1.26, 0.6, K.m('#e6f3fa', { o: 0.18, r: 0.05, side: true }), 0, -0.3, 0, PI / 2); dp.castShadow = false;
+  K.B(csDoor, 0.025, 0.025, 1.28, chromeM, -0.01, -0.62, 0);
+  csDoor.userData.keep = true; K.merge(csDoor, [dp]);
+  K.merge(flatten(cs), panes, { vc: true });
+  let caseOpen = false;
+  R.add('rs_case', 'dessert', cs, { open: A.hinge(csDoor, 'z', -1.25, { labels: ['Open the dessert case', 'Close the dessert case'], s: 'drawer', sc: 'drawer', after: v => { caseOpen = v; } }) }, { say: 'the dessert case', focus: dp });
+  const S1 = 0.955, S2 = 1.26;
+  const cake = K.G(r, 4.37, S1, 1.78);
+  K.C(cake, 0.12, 0.08, 0.015, plateM, 0, 0, 0, 20); K.C(cake, 0.015, 0.015, 0.05, plateM, 0, 0.015, 0, 8); K.C(cake, 0.13, 0.13, 0.01, plateM, 0, 0.065, 0, 22);
+  const layerM = K.m('#ffffff', { map: K.canvasTex('rs-cakeside', 64, 32, (g, w, h) => { rect(g, 0, 0, w, h, '#5a3220'); rect(g, 0, 10, w, 4, '#f3e2c4'); rect(g, 0, 21, w, 4, '#f3e2c4'); }), r: 0.7 });
+  const cakeBody = (p, a0, len) => {
+    mesh(p, new THREE.CylinderGeometry(0.11, 0.11, 0.09, 24, 1, false, a0, len), layerM, 0, 0.045, 0);
+    mesh(p, new THREE.CylinderGeometry(0.112, 0.112, 0.012, 24, 1, false, a0, len), M('#7a4428', { r: 0.5 }), 0, 0.096, 0);
+  };
+  const cakeTop = K.G(cake, 0, 0.075, 0); cakeBody(cakeTop, PI / 3, PI * 5 / 3);
+  for (let i = 0; i < 6; i++) { const a = PI / 3 + 0.4 + i * 0.85; K.S(cakeTop, 0.012, M('#9e0f1f', { r: 0.2 }), Math.sin(a) * 0.085, 0.11, Math.cos(a) * 0.085, 1, 1, 1, 6); }
+  const cslice = K.G(cakeTop); cakeBody(cslice, 0, PI / 3); K.S(cslice, 0.012, M('#9e0f1f', { r: 0.2 }), Math.sin(PI / 6) * 0.085, 0.11, Math.cos(PI / 6) * 0.085, 1, 1, 1, 6);
+  cslice.userData.keep = true; K.merge(cslice);
+  done(cake);
+  R.add('rs_cake', 'cake', cake, { take: A.take(cslice, V3(-0.55, 0.25, 0.15), { labels: ['Take a slice of cake', 'Put the slice back'], hide: true, needs: () => caseOpen, needsMsg: 'closed' }) }, { say: 'the cake' });
+  const pi_ = K.G(r, 4.37, S1, 2.24);
+  K.C(pi_, 0.105, 0.085, 0.035, M('#e8e2d6', { r: 0.3 }), 0, 0, 0, 20);
+  K.C(pi_, 0.1, 0.1, 0.012, K.m('#ffffff', { map: K.canvasTex('rs-pie', 64, 64, (g, w, h) => { rect(g, 0, 0, w, h, '#a33a2a'); for (let i = 0; i < 5; i++) { rect(g, 4 + i * 12, 0, 6, h, '#e0a95e'); rect(g, 0, 4 + i * 12, w, 6, '#d9a05b'); } }), r: 0.7 }), 0, 0.035, 0, 20);
+  K.T(pi_, 0.1, 0.012, M('#d9a05b', { r: 0.7 }), 0, 0.046, 0, PI * 2, PI / 2, 0);
+  done(pi_);
+  R.add('rs_pie', 'pie', pi_, {}, { say: 'the pie' });
+  const fs = K.G(r, 4.37, S1, 2.62);
+  K.C(fs, 0.075, 0.045, 0.06, glassM, 0, 0, 0, 16, true); K.C(fs, 0.045, 0.045, 0.004, glassM, 0, 0, 0, 12);
+  ['#d5222c', '#f0a632', '#7fbf3f', '#5b2a5e', '#f3d335', '#d5222c', '#f0a632', '#7fbf3f', '#f3d335', '#5b2a5e', '#d5222c', '#f0a632', '#7fbf3f', '#f3d335'].forEach((c, i) => { const a = i * 2.3, rr = 0.012 + (i % 3) * 0.018; const b = K.Bs(fs, 0.022, 0.02, 0.022, M(c, { r: 0.4 }), Math.cos(a) * rr, 0.04 + (i % 4) * 0.008, Math.sin(a) * rr); b.rotation.set(i, i * 0.5, 0); });
+  done(fs);
+  R.add('rs_fruitsalad', 'fruit-salad', fs, {}, { say: 'the fruit salad' });
+  const cc = K.G(r, 4.37, S2, 1.72);
+  const paperM = K.m('#ffffff', { map: K.tex.stripes('#f5a3b6', '#ffffff', [6, 1]), r: 0.7 });
+  for (const [x, z, c] of [[-0.06, -0.05, '#f5a3b6'], [0.05, -0.04, '#fff3d6'], [0, 0.06, '#8d5a3b']]) {
+    K.C(cc, 0.028, 0.021, 0.035, paperM, x, 0, z, 12);
+    K.S(cc, 0.03, M(c, { r: 0.75 }), x, 0.04, z, 1, 0.6, 1, 10); K.S(cc, 0.02, M(c, { r: 0.75 }), x, 0.058, z, 1, 0.8, 1, 8);
+    for (let i = 0; i < 4; i++) K.Bs(cc, 0.006, 0.003, 0.002, M(['#e53935', '#1e88e5', '#fdd835', '#43a047'][i]), x + Math.cos(i * 1.6) * 0.016, 0.058, z + Math.sin(i * 1.6) * 0.016);
+  }
+  done(cc);
+  R.add('rs_cupcake', 'cupcake', cc, {}, { say: 'the cupcakes' });
+  const bw = K.G(r, 4.37, S2, 2.0);
+  K.C(bw, 0.075, 0.06, 0.01, plateM, 0, 0, 0, 16);
+  const browM = K.m('#ffffff', { map: K.tex.noise('#4a2a1a', [1, 1], 0.12), r: 0.5 });
+  for (const [x, y, z, ry] of [[-0.028, 0.01, -0.02, 0.1], [0.03, 0.01, -0.015, -0.2], [0.0, 0.01, 0.035, 0.3], [0.0, 0.036, 0.0, 0.7]]) { const b = K.Bs(bw, 0.05, 0.026, 0.05, browM, x, y, z); b.rotation.y = ry; }
+  done(bw);
+  R.add('rs_brownie', 'brownie', bw, {}, { say: 'the brownies' });
+  const fl = K.G(r, 4.37, S2, 2.3);
+  K.C(fl, 0.07, 0.055, 0.01, plateM, 0, 0, 0, 16); K.C(fl, 0.058, 0.058, 0.004, M('#a5551b', { r: 0.15 }), 0, 0.01, 0, 16);
+  K.C(fl, 0.042, 0.052, 0.05, M('#f2c46b', { r: 0.45 }), 0, 0.012, 0, 18); K.C(fl, 0.043, 0.043, 0.006, M('#a5551b', { r: 0.15 }), 0, 0.06, 0, 18);
+  done(fl);
+  R.add('rs_flan', 'flan', fl, {}, { say: 'the flan' });
+  const jl = K.G(r, 4.37, S2, 2.6), jlIn = K.G(jl);
+  for (const [x, z, c] of [[-0.04, -0.03, '#e53935'], [0.04, -0.02, '#43a047'], [0, 0.05, '#e53935']]) {
+    K.C(jl, 0.03, 0.026, 0.06, glassM, x, 0, z, 12, true);
+    K.C(jlIn, 0.027, 0.024, 0.042, K.m(c, { o: 0.85, r: 0.1 }), x, 0.004, z, 12); K.S(jlIn, 0.012, M('#ffffff', { r: 0.85 }), x, 0.052, z, 1, 0.7, 1, 8);
+  }
+  jlIn.userData.keep = true; K.merge(jlIn);
+  done(jl);
+  R.add('rs_jello', 'jell-o', jl, { wiggle: A.once('Wiggle the Jell-O', (o, eng) => { if (eng) wiggle(eng, jlIn, 'z', 0.06, 6, 70); }, { s: 'pop' }) }, { say: 'the Jell-O' });
+
+  // ---------- back bar against the right wall: coffee machine, soda fountain, ice, menu board
+  const bb2 = K.G(r, 6.2, 0, -1.6);
+  K.B(bb2, 0.55, 0.95, 4.2, woodM, 0, 0, 0); K.B(bb2, 0.6, 0.04, 4.25, M('#f2ede3', { r: 0.3 }), -0.02, 0.95, 0);
+  for (let i = 0; i < 6; i++) K.B(bb2, 0.01, 0.75, 0.6, panelM, -0.28, 0.1, -1.75 + i * 0.7);
+  for (let i = 0; i < 4; i++) { const cupS = K.C(bb2, 0.035, 0.028, 0.06, plateM, -0.05, 0.99 + i * 0.05, 1.7, 12); cupS.scale.y = 0.95; }
+  for (let i = 0; i < 6; i++) glass(bb2, -0.12 + (i % 2) * 0.08, 0.99, 1.2 + Math.floor(i / 2) * 0.09, 0.03, 0.1);
+  done(bb2);
+  const BT = 0.99;
+  const cof = K.G(r, 6.18, BT, -2.9, -PI / 2);
+  K.RB(cof, 0.4, 0.42, 0.3, 0.03, steelM, 0, 0, 0); K.B(cof, 0.42, 0.03, 0.32, M('#2f2f31'), 0, 0.42, 0);
+  for (const x of [-0.09, 0.09]) { K.C(cof, 0.03, 0.03, 0.04, M('#2f2f31'), x, 0.25, 0.17, 10); K.C(cof, 0.006, 0.006, 0.1, M('#2f2f31'), x, 0.25, 0.25, 6).rotation.x = PI / 2; }
+  K.B(cof, 0.36, 0.02, 0.12, M('#2f2f31'), 0, 0.03, 0.2);
+  const cofLed = K.B(cof, 0.06, 0.02, 0.006, K.m('#7fe0a7', { e: '#2ecc71', ei: 0 }), 0.12, 0.35, 0.152); cofLed.userData.keep = true;
+  const pot = K.G(cof, -0.1, 0.05, 0.2); K.C(pot, 0.05, 0.055, 0.11, glassM, 0, 0, 0, 12, true); K.C(pot, 0.048, 0.053, 0.06, M('#3b2416', { r: 0.2 }), 0, 0.003, 0, 12); K.C(pot, 0.05, 0.03, 0.03, M('#2f2f31'), 0, 0.11, 0, 12); K.B(pot, 0.012, 0.08, 0.02, M('#2f2f31'), 0.065, 0.02, 0);
+  done(cof);
+  R.add('rs_coffee', 'coffee-maker', cof, { on: A.power(v => { cofLed.material.emissiveIntensity = v ? 1.4 : 0; }, { labels: ['Turn on the coffee machine', 'Turn off the coffee machine'], s: 'click', loop: 'coffee' }) }, { say: 'the coffee machine' });
+  const sod = K.G(r, 6.2, BT, -1.6, -PI / 2);
+  K.RB(sod, 0.52, 0.62, 0.34, 0.03, M('#2f363d', { r: 0.4 }), 0, 0, 0);
+  K.P(sod, 0.48, 0.26, art('soda', '#20262b', (g, w, h) => { [['COLA', '#8b2b1f'], ['ORANGE', '#e67e22'], ['LEMON', '#9ccc3d'], ['WATER', '#4aa3df']].forEach(([t, c], i) => { rect(g, 6 + i * 46, 10, 42, h - 20, c); g.fillStyle = '#ffffff'; g.font = font(10); g.textAlign = 'center'; g.fillText(t, 27 + i * 46, h / 2 + 4); }); }, { w: 192, h: 104 }), 0, 0.45, 0.172);
+  for (let i = 0; i < 4; i++) { K.C(sod, 0.012, 0.008, 0.04, chromeM, -0.17 + i * 0.113, 0.25, 0.14, 8); K.B(sod, 0.03, 0.06, 0.012, M('#d0d5da'), -0.17 + i * 0.113, 0.17, 0.165); }
+  K.B(sod, 0.5, 0.02, 0.14, steelM, 0, 0.0, 0.17);
+  const sCup = K.G(sod, -0.057, 0.02, 0.15); K.C(sCup, 0.034, 0.026, 0.11, K.m('#ffffff', { map: K.tex.stripes('#ffffff', '#d6312a', [6, 1]), r: 0.6, side: true }), 0, 0, 0, 12, true);
+  const sLvl = level(sCup, 0, 0.004, 0, 0.03, M('#5a2a14', { r: 0.2 }), 0.03); sCup.userData.keep = true;
+  done(sod);
+  R.add('rs_soda', 'soda', sod, { refill: A.once('Get a refill', (o, eng) => { if (!eng) { sLvl.scale.y = 0.1; return; } sLvl.scale.y = 0.03; eng.tween(sLvl.scale, { y: 0.1 }, 1100); }, { s: 'pour', reset: () => { sLvl.scale.y = 0.03; } }) }, { say: 'the soda fountain' });
+  const ic = K.G(r, 6.2, BT, -0.55, -PI / 2);
+  K.B(ic, 0.34, 0.01, 0.28, steelM, 0, 0, 0);
+  for (const s of [-1, 1]) { K.B(ic, 0.34, 0.12, 0.01, steelM, 0, 0, s * 0.135); K.B(ic, 0.01, 0.12, 0.28, steelM, s * 0.165, 0, 0); }
+  const iceM = K.m('#eef7fb', { o: 0.75, r: 0.05 });
+  for (let i = 0; i < 18; i++) { const c = K.Bs(ic, 0.03, 0.03, 0.03, iceM, -0.12 + (i % 6) * 0.048, 0.08 + (i % 2) * 0.01, -0.09 + Math.floor(i / 6) * 0.09); c.rotation.set(i * 0.7, i, 0); }
+  const scoop = K.G(ic, 0.05, 0.12, 0.05); K.C(scoop, 0.03, 0.025, 0.06, steelM, 0, 0, 0, 10).rotation.x = 1.2; K.C(scoop, 0.008, 0.008, 0.08, M('#2f2f31'), 0, 0.03, -0.06, 6).rotation.x = 1.2; scoop.userData.keep = true; K.merge(scoop);
+  K.merge(flatten(ic), [], {});
+  R.add('rs_ice', 'ice', ic, { scoop: A.once('Scoop some ice', (o, eng) => bob(eng, scoop, 0.06, 1), { s: 'whoosh' }) }, { say: 'the ice' });
+  const mbd = K.G(r, 6.47, 1.75, -1.6);
+  K.B(mbd, 0.04, 1.06, 3.06, darkWood, 0, -0.03, 0);
+  K.P(mbd, 3.0, 1.0, art('menuboard', '#262422', (g, w, h) => {
+    g.textAlign = 'left';
+    const cols = [[['BURGERS', '$8'], ['FRIES', '$3'], ['HOT DOGS', '$5'], ['SANDWICHES', '$7']], [['SOUP', '$5'], ['SALADS', '$7'], ['STEAK', '$15'], ['PIZZA', '$10']], [['PANCAKES', '$6'], ['MILKSHAKES', '$4'], ['COFFEE', '$2'], ['DESSERTS', '$5']]];
+    cols.forEach((col, ci) => col.forEach(([t, p], i) => { g.fillStyle = '#f3e7cf'; g.font = font(17); g.fillText(t, 18 + ci * 200, 50 + i * 40); g.fillStyle = '#f6c544'; g.textAlign = 'right'; g.fillText(p, 188 + ci * 200, 50 + i * 40); g.textAlign = 'left'; }));
+    rect(g, 0, 0, w, 8, '#a8322d'); rect(g, 0, h - 8, w, 8, '#a8322d');
+  }, { w: 600, h: 200 }), -0.025, 0.5, 0, -PI / 2);
+  done(mbd);
+  R.add('rs_menuboard', 'menu-board', mbd, {}, { say: 'the menu board', front: V3(-1, 0.1, 0.15) });
+
+  // ---------- back wall: the pass to the kitchen (soup, juice, bell, orders), sign, specials, picture, kitchen door, apron
+  const PY = 1.02;
+  const pass = K.G(r, 0.5, 0, -6.0);
+  K.B(pass, 2.3, 0.04, 0.5, steelM, 0, 0.98, 0);
+  for (const x of [-0.6, 0.6]) { K.B(pass, 0.5, 0.06, 0.14, steelM, x, 1.7, -0.04); K.B(pass, 0.44, 0.01, 0.1, K.m('#ff7a3a', { basic: true }), x, 1.695, -0.04); }
+  K.C(pass, 0.008, 0.008, 2.0, chromeM, 0, 1.76, 0.09, 6).rotation.z = PI / 2;
+  const kplate = K.G(pass, 0.2, PY, -0.05); plate(kplate, 0, 0, 0, 0.12); burgerOn(kplate, 0, 0.016, 0);
+  done(pass);
+  const soup = K.G(r, -0.25, PY, -5.95);
+  bowl(soup, 0, 0, 0, 0.085, 0.06);
+  K.C(soup, 0.078, 0.078, 0.004, M('#d9532b', { r: 0.5 }), 0, 0.048, 0, 18);
+  for (let i = 0; i < 5; i++) K.Bs(soup, 0.012, 0.01, 0.012, M('#d9a25a'), Math.cos(i * 1.3) * 0.035, 0.054, Math.sin(i * 1.3) * 0.035);
+  for (let i = 0; i < 6; i++) K.Bs(soup, 0.006, 0.002, 0.004, M('#3f8a3a'), Math.cos(i * 2.1) * 0.05, 0.053, Math.sin(i * 2.1) * 0.05);
+  const steam = K.G(soup, 0, 0.07, 0), puffs = [];
+  const puffM = K.m('#ffffff', { o: 0.35, r: 1 });
+  for (let i = 0; i < 3; i++) puffs.push(K.S(steam, 0.022, puffM.clone(), (i - 1) * 0.025, i * 0.03, 0, 1, 1.4, 1, 8));
+  steam.userData.keep = true;
+  done(soup);
+  let soupHere = false;
+  R.tick((dt, t) => { if (!soupHere) return; puffs.forEach((p, i) => { const k = ((t * 0.5 + i / 3) % 1); p.position.y = k * 0.12; p.material.opacity = 0.35 * (1 - k); }); });
+  R.add('rs_soup', 'soup', soup, {
+    order: A.take(soup, V3(-1.6, CY + 0.019, 3.0), { labels: ['Order the soup', 'Send the soup back'], s: 'ding', after: v => { soupHere = v; steam.visible = v; } }),
+    taste: A.once('Taste the soup', (o, eng) => bob(eng, soup, 0.02, 1), { s: 'pop', needs: o => o.st.order }),
+  }, { say: 'the soup' });
+  steam.visible = false;
+  const ju = K.G(r, 0.15, PY, -5.95);
+  glass(ju, 0, 0, 0, 0.035, 0.13);
+  K.C(ju, 0.032, 0.028, 0.105, M('#f39a1e', { r: 0.4 }), 0, 0.006, 0, 14);
+  const os = K.C(ju, 0.03, 0.03, 0.007, M('#f7b23b', { r: 0.4 }), 0.035, 0.13, 0, 12); os.rotation.x = PI / 2;
+  done(ju);
+  R.add('rs_juice', 'juice', ju, { order: A.take(ju, V3(-1.22, CY, 2.72), { labels: ['Order an orange juice', 'Send the juice back'], s: 'ding' }) }, { say: 'the orange juice' });
+  const bell = K.G(r, 1.3, PY, -5.85);
+  K.C(bell, 0.04, 0.045, 0.012, M('#2f2f31'), 0, 0, 0, 14); K.S(bell, 0.035, K.m('#d9c27a', { mt: 0.9, r: 0.2 }), 0, 0.012, 0, 1, 0.8, 1, 14);
+  const plunger = K.G(bell, 0, 0.04, 0); K.C(plunger, 0.004, 0.004, 0.015, M('#2f2f31'), 0, 0, 0, 6); K.S(plunger, 0.007, M('#2f2f31'), 0, 0.016, 0, 1, 0.7, 1, 6); plunger.userData.keep = true; K.merge(plunger);
+  done(bell);
+  R.add('rs_bell', 'bell', bell, { ring: A.once('Ring the bell', (o, eng) => bob(eng, plunger, -0.006, 1, 70), { s: 'ding' }) }, { say: 'the bell' });
+  const ord = K.G(r, 0.5, 1.62, -5.86);
+  K.Bs(ord, 0.44, 0.012, 0.014, steelM, 0, 0.176, -0.004);
+  [-0.135, 0, 0.135].forEach((x, i) => { const t = K.Bs(ord, 0.115, 0.18, 0.002, art('ticket' + i, '#fff1a8', (g, w, h) => { rect(g, 0, 0, w, 22, '#e0b23a'); g.fillStyle = '#2b2b2b'; g.font = font(14); g.fillText('#' + (21 + i), 6, 17); for (let j = 0; j < 6; j++) rect(g, 6, 32 + j * 13, 22 + ((j + i) * 17) % 32, 4, '#3a3a3a'); }, { w: 64, h: 112 }), x, 0, 0); t.rotation.z = (i - 1) * 0.06; });
+  done(ord);
+  R.add('rs_order', 'order', ord, { read: A.once('Read the order', (o, eng) => { if (eng) wiggle(eng, ord, 'z', 0.04, 2, 100); }, { s: 'whoosh' }) }, { say: 'the orders' });
+  const sg = K.G(r, 0.5, 2.45, -5.985);
+  K.B(sg, 2.7, 0.62, 0.03, darkWood, 0, -0.31, -0.01);
+  K.P(sg, 2.6, 0.54, sign('name', 520, 108, '#7b2f2a', '#ffe6a8', [['SUNNY TABLE', 50, 44], ['R E S T A U R A N T', 22, 86, 700]], g => { g.strokeStyle = '#ffe6a8'; g.lineWidth = 3; g.strokeRect(8, 8, 504, 92); }), 0, 0, 0.012);
+  done(sg);
+  R.add('rs_sign', 'restaurant', sg, {}, { say: 'the restaurant sign' });
+  const sp2 = K.G(r, -3.7, 1.6, -5.985);
+  K.B(sp2, 1.04, 1.24, 0.03, darkWood, 0, -0.62, -0.01);
+  K.P(sp2, 0.96, 1.16, art('special', '#2b3330', (g, w, h) => {
+    g.textAlign = 'center'; g.fillStyle = '#f6efe0'; g.font = "700 26px 'Comic Sans MS', 'Chalkboard SE', cursive"; g.fillText("TODAY'S SPECIAL", w / 2, 40);
+    g.strokeStyle = '#f6efe0'; g.lineWidth = 2; g.beginPath(); g.moveTo(40, 52); g.lineTo(w - 40, 52); g.stroke();
+    g.font = "700 30px 'Comic Sans MS', 'Chalkboard SE', cursive"; g.fillStyle = '#f6c544'; g.fillText('Lasagna', w / 2, 100);
+    g.fillStyle = '#f6efe0'; g.font = "20px 'Comic Sans MS', 'Chalkboard SE', cursive"; g.fillText('with garlic bread', w / 2, 128); g.fillText('$12.99', w / 2, 158);
+    g.fillText('Soup of the day:', w / 2, 200); g.fillStyle = '#f39a7a'; g.font = "700 24px 'Comic Sans MS', 'Chalkboard SE', cursive"; g.fillText('Tomato', w / 2, 228);
+    g.strokeStyle = '#f6efe0'; g.lineWidth = 2; g.beginPath(); g.arc(w / 2, 262, 16, 0, PI); g.stroke(); g.beginPath(); g.moveTo(w / 2 - 22, 262); g.lineTo(w / 2 + 22, 262); g.stroke();
+  }, { w: 240, h: 290 }), 0, 0, 0.012);
+  done(sp2);
+  R.add('rs_special', 'todays-special', sp2, {}, { say: "today's special" });
+  const pic = K.G(r, -5.6, 1.75, -5.985);
+  K.B(pic, 0.62, 0.48, 0.03, M('#c8a35a', { r: 0.35, mt: 0.4 }), 0, -0.24, -0.01);
+  K.P(pic, 0.54, 0.4, art('picture', '#f3d9a4', (g, w, h) => { rect(g, 0, h * 0.62, w, h * 0.38, '#8c5a3c'); g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(w * 0.36, h * 0.62, 34, 8, 0, 0, PI * 2); g.fill(); rect(g, w * 0.36 - 20, h * 0.36, 40, 34, '#ffffff'); g.beginPath(); g.ellipse(w * 0.36, h * 0.36, 20, 5, 0, 0, PI * 2); g.fillStyle = '#5a3220'; g.fill(); g.strokeStyle = '#ffffff'; g.lineWidth = 5; g.beginPath(); g.arc(w * 0.36 + 22, h * 0.48, 9, -1.4, 1.4); g.stroke(); g.fillStyle = '#d9a05b'; g.beginPath(); g.moveTo(w * 0.62, h * 0.62); g.lineTo(w * 0.86, h * 0.62); g.lineTo(w * 0.74, h * 0.4); g.fill(); rect(g, w * 0.62, h * 0.6, w * 0.24, 4, '#a33a2a'); }, { w: 160, h: 120 }), 0, 0, 0.012);
+  done(pic);
+  R.add('rs_picture', 'picture', pic, {}, { say: 'the picture' });
+  // kitchen door: swings into the kitchen
+  K.Bs(deco, 0.06, 2.15, 0.14, frameM, 2.57, 0, -6.06); K.Bs(deco, 0.06, 2.15, 0.14, frameM, 3.53, 0, -6.06); K.Bs(deco, 1.02, 0.06, 0.14, frameM, 3.05, 2.12, -6.06);
+  const kd = K.G(r, 2.62, 0, -6.04);
+  K.B(kd, 0.86, 2.08, 0.04, M('#a8322d', { r: 0.45 }), 0.43, 0, 0);
+  K.B(kd, 0.86, 0.3, 0.046, steelM, 0.43, 0, 0);
+  const port = K.C(kd, 0.13, 0.13, 0.05, glassM, 0.43, 1.45, 0, 18); port.rotation.x = PI / 2; port.position.set(0.43, 1.45, 0);
+  K.T(kd, 0.13, 0.014, steelM, 0.43, 1.45, 0.0, PI * 2, 0, 0);
+  K.B(kd, 0.18, 0.05, 0.05, steelM, 0.7, 1.0, 0);
+  done(kd);
+  R.add('rs_kdoor', 'door', kd, { open: A.hinge(kd, 'y', 1.3, { labels: ['Open the kitchen door', 'Close the kitchen door'], s: 'door', sc: 'doorClose' }) }, { say: 'the kitchen door' });
+  const apr = K.G(r, 3.95, 1.0, -5.96);
+  K.C(apr, 0.008, 0.008, 0.05, chromeM, 0, 0.72, 0.02, 6).rotation.x = PI / 2;
+  const aprM = M('#2f5d8a', { r: 0.85 });
+  K.B(apr, 0.22, 0.2, 0.012, aprM, 0, 0.42, 0.012); K.RB(apr, 0.4, 0.44, 0.014, 0.02, aprM, 0, 0.0, 0.014);
+  K.B(apr, 0.16, 0.1, 0.004, M('#5a86b5', { r: 0.85 }), 0, 0.12, 0.023);
+  K.T(apr, 0.1, 0.008, aprM, 0, 0.62, 0.012, PI, 0, 0);
+  for (const s of [-1, 1]) { const t = K.B(apr, 0.02, 0.3, 0.006, aprM, s * 0.2, 0.1, 0.016); t.rotation.z = s * 0.2; }
+  done(apr);
+  R.add('rs_apron', 'apron', apr, { take: A.take(apr, V3(3.95, 1.2, -5.3), { labels: ['Put on the apron', 'Hang the apron back'], hide: true, s: 'whoosh' }) }, { say: 'the apron' });
+  // restroom door on the right wall, near the back
+  const rr = K.G(r, 6.47, 0, -5.0);
+  K.B(rr, 0.04, 2.05, 0.88, M('#8c5a3c', { r: 0.55 }), 0, 0, 0);
+  K.B(rr, 0.05, 2.1, 0.05, darkWood, 0, 0, -0.46); K.B(rr, 0.05, 2.1, 0.05, darkWood, 0, 0, 0.46); K.B(rr, 0.05, 0.05, 0.97, darkWood, 0, 2.08, 0);
+  K.S(rr, 0.028, K.m('#c9a96a', { r: 0.25, mt: 0.9 }), -0.05, 1.0, 0.34, 1, 1, 1, 10);
+  K.P(rr, 0.32, 0.4, art('restroom', '#ffffff', (g, w, h) => {
+    rect(g, 0, 0, w, h, '#1f5c8f'); g.fillStyle = '#ffffff';
+    circ(g, w * 0.3, 32, 10, '#ffffff'); rect(g, w * 0.3 - 10, 46, 20, 40, '#ffffff'); rect(g, w * 0.3 - 9, 86, 7, 30, '#ffffff'); rect(g, w * 0.3 + 2, 86, 7, 30, '#ffffff');
+    circ(g, w * 0.7, 32, 10, '#ffffff'); g.beginPath(); g.moveTo(w * 0.7, 46); g.lineTo(w * 0.7 - 16, 96); g.lineTo(w * 0.7 + 16, 96); g.fill(); rect(g, w * 0.7 - 8, 96, 6, 20, '#ffffff'); rect(g, w * 0.7 + 2, 96, 6, 20, '#ffffff');
+    rect(g, w / 2 - 1, 24, 2, 96, '#ffffff'); g.font = font(18); g.textAlign = 'center'; g.fillText('RESTROOMS', w / 2, 146);
+  }, { w: 128, h: 160 }), -0.025, 1.6, 0, -PI / 2);
+  done(rr);
+  R.add('rs_restroom', 'restroom', rr, {}, { say: 'the restroom', front: V3(-1, 0.1, 0.2) });
+  // ceiling fan
+  const fan = K.G(r, 0.4, H, -0.6);
+  K.C(fan, 0.012, 0.012, 0.3, metalM, 0, -0.3, 0, 6); K.C(fan, 0.08, 0.1, 0.1, metalM, 0, -0.4, 0, 14);
+  const blades = K.G(fan, 0, -0.36, 0);
+  for (let i = 0; i < 4; i++) { const b = K.Bs(blades, 0.55, 0.012, 0.13, darkWood, 0, 0, 0); b.position.set(Math.cos(i * PI / 2) * 0.33, 0, Math.sin(i * PI / 2) * 0.33); b.rotation.y = -i * PI / 2; }
+  blades.userData.keep = true; K.merge(blades);
+  done(fan);
+  let fanOn = false;
+  R.tick(dt => { if (fanOn) blades.rotation.y += dt * 5; });
+  R.add('rs_fan', 'ceiling-fan', fan, { on: A.power(v => { fanOn = v; }, { labels: ['Turn on the fan', 'Turn off the fan'], s: 'click' }) }, { say: 'the ceiling fan', labelY: H - 0.5 });
+
+  // ---------- the kitchen behind the pass and the kitchen door (only seen through them)
+  const kit = K.G(r);
+  const tileM = K.m('#ffffff', { map: K.tex.tiles('#f4f4f2', '#cfd3d6', 4, [6, 2]), r: 0.4 });
+  K.P(kit, 5.6, 2.6, K.m('#ffffff', { map: K.tex.tiles('#9a9fa4', '#7f858b', 2, [6, 3]), r: 0.7 }), 1.5, 0.002, -7.4, 0, -PI / 2);
+  K.P(kit, 5.6, 3.0, tileM, 1.5, 1.5, -8.7, 0);
+  K.P(kit, 2.6, 3.0, tileM, -1.3, 1.5, -7.4, PI / 2); K.P(kit, 2.6, 3.0, tileM, 4.3, 1.5, -7.4, -PI / 2);
+  K.P(kit, 5.6, 2.6, M('#e9e9e6'), 1.5, 3.0, -7.4, 0, PI / 2);
+  K.B(kit, 2.2, 0.9, 0.6, steelM, 0.5, 0, -6.6);
+  K.B(kit, 1.4, 0.9, 0.7, steelM, 0.6, 0, -8.3); K.B(kit, 1.6, 0.5, 0.7, steelM, 0.6, 2.1, -8.3);
+  for (const x of [0.3, 0.9]) { K.C(kit, 0.12, 0.12, 0.18, steelM, x, 0.9, -8.2, 14); }
+  K.B(kit, 0.9, 1.8, 0.5, steelM, 3.6, 0, -8.3);
+  K.merge(flatten(kit), [], {});
+
+  // ---------- finish: merge the static pieces
+  K.merge(flatten(deco), [], { vc: true });
+  R.bounds = { minX: -W / 2 + 0.4, maxX: W / 2 - 0.4, minZ: -D / 2 + 0.4, maxZ: D / 2 - 0.4 };
+}
+
+const BUILDERS = { bedroom, kitchen, bathroom, living, office, laundry, garage, garden, supermarket, restaurant };
 export const ROOM_IDS = Object.keys(BUILDERS);
 
 export function buildRoom(id, env) {
   const K = kit(env);
-  const prefix = { bedroom: 'b', kitchen: 'k', bathroom: 'ba', living: 'l', office: 'o', laundry: 'la', garage: 'g', garden: 'ga', supermarket: 'sm' }[id];
+  const prefix = { bedroom: 'b', kitchen: 'k', bathroom: 'ba', living: 'l', office: 'o', laundry: 'la', garage: 'g', garden: 'ga', supermarket: 'sm', restaurant: 'rs' }[id];
   const R = new Room(K, env, { p: prefix, id });
   R.engine = env.engine;
   BUILDERS[id](K, R);

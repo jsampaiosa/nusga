@@ -1,6 +1,6 @@
 # Immersive English 4D
 
-App de inglês por imersão: uma casa em 3D com 8 cômodos e um supermercado (9 ambientes), 590 objetos tocáveis, 565 palavras em 4 níveis, repetição
+App de inglês por imersão: uma casa em 3D com 8 cômodos, um supermercado e um restaurante (10 ambientes), 700 objetos tocáveis, 656 palavras em 4 níveis, repetição
 espaçada em 4 etapas (reconhecer, compreender, produzir, falar), missões em inglês, tutor com IA,
 modo assistido (com português) e imersão total (só inglês). Feito para celular (iPhone primeiro).
 
@@ -16,8 +16,9 @@ modo assistido (com português) e imersão total (só inglês). Feito para celul
 
 | Recurso | Situação |
 |---|---|
-| 9 ambientes 3D (8 cômodos e, em "Fora de casa", o supermercado), 590 objetos tocáveis (de 52 a 66 por cômodo e 117 no supermercado, incluindo chão, parede, teto, rodapé, tomada, maçaneta e batente), portas, gavetas, armários, aparelhos, luzes, animações | Funciona em qualquer navegador com WebGL. Qualidade gráfica (Ajustes): **Cinema** é o padrão — resolução nativa da tela (até 2,5×), bordas suavizadas, objetos com quinas arredondadas, sombras suaves, reflexos e oclusão de ambiente (sombras de contato nos cantos e embaixo dos objetos). Se o aparelho não mantiver 40 fps, o app desliga primeiro o efeito cinema e depois reduz a resolução, sozinho. Alta, Equilibrada e Leve ficam disponíveis para aparelhos mais fracos ou para economizar bateria. |
+| 10 ambientes 3D (8 cômodos e, em "Fora de casa", o supermercado e o restaurante), 700 objetos tocáveis (de 52 a 66 por cômodo, 117 no supermercado e 110 no restaurante, incluindo chão, parede, teto, rodapé, tomada, maçaneta e batente), portas, gavetas, armários, aparelhos, luzes, animações | Funciona em qualquer navegador com WebGL. Qualidade gráfica (Ajustes): **Cinema** é o padrão — resolução nativa da tela (até 2,5×), bordas suavizadas, objetos com quinas arredondadas, sombras suaves, reflexos e oclusão de ambiente (sombras de contato nos cantos e embaixo dos objetos). Se o aparelho não mantiver 40 fps, o app desliga primeiro o efeito cinema e depois reduz a resolução, sozinho. Alta, Equilibrada e Leve ficam disponíveis para aparelhos mais fracos ou para economizar bateria. |
 | Fora de casa: supermercado | 105 palavras novas (hortifrúti, padaria, laticínios, frios, congelados, corredores, caixa e pagamento, expressões como *rip-off* e *go bananas*), 117 objetos e 2 missões ("A lista de compras" e "Fresquinho e congelado"). As embalagens têm desenhos, não palavras, para a figura não entregar a resposta. O nome de um produto de prateleira só aparece quando ele é visto de frente (não atravessa a gôndola). |
+| Fora de casa: restaurante | 91 palavras novas (pratos, sobremesas, bebidas, mesa posta, cadeirinha e giz de cera das crianças, pedir, pagar a conta e a gorjeta, expressões como *split the bill*, *on the house*, *piece of cake* e *I could eat a horse*), 110 objetos e 2 missões ("Pedindo o almoço": porta, cardápio, pedido, guardanapo, jarra, conta e gorjeta; "Hora da sobremesa": cadeirinha, vitrine de doces, chantili, refil e embalagem para viagem). Palavras que já existiam em outro lugar (*chips*, *box*, *sugar*, *chicken*) não foram repetidas. |
 | Nomes sobre os objetos (botão do olho) e caixa de exercícios | Cada nome fica logo acima do seu objeto, como ele aparece na tela; móveis, aparelhos e o que ocupa boa parte da tela levam o nome em cima de si, e o que fica sob a bancada (lava-louças) leva o nome na própria frente. Um nome que precisou se afastar ganha uma linha fina com um ponto no objeto. Nomes não se sobrepõem, não cobrem outro objeto com nome, não aparecem para o que mal aparece (atrás da borda da tela ou sob a caixa), atrás de objetos que os escondem (cortina, porta) nem para o que está guardado (leite com a geladeira fechada); no máximo 12 por vez no celular. **Durante exercícios e missões os nomes ficam escondidos**, porque entregariam a resposta; voltam quando o exercício ou a missão termina (o botão do olho continua valendo). A câmera centraliza a cena na parte da tela que a caixa deixa livre, e ao ensinar uma palavra se posiciona para que o objeto fique visível acima da caixa. |
 | Figuras da revisão (fora dos ambientes) e visualizador 3D | Cada figura é desenhada a partir do próprio modelo 3D do objeto, em cores; aquilo de que ele faz parte (o carro em volta do capô, o fogão sob a boca, a cama sob o travesseiro) aparece como um contorno cinza claro, para a peça não ficar solta. Tocar na figura abre o objeto em 3D em tela cheia: um dedo gira, dois dedos ampliam o ponto entre eles e o deslocam, toque duplo centraliza. O objeto é redesenhado na resolução da tela a cada movimento, então não perde nitidez com o zoom. São modelos feitos em código, não fotos nem modelos fotorrealistas. |
 | Pronúncia americana (normal e lenta) | Usa as vozes en-US instaladas no aparelho (iPhone tem várias) ou as vozes do Claude. Sem voz en-US instalada, não há áudio. |
@@ -26,7 +27,7 @@ modo assistido (com português) e imersão total (só inglês). Feito para celul
 | Entonação | **Não é avaliada automaticamente** (não há como fazer isso de forma confiável no navegador). Há "Gravar e comparar" (só fora do Claude) para comparar de ouvido. |
 | Tutor com IA (conversa no ambiente, correções gentis, erros recorrentes) | **Depende de serviço externo.** Dentro do Claude: usa a capacidade `sample` (pede permissão no primeiro uso; consome o uso do Claude de quem abre). Fora do Claude: chave própria da API da Anthropic, guardada só no aparelho, cobrada na conta dela. Modelo padrão Claude Opus 5.5, com opção Haiku 5.5 (mais barato). Com Opus, o *fallback* do servidor fica ativado: se o modelo recusar uma mensagem, a API tenta outro modelo adequado. Sem nenhum dos dois, o tutor aparece como indisponível — nada é simulado. |
 | Salvar progresso | Sempre no aparelho (localStorage). Dentro do Claude, também na área privada da conta (`data/users/<id>/`), para continuar em outro aparelho. Ajustes que dependem do aparelho (qualidade gráfica, voz, volume, som, chave da API) não vêm da nuvem; o modo (assistido/imersão) vem, e a interface inteira muda junto. Backup por copiar/colar em Ajustes. |
-| Plano de hoje (passos 1 a 4) | O Início mostra um plano diário num cômodo: **1 Explorar** (descobrir 5 objetos novos), **2 Praticar** (1 rodada com as palavras do cômodo), **3 Missão** (1 missão até o fim), **4 Revisar** (1 rodada de revisão; já vem feito se nada venceu). Conversar é extra. As abas do ambiente têm os números dos passos e ganham ✓; no alto de cada aba e no fim de cada rodada há um botão para o próximo passo. Os cômodos seguem a ordem da casa: o plano só passa para o próximo quando todas as palavras do cômodo foram praticadas e todas as missões feitas. Depois dos 8 cômodos, o plano segue para os lugares de "Fora de casa" (o supermercado). Dá para trocar o lugar no Início. Regras em `js/plan.js` (testadas). |
+| Plano de hoje (passos 1 a 4) | O Início mostra um plano diário num cômodo: **1 Explorar** (descobrir 5 objetos novos), **2 Praticar** (1 rodada com as palavras do cômodo), **3 Missão** (1 missão até o fim), **4 Revisar** (1 rodada de revisão; já vem feito se nada venceu). Conversar é extra. As abas do ambiente têm os números dos passos e ganham ✓; no alto de cada aba e no fim de cada rodada há um botão para o próximo passo. Os cômodos seguem a ordem da casa: o plano só passa para o próximo quando todas as palavras do cômodo foram praticadas e todas as missões feitas. Depois dos 8 cômodos, o plano segue para os lugares de "Fora de casa" (o supermercado e depois o restaurante). Dá para trocar o lugar no Início. Regras em `js/plan.js` (testadas). |
 | "Já sei" com teste | Na aba Palavras (dentro de cada palavra, ou várias de uma vez com "Selecionar várias") e antes de cada palavra nova nas rodadas: o app mostra o português e a figura, e você escreve em inglês, sem dica. Só quem acerta marca a palavra como **Já sabia** (uma letra errada dá mais uma tentativa; errar não muda nada). A palavra sai do treino, não dá XP, fica fora das habilidades no Progresso e volta uma única vez, em ~30 dias, na fase Falar (a pronúncia é o que o teste escrito não confere). "Voltar a estudar" desfaz. A pergunta antes das palavras novas pode ser desligada em Ajustes. Na figura em 3D o nome só aparece quando ele não é a resposta. |
 | Ajuda dentro do app | Botão **?** no topo de cada tela e dentro dos ambientes: explica cada botão daquela tela e, na aba "Como funciona", as fases de cada palavra, quando ela volta, XP e níveis (os números vêm do próprio código: `game.js` e `srs.js`). O link "Como funciona?" fica sempre no plano do Início; a ajuda do ambiente abre sozinha na primeira visita a um ambiente. Só texto, funciona offline. |
 | Missão e painéis no ambiente | A instrução da missão é uma faixa de uma linha, translúcida, com ícones (repetir, mostrar onde está, sair). O painel de baixo pode ser recolhido pela setinha para ver a cena inteira; tocar numa aba ou num objeto traz de volta. |
@@ -44,7 +45,7 @@ js/practice.js        sessão de exercícios das 4 etapas
 js/srs.js             repetição espaçada (funções puras, com testes)
 js/scoring.js         correção de digitação, frases e fala (funções puras, com testes)
 js/engine.js          motor 3D: câmera em primeira pessoa por toque, seleção, animações, miniaturas
-js/models.js          os 9 ambientes e seus objetos (geometria procedural, sem arquivos 3D)
+js/models.js          os 10 ambientes e seus objetos (geometria procedural, sem arquivos 3D)
 js/rooms.js           dados dos ambientes e missões
 js/tutor.js           tutor (Claude `sample` ou API com chave própria)
 js/speech.js          voz (TTS) e reconhecimento de fala, com as alternativas
@@ -54,7 +55,7 @@ js/game.js            XP, níveis, sequência, medalhas, desafios diários e met
 js/i18n.js            textos da interface (pt / en)
 js/help.js            ajuda de cada tela e guia "Como funciona" (pt / en)
 js/plan.js            plano de hoje: os 4 passos e a ordem dos cômodos (sem DOM, testado)
-data/vocab.json       as 565 palavras (gerado de tools/vocab_source.txt)
+data/vocab.json       as 656 palavras (gerado de tools/vocab_source.txt)
 data/objects.json     objeto 3D → palavra (usado fora dos ambientes)
 vendor/anthropic.min.js  SDK oficial da Anthropic (@anthropic-ai/sdk 1.21.0, empacotado com esbuild), só para o tutor fora do Claude
 ```
@@ -92,8 +93,8 @@ python3 -m http.server 8765 &          # na pasta do projeto
 node tests/e2e.cjs                     # Playwright + Chromium com emulação de iPhone SE, 13 e 14 Pro Max
 ```
 
-O teste e2e entra nos 9 ambientes, toca em todos os objetos e executa todas as ações, completa as
-18 missões, testa comandos, roda sessões completas das 4 etapas (com microfone simulado), o modo
+O teste e2e entra nos 10 ambientes, toca em todos os objetos e executa todas as ações, completa as
+20 missões, testa comandos, roda sessões completas das 4 etapas (com microfone simulado), o modo
 imersão, a ajuda de cada tela (e a abertura automática só na primeira visita), a faixa compacta da
 missão e o painel recolhível, a persistência após recarregar e o caminho dentro do Claude (tutor, nuvem e ditado pelo
 teclado, com as capacidades simuladas). Para rodar sem internet, aponte `THREE_DIR` para uma cópia

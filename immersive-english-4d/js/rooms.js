@@ -21,6 +21,8 @@ export const ROOMS = [
     ambient: ['birds', 'wind'], blurb: ['Sol, passarinhos e plantas para regar.', 'Sun, birds and plants to water.'] },
   { id: 'supermarket', en: 'Supermarket', pt: 'Supermercado', color: '#D2453B', time: 'day', zone: 'out',
     ambient: ['hum'], blurb: ['Pegue o carrinho, encontre os produtos e pague no caixa.', 'Grab a cart, find the groceries and pay at the checkout.'] },
+  { id: 'restaurant', en: 'Restaurant', pt: 'Restaurante', color: '#C9772B', time: 'day', zone: 'out',
+    ambient: ['hum'], blurb: ['Escolha a mesa, leia o cardápio, peça e pague a conta.', 'Pick a table, read the menu, order and pay the check.'] },
 ];
 
 export const roomById = id => ROOMS.find(r => r.id === id);
@@ -235,6 +237,37 @@ export const MISSIONS = {
         { say: 'Scan the barcode.', pt: 'Passe o código de barras no leitor.', obj: 'sm_scanner', act: 'scan' },
         { say: 'Pay in cash.', pt: 'Pague em dinheiro.', obj: 'sm_money', act: 'pay' },
         { say: 'Carry the groceries.', pt: 'Leve as compras.', obj: 'sm_groceries', act: 'take', val: true },
+      ] },
+  ],
+  restaurant: [
+    { id: 'rs-order', en: 'Ordering lunch', pt: 'Pedindo o almoço',
+      setup: { rs_door: { open: false }, rs_menu: { open: false }, rs_soup: { order: false }, rs_juice: { order: false }, rs_napkin: { take: false },
+        rs_pitcher: { pour: false }, rs_check: { ask: false }, rs_tip: { leave: false } },
+      steps: [
+        { say: 'Open the door.', pt: 'Abra a porta.', obj: 'rs_door', act: 'open', val: true },
+        { say: 'Read the menu.', pt: 'Leia o cardápio.', obj: 'rs_menu', act: 'open', val: true },
+        { say: 'Order the soup.', pt: 'Peça a sopa.', obj: 'rs_soup', act: 'order', val: true },
+        { say: 'Order an orange juice.', pt: 'Peça um suco de laranja.', obj: 'rs_juice', act: 'order', val: true },
+        { say: 'Put the napkin on your lap.', pt: 'Coloque o guardanapo no colo.', obj: 'rs_napkin', act: 'take', val: true },
+        { say: 'Pour some water.', pt: 'Sirva um pouco de água.', obj: 'rs_pitcher', act: 'pour' },
+        { say: 'Taste the soup.', pt: 'Prove a sopa.', obj: 'rs_soup', act: 'taste' },
+        { say: 'Ask for the check.', pt: 'Peça a conta.', obj: 'rs_check', act: 'ask', val: true },
+        { say: 'Pay with your card.', pt: 'Pague com o cartão.', obj: 'rs_reader', act: 'pay' },
+        { say: 'Leave a tip.', pt: 'Deixe a gorjeta.', obj: 'rs_tip', act: 'leave', val: true },
+      ] },
+    { id: 'rs-dessert', en: 'Dessert time', pt: 'Hora da sobremesa',
+      setup: { rs_booster: { take: false }, rs_crayons: { take: false }, rs_case: { open: false }, rs_cake: { take: false }, rs_cherry: { take: false },
+        rs_whipped: { add: false }, rs_soda: { refill: false } },
+      steps: [
+        { say: 'Put the booster seat on the chair.', pt: 'Coloque a cadeirinha de elevação na cadeira.', obj: 'rs_booster', act: 'take', val: true },
+        { say: 'Give the kids the crayons.', pt: 'Dê o giz de cera para as crianças.', obj: 'rs_crayons', act: 'take', val: true },
+        { say: 'Open the dessert case.', pt: 'Abra a vitrine de sobremesas.', obj: 'rs_case', act: 'open', val: true },
+        { say: 'Take a slice of cake.', pt: 'Pegue uma fatia de bolo.', obj: 'rs_cake', act: 'take', val: true },
+        { say: 'Close the dessert case.', pt: 'Feche a vitrine de sobremesas.', obj: 'rs_case', act: 'open', val: false },
+        { say: 'Add whipped cream to the sundae.', pt: 'Coloque chantilly no sundae.', obj: 'rs_whipped', act: 'add' },
+        { say: 'Put a cherry on top.', pt: 'Coloque uma cereja em cima.', obj: 'rs_cherry', act: 'take', val: true },
+        { say: 'Get a refill.', pt: 'Peça para encher o copo de novo.', obj: 'rs_soda', act: 'refill' },
+        { say: 'Ask for a to-go box.', pt: 'Peça uma embalagem para viagem.', obj: 'rs_togo', act: 'ask' },
       ] },
   ],
 };
