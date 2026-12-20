@@ -4,3 +4,4 @@ export * from 'three';
 export { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 export { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 export { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+export { Reflector } from 'three/addons/objects/Reflector.js';
