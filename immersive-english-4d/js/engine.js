@@ -142,7 +142,9 @@ export class Engine {
       scene.environmentIntensity = room.envIntensity ?? 0.35;
     }
     this.pickables = [];
-    for (const o of room.objects) o.g.traverse(m => { if (m.isMesh) { m.userData.oid = m.userData.oid || o.id; this.pickables.push(m); } });
+    // a thing set inside another (soap in its dish on the vanity) is reached from each of them: list every mesh once
+    const listed = new Set();
+    for (const o of room.objects) o.g.traverse(m => { if (m.isMesh && !listed.has(m)) { listed.add(m); m.userData.oid = m.userData.oid || o.id; this.pickables.push(m); } });
     this.floorMeshes = room.floors || [];
     // floor space taken by furniture (where the camera must not stand); flat things and big surfaces don't count
     scene.updateMatrixWorld(true);
@@ -265,6 +267,7 @@ export class Engine {
     this.tween(this.camProxy, { yaw, pitch, fov: fov || this.fov }, ms);
   }
   walkTo(x, z, ms) {
+    if (!this.room) return { x, z }; // a late timer after leaving the room
     const b = this.room.bounds;
     x = clamp(x, b.minX, b.maxX); z = clamp(z, b.minZ, b.maxZ);
     const c = this.camera.position, dist = Math.hypot(x - c.x, z - c.z);
@@ -278,7 +281,7 @@ export class Engine {
   objCenter(id) {
     const o = this.obj(id); if (!o) return null;
     if (o.labelAt) return o.labelAt.clone();
-    const box = new THREE.Box3().setFromObject(o.focus || o.g);
+    const box = shownBox(o.focus || o.g);
     if (box.isEmpty()) return o.g.getWorldPosition(new THREE.Vector3());
     return box.getCenter(new THREE.Vector3());
   }
@@ -303,13 +306,18 @@ export class Engine {
     this.readInset();
     // big surfaces (floor, walls, ceiling): just look at the part in front of you
     if (o.aim) { this.lookAtPoint(o.aim(this), ms); return; }
-    const box = new THREE.Box3().setFromObject(o.focus || o.g);
+    const box = shownBox(o.focus || o.g);
     const center = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()).length();
     const c = this.camera.position;
     const dist = Math.hypot(center.x - c.x, center.z - c.z);
-    const want = clamp(size * 1.6 + 0.8, 1.2, 3.2);
-    if (walk && (dist > want + 0.8 || dist < 0.5)) {
-      const spot = this.standSpot(id, center, want);
+    // a thing seen only from afar (a roof, from under its eave, is just the eave) sets its own viewing distance
+    const want = o.dist || clamp(size * 1.6 + 0.8, 1.2, 3.2);
+    // also walk when something else stands between the eyes and the thing (the rim of the sink in front of the
+    // soap, seen from the shower), but only to a spot from which it really shows
+    let spot = null;
+    if (walk && (dist > want + 0.8 || dist < (o.dist ? want * 0.7 : 0.5))) spot = this.standSpot(id, center, want, false, box);
+    else if (walk && !this.inSight(id, c, box)) spot = this.standSpot(id, center, want, true, box);
+    if (spot) {
       const to = this.walkTo(spot.x, spot.z, ms);
       // turn while walking, aiming from where the walk ends
       const from = new THREE.Vector3(to.x, this.room.eye || 1.6, to.z);
@@ -318,22 +326,42 @@ export class Engine {
   }
   // Where to stand to look at an object: facing it from the open part of the room, on free floor,
   // with nothing (an appliance, a cabinet door, a wall) between the eyes and the object.
-  standSpot(id, center, want) {
+  // Can the eyes at `from` see the thing? Its middle can sit inside furniture (a drawer's box runs deep into the
+  // nightstand), so the middles of its six faces are tried too.
+  inSight(id, from, box, vis = this.pickables.filter(m => isVisible(m))) {
+    const c = box.getCenter(new THREE.Vector3()), h = box.getSize(new THREE.Vector3()).multiplyScalar(0.42);
+    const pts = [c, ...[[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(([x, y, z]) => new THREE.Vector3(c.x + x * h.x, c.y + y * h.y, c.z + z * h.z))];
+    const dir = new THREE.Vector3();
+    for (const p of pts) {
+      dir.subVectors(p, from); const len = dir.length(); if (len < 1e-3) return true; dir.normalize();
+      this.ray.set(from, dir); this.ray.far = len;
+      const hit = this.ray.intersectObjects(vis, false).find(x => !isGlass(x.object));
+      this.ray.far = Infinity;
+      // the middle may sit a little inside what holds it; a face point must really be in view
+      if (!hit || hit.object.userData.oid === id || hit.distance > len - (p === c ? 0.12 : 0.02)) return true;
+    }
+    return false;
+  }
+  standSpot(id, center, want, strict = false, box = null) {
     const b = this.room.bounds, c = this.camera.position, eye = this.room.eye || 1.6, UP = new THREE.Vector3(0, 1, 0);
     const here = new THREE.Vector3(c.x - center.x, 0, c.z - center.z);
     if (here.lengthSq() < 0.01) here.set(0, 0, 1);
     here.normalize();
     const toMid = new THREE.Vector3((b.minX + b.maxX) / 2 - center.x, 0, (b.minZ + b.maxZ) / 2 - center.z);
-    const main = toMid.lengthSq() > 0.04 ? here.clone().add(toMid.normalize().multiplyScalar(1.5)).normalize() : here.clone();
+    let main = toMid.lengthSq() > 0.04 ? here.clone().add(toMid.normalize().multiplyScalar(1.5)).normalize() : here.clone();
+    // a thing that only shows from one side (wipers lying on a windshield) says which side: stand there first
+    const o = this.obj(id);
+    if (o?.front) { const f = o.front.clone().applyQuaternion(o.g.getWorldQuaternion(new THREE.Quaternion())); f.y = 0; if (f.lengthSq() > 0.01) main = f.normalize(); }
     const dirs = [main];
     for (const a of [0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6]) dirs.push(main.clone().applyAxisAngle(UP, a));
     dirs.push(here);
     const vis = this.pickables.filter(m => isVisible(m));
     const ray = this.ray, from = new THREE.Vector3(), dir = new THREE.Vector3();
     const clear = () => {
+      if (box) return this.inSight(id, from, box, vis);
       dir.subVectors(center, from); const len = dir.length(); dir.normalize();
       ray.set(from, dir); ray.far = len;
-      const hit = ray.intersectObjects(vis, false)[0];
+      const hit = ray.intersectObjects(vis, false).find(h => !isGlass(h.object));
       ray.far = Infinity;
       return !hit || hit.object.userData.oid === id || hit.distance > len - 0.12;
     };
@@ -347,6 +375,7 @@ export class Engine {
       if (free(x, z)) return { x, z };
       fallback ||= { x, z };
     }
+    if (strict) return fallback;
     return fallback || { x: clamp(center.x + main.x * want, b.minX, b.maxX), z: clamp(center.z + main.z * want, b.minZ, b.maxZ) };
   }
   // Zoom that frames an object of this size in the part of the screen the panels leave visible.
@@ -647,8 +676,20 @@ export class Engine {
     const v = new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(v, this.camera);
     const vis = this.pickables.filter(m => isVisible(m));
-    const hit = this.ray.intersectObjects([...vis, ...this.floorMeshes], false)[0];
+    const hits = this.ray.intersectObjects([...vis, ...this.floorMeshes], false);
+    let hit = hits[0];
     if (!hit) return { id: null };
+    // see-through glass (a dessert case, a jewellery counter, a fridge door): a tap on it goes to what is
+    // shown right behind it, so the things inside can be named without opening anything. Only for things
+    // inside the glass's own case: a drinking glass on a table stays a glass.
+    if (isGlass(hit.object)) {
+      const holder = this.obj(hit.object.userData.oid);
+      const box = holder && new THREE.Box3().setFromObject(holder.g);
+      const inside = h => { const o = this.obj(h.object.userData.oid); return !!(o && box && box.containsPoint(new THREE.Box3().setFromObject(o.g).getCenter(new THREE.Vector3()))); };
+      const behind = hits.find(h => h.distance > hit.distance && h.distance < hit.distance + 1.5 && !isGlass(h.object)
+        && h.object.userData.oid && h.object.userData.oid !== hit.object.userData.oid && !this.floorMeshes.includes(h.object) && inside(h));
+      if (behind) hit = behind;
+    }
     return { id: hit.object.userData.oid || null, floor: this.floorMeshes.includes(hit.object), point: hit.point };
   }
   tap(cx, cy, dbl) {
@@ -815,7 +856,19 @@ export class Engine {
   destroy() { this.stop(); this.unload(); this.dropPost(); this.ro.disconnect(); window.removeEventListener('keydown', this.keys); this.renderer.dispose(); this.canvas.remove(); }
 }
 
+function isGlass(m) {
+  const mt = m.material; if (!mt || Array.isArray(mt)) return false;
+  return (mt.transparent && mt.opacity < 0.4) || (mt.transmission || 0) > 0.5;
+}
 function isVisible(m) { let p = m; while (p) { if (!p.visible) return false; p = p.parent; } return true; }
+// The box of the parts of a thing that show: hidden parts (a hose's spray while it is off) are left out.
+// A target that is hidden on purpose (an aiming box) keeps its own box.
+function shownBox(t, box = new THREE.Box3()) {
+  box.makeEmpty();
+  if (isVisible(t)) { t.updateWorldMatrix(true, true); t.traverseVisible(n => { if (n.isMesh) box.expandByObject(n); }); }
+  if (box.isEmpty()) box.setFromObject(t);
+  return box;
+}
 
 // A room built off screen for pictures of single things: lit like the room, see-through background,
 // things that can be taken put back in place, world matrices ready (nothing has been rendered yet).

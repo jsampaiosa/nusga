@@ -545,7 +545,10 @@ function bedroom(K, R) {
   const nsM = K.m('#8a6244', { r: 0.6 });
   K.B(ns, 0.5, 0.55, 0.42, nsM, 0, 0, 0);
   R.add('b_nightstand', 'nightstand', ns, {}, { say: 'the nightstand' });
-  const dr = K.G(ns, 0, 0.32, 0.215); K.B(dr, 0.44, 0.17, 0.02, K.m('#9b7152', { r: 0.5 }), 0, 0, 0); K.B(dr, 0.42, 0.13, 0.38, nsM, 0, 0.02, -0.19); K.S(dr, 0.018, K.m('#d8c08a', { mt: 0.8, r: 0.3 }), 0, 0.085, 0.02);
+  const dr = K.G(ns, 0, 0.32, 0.215); K.B(dr, 0.44, 0.17, 0.02, K.m('#9b7152', { r: 0.5 }), 0, 0, 0); K.S(dr, 0.018, K.m('#d8c08a', { mt: 0.8, r: 0.3 }), 0, 0.085, 0.02);
+  // open-top tray, so the diary inside shows when the drawer slides out
+  K.B(dr, 0.4, 0.01, 0.36, nsM, 0, 0.02, -0.19); for (const sx of [-0.195, 0.195]) K.B(dr, 0.01, 0.12, 0.36, nsM, sx, 0.02, -0.19); K.B(dr, 0.4, 0.12, 0.01, nsM, 0, 0.02, -0.365);
+  K.merge(dr, [], { vc: true, rm: true });
   R.add('b_drawer', 'drawer', dr, { open: A.slide(dr, 'z', 0.28) });
   const lamp = K.G(ns, -0.08, 0.55, 0.02);
   K.C(lamp, 0.07, 0.09, 0.04, K.m('#d9c7a8', { r: 0.4 }), 0, 0, 0); K.C(lamp, 0.012, 0.012, 0.28, K.m('#b89a6a', { mt: 0.8, r: 0.3 }), 0, 0.04, 0);
@@ -567,7 +570,7 @@ function bedroom(K, R) {
   }, { say: 'the alarm clock' });
   R.tick((dt, t) => { if (ringing) { ringT += dt; clk.rotation.z = Math.sin(t * 40) * 0.06; if (ringT > 0.9) { ringT = 0; sound.one('alarm'); } } else clk.rotation.z = 0; if (Math.floor(t) % 20 === 0 && !ringing && t % 1 < dt) showTime(); });
   // slippers
-  const sl = K.G(r, 0.95, 0, -0.95, 0.2); const slM = K.m('#d98ca0', { r: 1 });
+  const sl = K.G(r, 0.72, 0.016, 0.02, -0.35); const slM = K.m('#d98ca0', { r: 1 }); // on the rug at the foot of the bed, clear of the messy comforter
   for (const sx of [-0.07, 0.07]) { K.RB(sl, 0.1, 0.05, 0.26, 0.025, slM, sx, 0, 0); K.RB(sl, 0.1, 0.05, 0.12, 0.025, K.m('#f4d9e0', { r: 1 }), sx, 0.03, -0.06); }
   K.merge(sl);
   R.add('b_slippers', 'slippers', sl, { take: A.take(sl, new THREE.Vector3(0.55, 0, 0.6), { labels: ['Put on your slippers', 'Take off your slippers'], full: true, hide: true }) }, { say: 'your slippers' });
@@ -580,11 +583,20 @@ function bedroom(K, R) {
   const drawers = [];
   for (let i = 0; i < 3; i++) {
     const dg = K.G(ds, 0, 0.08 + i * 0.26, 0.245);
-    K.B(dg, 1.12, 0.23, 0.02, K.m('#f6f2ea', { r: 0.45 }), 0, 0, 0); K.B(dg, 1.08, 0.2, 0.42, dsM, 0, 0.01, -0.21);
+    K.B(dg, 1.12, 0.23, 0.02, K.m('#f6f2ea', { r: 0.45 }), 0, 0, 0);
+    // an open-top tray behind the front (bottom, sides, back), so what is inside shows when it slides out
+    const trM = K.m('#e4dccf', { r: 0.6 });
+    K.B(dg, 1.06, 0.012, 0.4, trM, 0, 0.012, -0.21);
+    for (const sx of [-0.524, 0.524]) K.B(dg, 0.012, 0.17, 0.4, trM, sx, 0.012, -0.21);
+    K.B(dg, 1.06, 0.17, 0.012, trM, 0, 0.012, -0.404);
     K.B(dg, 0.2, 0.025, 0.03, K.m('#b9a27a', { mt: 0.8, r: 0.3 }), 0, 0.11, 0.02);
+    K.merge(dg, [], { vc: true, rm: true });
     drawers.push(dg);
   }
-  const pj = K.G(drawers[2], 0, 0.04, -0.2); K.RB(pj, 0.38, 0.08, 0.28, 0.03, K.m('#7fb3e0', { map: K.tex.stripes('#7fb3e0', '#f2f6ff'), r: 1 }), -0.15, 0, 0);
+  // folded pajamas (trousers with the shirt on top) lying in the top drawer
+  const pj = K.G(drawers[2], -0.15, 0.024, -0.19); const pjM = K.m('#7fb3e0', { map: K.tex.stripes('#7fb3e0', '#f2f6ff'), r: 1 });
+  K.RB(pj, 0.36, 0.045, 0.27, 0.018, pjM, 0, 0, 0); K.RB(pj, 0.32, 0.045, 0.23, 0.018, pjM, 0.01, 0.043, 0.01);
+  K.merge(pj);
   R.add('b_drawer0', 'drawer', drawers[0], { open: A.slide(drawers[0], 'z', 0.3) });
   R.add('b_drawer1', 'drawer', drawers[1], { open: A.slide(drawers[1], 'z', 0.3) });
   R.add('b_drawer2', 'drawer', drawers[2], { open: A.slide(drawers[2], 'z', 0.32) }, { say: 'the top drawer' });
@@ -708,7 +720,7 @@ function bedroom(K, R) {
   const wat = K.G(ns, 0.12, 0.553, 0.15, -0.4);
   K.B(wat, 0.022, 0.005, 0.13, K.m('#6b4a33', { r: 0.7 }), 0, 0, 0); K.C(wat, 0.021, 0.021, 0.01, K.m('#c9ced3', { mt: 0.85, r: 0.25 }), 0, 0.004, 0); K.C(wat, 0.017, 0.017, 0.002, K.m('#f7f7f2', { r: 0.3 }), 0, 0.014, 0);
   R.add('b_watch', 'watch', wat, { take: A.take(wat, V3(0.12, 1.0, 0.9), { labels: ['Put on your watch', 'Take off your watch'], full: true, hide: true }) }, { say: 'the watch' });
-  const dia = K.G(dr, 0.02, 0.15, -0.14, 0.15);
+  const dia = K.G(dr, 0.02, 0.03, -0.15, 0.15);
   K.RB(dia, 0.14, 0.03, 0.19, 0.01, K.m('#b5432f', { r: 0.6 }), 0, 0, 0); K.B(dia, 0.02, 0.032, 0.192, K.m('#e7c45a', { mt: 0.6 }), 0.05, 0, 0);
   R.add('b_diary', 'diary', dia, { take: A.take(dia, V3(0.02, 0.55, 0.35), { labels: ['Take out your diary', 'Put your diary back'], full: true, hide: true, needs: isOpen('b_drawer'), needsMsg: 'closed' }) }, { say: 'the diary' });
   // dresser top: picture frame, jewelry box, perfume, water bottle, baby monitor (dresser local: x along the top, +z = front)
@@ -999,17 +1011,17 @@ function kitchen(K, R) {
   for (const [px, pz] of [[0, -0.22], [0.5, 0.22]]) { K.C(plates, 0.13, 0.1, 0.018, K.m('#fbfbfb', { r: 0.25 }), px, 0, pz); K.C(plates, 0.09, 0.09, 0.004, K.m('#e9eef2', { r: 0.25 }), px, 0.018, pz); }
   K.merge(plates);
   R.add('k_plate', 'plate', plates, { take: A.take(plates, new THREE.Vector3(1.6, -0.35, -2.55), { labels: ['Load the plates into the dishwasher', 'Put the plates on the table'], full: true, hide: true, needs: () => R.objects.find(o => o.id === 'k_dishwasher').st.open, needsMsg: 'closed', after: v => { dwPlates.visible = v; } }) }, { say: 'the plates' });
-  const mug = K.G(tb, 0.35, 0.755, -0.2);
+  const mug = K.G(tb, 0.35, 0.78, -0.2);
   K.C(mug, 0.045, 0.04, 0.1, K.m('#e1584a', { r: 0.35 }), 0, 0, 0); K.T(mug, 0.03, 0.008, K.m('#e1584a', { r: 0.35 }), 0.05, 0.05, 0, Math.PI * 2, 0, 0);
   K.C(mug, 0.04, 0.04, 0.005, K.m('#4a2c1a', { r: 0.2 }), 0, 0.085, 0);
   R.add('k_mug', 'mug', mug, {}, { say: 'the mug' });
-  const gl = K.G(tb, -0.05, 0.755, -0.05);
+  const gl = K.G(tb, -0.05, 0.78, -0.05);
   K.C(gl, 0.035, 0.03, 0.12, glassM, 0, 0, 0); K.C(gl, 0.032, 0.029, 0.08, K.m('#fff7ea', { o: 0.85 }), 0, 0.005, 0);
   R.add('k_glass', 'glass', gl, {}, { say: 'the glass' });
-  const spoon = K.G(tb, -0.07, 0.757, -0.22, 0.1);
+  const spoon = K.G(tb, -0.07, 0.782, -0.22, 0.1);   // the table top is 0.73-0.78
   K.B(spoon, 0.012, 0.004, 0.13, steel, 0, 0, 0.03); K.S(spoon, 0.022, steel, 0, 0.004, -0.06, 1, 0.3, 1.4);
   R.add('k_spoon', 'spoon', spoon, {}, { say: 'the spoon' });
-  const fork = K.G(tb, -0.43, 0.757, -0.22, -0.1);
+  const fork = K.G(tb, -0.43, 0.782, -0.22, -0.1);
   K.B(fork, 0.012, 0.004, 0.12, steel, 0, 0, 0.03); for (let i = 0; i < 4; i++) K.B(fork, 0.004, 0.004, 0.05, steel, -0.012 + i * 0.008, 0, -0.055); K.B(fork, 0.03, 0.004, 0.015, steel, 0, 0, -0.03); K.merge(fork);
   R.add('k_fork', 'fork', fork, {}, { say: 'the fork' });
   // trash can near the door
@@ -1104,7 +1116,7 @@ function kitchen(K, R) {
   K.merge(mg, [], { vc: true });
   R.add('k_magnet', 'magnet', mg, {}, { say: 'the magnets' });
   // fruit bowl, salt, pepper and a napkin on the table
-  const fb = K.G(tb, -0.38, 0.755, 0.2);
+  const fb = K.G(tb, -0.38, 0.78, 0.2);
   K.C(fb, 0.15, 0.08, 0.07, K.m('#6d9bc3', { r: 0.4 }), 0, 0, 0);
   K.merge(fb);
   R.add('k_fruitbowl', 'fruit-bowl', fb, {}, { say: 'the fruit bowl' });
@@ -1117,12 +1129,12 @@ function kitchen(K, R) {
   K.merge(ban);
   R.add('k_banana', 'banana', ban, { peel: A.once('Peel the banana', (o, eng) => bob(eng, ban, 0.05, 1), { s: 'whoosh' }) }, { say: 'the banana' });
   const shaker = (id, word, x, body, say, label) => {
-    const g = K.G(tb, x, 0.755, 0.3);
+    const g = K.G(tb, x, 0.78, 0.3);
     K.C(g, 0.022, 0.024, 0.075, K.m(body, { r: 0.3 }), 0, 0, 0); K.S(g, 0.023, K.m('#c9ced3', { mt: 0.85, r: 0.25 }), 0, 0.075, 0, 1, 0.7, 1);
     R.add(id, word, g, { shake: A.once(label, (o, eng) => { if (eng) wiggle(eng, g, 'z', 0.5, 4, 70); }, { s: 'tick' }) }, { say });
   };
   shaker('k_salt', 'salt', 0.0, '#f7f7f4', 'the salt', 'Add some salt'); shaker('k_pepper', 'pepper', 0.08, '#2b2b2b', 'the pepper', 'Add some pepper');
-  const nap = K.G(tb, 0.53, 0.756, 0.2, 0.3); K.B(nap, 0.12, 0.008, 0.12, K.m('#f2c6c2', { r: 1 }), 0, 0, 0); K.B(nap, 0.12, 0.004, 0.06, K.m('#f2c6c2', { r: 1 }), 0, 0.008, -0.03);
+  const nap = K.G(tb, 0.52, 0.781, -0.31, 0.3); K.B(nap, 0.12, 0.008, 0.12, K.m('#f2c6c2', { r: 1 }), 0, 0, 0); K.B(nap, 0.12, 0.004, 0.06, K.m('#f2c6c2', { r: 1 }), 0, 0.008, -0.03); // clear of the high chair tray
   R.add('k_napkin', 'napkin', nap, {}, { say: 'the napkin' });
   // high chair at the end of the table
   const hc = K.G(r, -0.45, 0, 0.75, -Math.PI / 2); const hcM = K.m('#e8d2b0', { r: 0.6 }), hcW = K.m('#f7f7f4', { r: 0.4 });
@@ -1483,8 +1495,10 @@ function bathroom(K, R) {
   const haloW = MW + 0.7, haloH = MH + 0.6;
   glow(r, haloW, haloH, glowTex('halo', (u, v) => { const dx = Math.max(Math.abs(u - 0.5) * haloW - MW / 2, 0), dy = Math.max(Math.abs(v - 0.5) * haloH - MH / 2, 0); return Math.exp(-Math.hypot(dx, dy) / 0.085); }), '#ffb867', 1.0, VX, MB + MH / 2, BZ + 0.004);
   const mirL = new THREE.PointLight('#ffd2a1', 1.4, 2.6, 2); mirL.position.set(VX, 1.55, BZ + 0.35); r.add(mirL);
-  R.add('ba_cabinet', 'medicine-cabinet', mc, { open: A.hinge(mcDoor, 'x', -1.45, { s: 'click', sc: 'click' }) }, { say: 'the medicine cabinet', focus: mcDoor });
-  R.add('ba_mirror', 'mirror', mcDoor, {}, { say: 'the mirror', focus: mirror });
+  R.add('ba_cabinet', 'medicine-cabinet', mc, { open: A.hinge(mcDoor, 'x', -1.45, { s: 'click', sc: 'click', after: v => { const m = byId('ba_mirror'); if (m) m.st.open = v; } }) }, { say: 'the medicine cabinet', focus: mcDoor });
+  // the mirror is the cabinet's door and covers all of its front: tapping it is how the cabinet gets opened
+  R.add('ba_mirror', 'mirror', mcDoor, { open: { type: 'toggle', labels: ['Open the medicine cabinet', 'Close the medicine cabinet'], full: true,
+    apply(v, o, eng, opts) { if (eng) eng.act('ba_cabinet', 'open', v, opts); } } }, { say: 'the mirror', focus: mirror });
   const mcOpen = () => byId('ba_cabinet').st.open;
   R.add('ba_floss', 'dental-floss', flossG, { take: A.take(flossG, V3(-0.2, 0.02, 0.55), { labels: ['Take the dental floss', 'Put it back'], full: true, needs: mcOpen, needsMsg: 'closed' }) }, { say: 'the dental floss' });
   R.add('ba_razor', 'razor', razor, {}, { say: 'the razor' });
@@ -1537,7 +1551,7 @@ function bathroom(K, R) {
   const hh = K.C(hd, 0.02, 0.024, 0.12, hdM, 0, 0, 0); hh.rotation.x = PI / 2; hh.position.set(0.03, 0.025, 0.07);
   K.merge(hd, [], { vc: true, rm: true }); R.add('ba_hairdryer', 'hair-dryer', hd, { on: A.power((v, o, eng) => { if (v && eng) wiggle(eng, hd, 'x', 0.05, 6, 60); }, { loop: 'hairdryer' }) }, { say: 'the hair dryer' });
   // square bin, hand towel on a ring, outlet (back wall, right of the vanity)
-  const bin = K.G(r, VX + 0.93, 0, BZ + 0.2);
+  const bin = K.G(r, VX + 0.95, 0, BZ + 0.5); // forward, level with the vanity front, so the floating vanity does not hide it
   K.RB(bin, 0.22, 0.36, 0.19, 0.012, blackMatte, 0, 0, 0);
   const binLid = K.G(bin, 0, 0.36, -0.095); K.RB(binLid, 0.22, 0.015, 0.19, 0.006, blackMatte, 0, 0, 0.095);
   K.B(bin, 0.08, 0.012, 0.03, blackMatte, 0, 0.0, 0.1);
@@ -2034,16 +2048,18 @@ function office(K, R) {
   // desk on the back wall
   const desk = K.G(r, 0, 0, -1.85);
   const dtop = K.m('#e8dcc8', { map: K.tex.wood('#e5d6bd', '#dccbae', [1, 1]), r: 0.5 });
-  K.RB(desk, 1.7, 0.04, 0.75, 0.01, dtop, 0, 0.74, 0);
+  K.RB(desk, 1.7, 0.04, 0.75, 0.01, dtop, 0, 0.72, 0); // top surface at 0.76, where the things on the desk sit
   K.B(desk, 0.04, 0.74, 0.7, K.m('#ece7df'), -0.82, 0, 0); K.B(desk, 0.45, 0.74, 0.7, K.m('#ece7df'), 0.6, 0, 0); K.merge(desk);
-  const dDraw = K.G(desk, 0.6, 0.5, 0.36); K.B(dDraw, 0.42, 0.2, 0.02, K.m('#f4f0e8'), 0, 0, 0); K.B(dDraw, 0.08, 0.02, 0.02, steel, 0, 0.14, 0.015); K.B(dDraw, 0.4, 0.16, 0.6, K.m('#ece7df'), 0, 0.02, -0.3);
-  const eraser = K.G(dDraw, -0.08, 0.04, -0.15); K.RB(eraser, 0.06, 0.02, 0.03, 0.006, K.m('#f39ab1', { r: 0.8 }), 0, 0, 0);
+  const dDraw = K.G(desk, 0.6, 0.5, 0.36); K.B(dDraw, 0.42, 0.2, 0.02, K.m('#f4f0e8'), 0, 0, 0); K.B(dDraw, 0.08, 0.02, 0.02, steel, 0, 0.14, 0.015); // open-top tray behind the front, so the eraser inside shows when the drawer slides out
+  { const trM = K.m('#ece7df'); K.B(dDraw, 0.4, 0.01, 0.58, trM, 0, 0.02, -0.3); for (const sx of [-0.195, 0.195]) K.B(dDraw, 0.01, 0.14, 0.58, trM, sx, 0.02, -0.3); K.B(dDraw, 0.4, 0.14, 0.01, trM, 0, 0.02, -0.585); }
+  K.merge(dDraw, [], { vc: true, rm: true });
+  const eraser = K.G(dDraw, -0.04, 0.03, -0.22, 0.3); K.RB(eraser, 0.08, 0.03, 0.04, 0.007, K.m('#f39ab1', { r: 0.8 }), 0, 0, 0);
   R.add('o_desk', 'desk', desk, { open: A.slide(dDraw, 'z', 0.3) }, { say: 'the desk' });
   R.objects.find(o => o.id === 'o_desk').acts.open.labels = ['Open the desk drawer', 'Close the desk drawer'];
   R.objects.find(o => o.id === 'o_desk').acts.open.full = true;
   R.add('o_eraser', 'eraser', eraser, {}, { say: 'the eraser' });
   // monitor + computer tower
-  const mon = K.G(desk, -0.15, 0.78, -0.15);
+  const mon = K.G(desk, -0.15, 0.76, -0.15);
   K.B(mon, 0.24, 0.015, 0.16, black, 0, 0, 0); K.B(mon, 0.04, 0.22, 0.03, black, 0, 0.01, -0.03);
   K.RB(mon, 0.78, 0.46, 0.035, 0.01, black, 0, 0.18, 0);
   const scr = screenTex(K, 'monitor', 320, 190, (g, w, h, mode, pct) => {
@@ -2170,7 +2186,7 @@ function office(K, R) {
   plant(K, r, 1.9, 0, 1.6, 1.6, '#f2f2f2');
   // ---- more detail -------------------------------------------------------
   const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
-  R.outlet(0.6, 0.22, -2.185, 0, { id: 'o_outlet' });
+  R.outlet(0.32, 0.9, -2.185, 0, { id: 'o_outlet' }); // on the wall just above the desk, between the monitor and the pen cup
   // webcam on the monitor
   const wc = K.G(mon, 0, 0.64, 0.0);
   K.RB(wc, 0.09, 0.035, 0.035, 0.012, black, 0, 0, 0); const wcLens = K.C(wc, 0.011, 0.011, 0.004, K.m('#0d1b2a', { r: 0.1, mt: 0.5 }), 0, 0, 0); wcLens.rotation.x = Math.PI / 2; wcLens.position.set(0, 0.0175, 0.019);
@@ -2494,7 +2510,7 @@ function laundry(K, R) {
   for (let i = 0; i < 10; i++) { const a = i * 0.63; const st = K.C(mopT, 0.012, 0.012, 0.2, K.m('#f1ede4', { r: 1 }), Math.cos(a) * 0.04, 0, Math.sin(a) * 0.04); st.rotation.set(Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3); }
   K.merge(mopT, [], { vc: true });
   R.add('la_mop', 'mop', mop, { mop: A.once('Mop the floor', (o, eng) => { if (eng) wiggle(eng, mopT, 'z', 0.2, 4, 120); }, { s: 'sweep' }) }, { say: 'the mop' });
-  const sq = K.G(r, 0.9, 0, -1.9); const sqT = K.G(sq); sqT.rotation.x = -0.12;
+  const sq = K.G(r, 0.915, 0, -1.45); const sqT = K.G(sq); sqT.rotation.x = -0.12; // at the front of the gap between dryer and sink, so its blade shows
   K.C(sqT, 0.013, 0.013, 1.2, K.m('#c9ced3', { mt: 0.7, r: 0.3 }), 0, 0.05, 0); K.B(sqT, 0.42, 0.05, 0.04, K.m('#e74c3c', { r: 0.5 }), 0, 0.0, 0); K.B(sqT, 0.42, 0.03, 0.012, K.m('#1d1d1f', { r: 0.9 }), 0, -0.02, 0.0);
   K.merge(sqT, [], { vc: true });
   R.add('la_squeegee', 'squeegee', sq, { use: A.once('Squeegee the water', (o, eng) => { if (eng) wiggle(eng, sqT, 'z', 0.15, 2, 120); }, { s: 'sweep' }) }, { say: 'the squeegee' });
@@ -2534,10 +2550,10 @@ function garage(K, R) {
   const car = K.G(r, -1.1, 0, -0.6, 0);
   const paint = K.m('#c0392b', { r: 0.25, mt: 0.6 });
   K.RB(car, 1.75, 0.55, 4.0, 0.18, paint, 0, 0.3, 0);
-  K.RB(car, 1.5, 0.5, 2.0, 0.2, paint, 0, 0.78, -0.15);
+  K.RB(car, 1.5, 0.5, 1.66, 0.2, paint, 0, 0.78, -0.17); // cabin stops behind the slanted windshields, so they (and the wipers) show
   const glassM = K.m('#20303d', { r: 0.05, mt: 0.6 });
-  K.B(car, 1.4, 0.38, 0.02, glassM, 0, 0.85, 0.86).rotation.x = -0.45; K.B(car, 1.4, 0.38, 0.02, glassM, 0, 0.85, -1.16).rotation.x = 0.45;
-  K.B(car, 0.02, 0.32, 1.7, glassM, -0.76, 0.86, -0.15); K.B(car, 0.02, 0.32, 1.7, glassM, 0.76, 0.86, -0.15);
+  K.B(car, 1.4, 0.38, 0.02, glassM, 0, 0.85, -1.16).rotation.x = 0.45; // the front glass is g_windshield's own panel (a second one here sat in front of it and hid the wipers)
+  K.B(car, 0.02, 0.32, 1.56, glassM, -0.76, 0.86, -0.17); K.B(car, 0.02, 0.32, 1.56, glassM, 0.76, 0.86, -0.17);
   K.B(car, 1.6, 0.12, 0.05, K.m('#2b2b2b', { r: 0.5 }), 0, 0.35, 2.0); K.B(car, 0.5, 0.12, 0.02, K.m('#ddd', { mt: 0.8 }), 0, 0.42, 2.03);
   K.merge(car);
   R.add('g_car', 'car', car, { honk: A.once('Honk the horn', () => {}, { s: 'honk' }) }, { say: 'the car' });
@@ -2605,7 +2621,7 @@ function garage(K, R) {
   const box = K.G(r, -1.6, 0, 2.3); K.B(box, 0.45, 0.32, 0.38, boxM, 0, 0, 0); K.B(box, 0.46, 0.02, 0.06, K.m('#d9b98c'), 0, 0.32, 0);
   R.add('g_box', 'box', box, { take: A.take(box, new THREE.Vector3(-2.7, 1.83, 2.05), { labels: ['Put the box on the shelf', 'Take the box down'], full: true }) }, { say: 'the box' });
   // ladder leaning on the left wall
-  const lad = K.G(r, -2.8, 0, -1.6, Math.PI / 2); const ladM = K.m('#bdc3c7', { mt: 0.8, r: 0.3 });
+  const lad = K.G(r, -2.48, 0, -1.6, Math.PI / 2); const ladM = K.m('#bdc3c7', { mt: 0.8, r: 0.3 }); // feet out from the wall, top resting on it
   const ladInner = K.G(lad); ladInner.rotation.x = -0.2;
   K.B(ladInner, 0.05, 2.4, 0.03, ladM, -0.22, 0, 0); K.B(ladInner, 0.05, 2.4, 0.03, ladM, 0.22, 0, 0); for (let i = 0; i < 7; i++) K.B(ladInner, 0.44, 0.03, 0.04, ladM, 0, 0.25 + i * 0.32, 0);
   K.merge(ladInner);
@@ -2644,9 +2660,9 @@ function garage(K, R) {
   // car details: windshield + wipers, side mirrors, hood (engine under it), trunk, license plate
   const ws = K.G(car); const wsp = K.G(ws, 0, 0.85, 0.878); wsp.rotation.x = -0.45;
   K.B(wsp, 1.42, 0.39, 0.008, K.m('#2a4152', { r: 0.04, mt: 0.7 }), 0, 0, 0);
-  const wip = K.G(wsp, 0, 0, 0.01); const wipers = [];
-  for (const wx of [-0.44, 0.18]) { const w = K.G(wip, wx, 0.025, 0); K.B(w, 0.014, 0.42, 0.014, black, 0, 0, 0); w.rotation.z = -1.35; wipers.push(w); }
-  const wpo = R.add('g_wiper', 'windshield-wiper', wip, { on: A.power(v => { if (!v) wipers.forEach(w => { w.rotation.z = -1.35; }); }, { labels: ['Turn on the wipers', 'Turn off the wipers'], full: true }) }, { say: 'the windshield wipers' });
+  const wip = K.G(wsp, 0, 0, 0.016); const wipers = [];
+  for (const wx of [-0.44, 0.18]) { const w = K.G(wip, wx, 0.025, 0); K.B(w, 0.02, 0.42, 0.02, black, 0, 0, 0); w.rotation.z = -1.35; wipers.push(w); }
+  const wpo = R.add('g_wiper', 'windshield-wiper', wip, { on: A.power(v => { if (!v) wipers.forEach(w => { w.rotation.z = -1.35; }); }, { labels: ['Turn on the wipers', 'Turn off the wipers'], full: true }) }, { say: 'the windshield wipers', front: new K.THREE.Vector3(0, 0.3, 1) });
   R.tick((dt, t) => { if (wpo.st.on) { const a = -1.35 + (1 - Math.cos(t * 4)) * 0.68; wipers.forEach(w => { w.rotation.z = a; }); } });
   R.add('g_windshield', 'windshield', ws, {}, { say: 'the windshield' });
   const mir = K.G(car); const mirs = [];
@@ -2863,7 +2879,10 @@ function garden(K, R) {
   fenceRun(-6.5, -6, 6.5, -6, (x) => Math.abs(x) < 0.6);
   fenceRun(-6.5, -6, -6.5, 5, null); fenceRun(6.5, -6, 6.5, 5, null);
   K.merge(fenceG);
-  R.add('ga_fence', 'fence', fenceG, {}, { say: 'the fence' });
+  // things spread over the whole yard (the fence all round, the birds, the windows, the long gutter): the camera
+  // aims at one stretch of them, not at the empty middle of the yard. An unseen box marks that stretch.
+  const aimBox = (w, h, d, x, y, z) => { const m = K.B(r, w, h, d, fM, x, y, z); m.visible = false; m.castShadow = false; return m; };
+  R.add('ga_fence', 'fence', fenceG, {}, { say: 'the fence', focus: aimBox(2.4, 1.1, 0.1, -2.2, 0, -6) });
   const gate = K.G(r, -0.55, 0, -6); const gateLeaf = K.G(gate);
   for (let i = 0; i < 6; i++) K.B(gateLeaf, 0.1, 1.15, 0.03, fM, 0.1 + i * 0.18, 0, 0);
   K.B(gateLeaf, 1.1, 0.06, 0.04, fM, 0.55, 0.3, 0); K.B(gateLeaf, 1.1, 0.06, 0.04, fM, 0.55, 0.85, 0);
@@ -2953,7 +2972,7 @@ function garden(K, R) {
   }, { s: 'whoosh' }) }, { say: 'the watering can' });
   R.tick(dt => { if (canDrops.visible) canDrops.children.forEach(d => { d.position.y -= dt * 2; if (d.position.y < -0.55) d.position.y = 0; }); });
   const pots = K.G(r); for (const [x, s] of [[-2.2, 1.2], [-1.4, 0.9], [2.2, 1.0]]) plant(K, pots, x, 0, 4.5, s, '#c0643b');
-  R.add('ga_pot', 'flowerpot', pots, {}, { say: 'the flowerpots' });
+  R.add('ga_pot', 'flowerpot', pots, {}, { say: 'the flowerpots', focus: aimBox(1.3, 0.8, 0.4, -1.8, 0, 4.5) }); // aim at the pair left of the door, not at the door between the pots
   const hr = K.G(r, 1.4, 0, 4.75);
   K.C(hr, 0.25, 0.25, 0.12, K.m('#2d3436'), 0, 0.35, 0).rotation.x = Math.PI / 2; hr.children[0].position.set(0, 0.35, 0);
   for (let i = 0; i < 6; i++) K.T(hr, 0.2, 0.02, K.m('#27ae60', { r: 0.5 }), 0, 0.35, -0.04 + i * 0.016, Math.PI * 2, 0, 0);
@@ -2993,7 +3012,7 @@ function garden(K, R) {
     K.merge(b, [wingL, wingR]);
     birdList.push({ b, wingL, wingR, ph: i * 2.1, perch: [[-3.0, 1.15, -5.98], [3.5, 1.15, -5.98], [-3.4, 3.9, -2.4]][i] });
   }
-  R.add('ga_bird', 'bird', birds, { chirp: A.once('Listen to the birds', () => {}, { s: 'success' }) }, { say: 'the birds' });
+  R.add('ga_bird', 'bird', birds, { chirp: A.once('Listen to the birds', () => {}, { s: 'success' }) }, { say: 'the birds', focus: birdList[0].b });
   R.tick((dt, t) => birdList.forEach((B, i) => {
     const cyc = (t + B.ph * 3) % 16; const [px, py, pz] = B.perch;
     if (cyc < 11) { B.b.position.set(px + Math.sin(t * 0.7 + i) * 0.05, py + Math.abs(Math.sin(t * 6 + i)) * 0.02, pz); B.wingL.rotation.x = B.wingR.rotation.x = 0; B.b.rotation.y = Math.sin(t * 0.5 + i) * 0.6; }
@@ -3015,14 +3034,14 @@ function garden(K, R) {
   const sitAt = (eng, x, z, y, look) => { eng.tween(eng.camProxy, { x, z, y }, 1100); eng.lookAtPoint(look, 1100); };
   // the house: roof, gutter, windows, porch light, string lights, doormat
   R.add('ga_house', 'house', house, {}, { say: 'the house', labelAt: V3(-1.8, 2.75, 5.15), aim: eng => V3(eng.camera.position.x, 2.0, 5.2) });
-  const hroof = K.G(r, 0, 3.2, 5.0); const roofP = K.G(hroof); roofP.rotation.x = -0.5;
+  const hroof = K.G(r, 0, 3.25, 4.9); const roofP = K.G(hroof); roofP.rotation.x = -0.5; // eave just in front of the wall top, so the slope shows from the yard
   K.B(roofP, 14.6, 0.1, 2.0, K.m('#ffffff', { map: K.tex.tiles('#7a4b3a', '#5e392c', 6, [12, 2]), r: 0.85 }), 0, 0, 1.0);
-  R.add('ga_roof', 'roof', hroof, {}, { say: 'the roof' });
-  const gut = K.G(r, 0, 3.08, 4.93); const gutM = K.m('#f2f2ee', { r: 0.4 });
+  R.add('ga_roof', 'roof', hroof, {}, { say: 'the roof', focus: aimBox(5, 0.35, 0.5, 0, 3.25, 5.15), dist: 5, front: V3(0, 0.35, -1) }); // the lower slope, seen from out in the yard; the roof's middle is inside the house
+  const gut = K.G(r, 0, 3.13, 4.86); const gutM = K.m('#f2f2ee', { r: 0.4 });
   K.B(gut, 14.6, 0.12, 0.014, gutM, 0, 0, -0.06); K.B(gut, 14.6, 0.014, 0.12, gutM, 0, 0, 0);
-  K.B(gut, 0.08, 3.08, 0.08, gutM, 6.1, -3.08, 0.17); K.B(gut, 0.08, 0.08, 0.3, gutM, 6.1, -3.08, 0.0);
+  K.B(gut, 0.08, 3.13, 0.08, gutM, 6.1, -3.13, 0.24); K.B(gut, 0.08, 0.08, 0.3, gutM, 6.1, -3.13, 0.07);
   K.merge(gut);
-  R.add('ga_gutter', 'gutter', gut, {}, { say: 'the gutter' });
+  R.add('ga_gutter', 'gutter', gut, {}, { say: 'the gutter', focus: aimBox(3, 0.12, 0.12, -2, 3.13, 4.86), dist: 4, front: V3(0, 0.35, -1) });
   const winG = K.G(r); const glassW = K.m('#bcdff5', { o: 0.7, r: 0.05 }), trim = K.m('#ffffff', { r: 0.5 }), shut = K.m('#3d6b5e', { r: 0.6 });
   for (const wx of [-3.5, 3.5]) {
     K.B(winG, 1.6, 1.1, 0.05, glassW, wx, 1.2, 5.18);
@@ -3031,7 +3050,7 @@ function garden(K, R) {
     for (const s of [-1, 1]) K.B(winG, 0.42, 1.25, 0.04, shut, wx + s * 1.1, 1.12, 5.17);
   }
   K.merge(winG, [], { vc: true });
-  R.add('ga_window', 'window', winG, {}, { say: 'the windows', labelAt: new THREE.Vector3(-3.5, 2.5, 5.1) });
+  R.add('ga_window', 'window', winG, {}, { say: 'the windows', labelAt: new THREE.Vector3(-3.5, 2.5, 5.1), focus: aimBox(1.7, 1.2, 0.08, -3.5, 1.14, 5.16) });
   const pl = K.G(r, 0.95, 1.85, 5.17); const plM = K.m('#2d3436', { r: 0.5, mt: 0.4 });
   K.B(pl, 0.06, 0.14, 0.04, plM, 0, 0.1, 0.01); K.B(pl, 0.16, 0.025, 0.16, plM, 0, 0, -0.09); K.C(pl, 0, 0.12, 0.07, plM, 0, 0.27, -0.09, 4);
   const plGlass = K.m('#fff3d6', { e: '#ffcf73', ei: 0, r: 0.2 }); K.B(pl, 0.12, 0.245, 0.12, plGlass, 0, 0.025, -0.09);
@@ -3056,12 +3075,18 @@ function garden(K, R) {
   const skyG = K.G(r); skyG.add(sky);
   R.add('ga_sky', 'sky', skyG, {}, { say: 'the sky', labelAt: V3(-2, 7, -14), aim: eng => { const c = eng.camera.position; return V3(c.x - Math.sin(eng.yaw) * 6, 7, c.z - Math.cos(eng.yaw) * 6); } });
   const sun = K.G(r, 17, 27, 10); const sunM = K.m('#fff6c4', { basic: true }); sunM.fog = false; K.S(sun, 2.2, sunM, 0, 0, 0);
-  R.add('ga_sun', 'sun', sun, {}, { say: 'the sun' });
+  R.add('ga_sun', 'sun', sun, {}, { say: 'the sun', aim: () => sun.getWorldPosition(V3(0, 0, 0)) });
   const cloudM = K.m('#fbfdff', { r: 1, e: '#ffffff', ei: 0.45 }); cloudM.fog = false;
   const clouds = K.G(r);
   for (const [cx, cy, cz, s] of [[-8, 10, -20, 1.2], [5, 12, -24, 1.5], [14, 9, -12, 1.0], [-15, 11, 2, 1.1]]) for (let i = 0; i < 5; i++) K.S(clouds, (1 + (i % 2) * 0.5) * s, cloudM, cx + (i - 2) * 1.3 * s, cy + (i % 2) * 0.5 * s, cz + (i % 3) * 0.4, 1, 0.7, 1, 12);
   K.merge(clouds);
-  R.add('ga_cloud', 'cloud', clouds, {}, { say: 'the clouds' });
+  // look up at the cloud nearest to where you are facing
+  const cloudAt = [[-8, 10, -20], [5, 12, -24], [14, 9, -12], [-15, 11, 2]];
+  R.add('ga_cloud', 'cloud', clouds, {}, { say: 'the clouds', aim: eng => {
+    const c = eng.camera.position; let best = null, bd = 9;
+    for (const [x, y, z] of cloudAt) { const a = Math.atan2(-(x - c.x), -(z - c.z)); const d = Math.abs((((a - eng.yaw) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI); if (d < bd) { bd = d; best = V3(x, y, z); } }
+    return best;
+  } });
   R.tick((dt, t) => { clouds.position.x = Math.sin(t * 0.03) * 4; });
   // grill on the patio edge
   const gr = K.G(r, 3.4, 0, 3.5); const grM = K.m('#1f1f1f', { r: 0.45, mt: 0.3, side: true });
@@ -3704,7 +3729,7 @@ function supermarket(K0, R) {
     K.B(lf, 1.18, 0.05, 0.04, frameM, 0.59, 0, 0); K.B(lf, 1.18, 0.05, 0.04, frameM, 0.59, 1.73, 0);
     K.B(lf, 0.05, 1.78, 0.04, frameM, 0.025, 0, 0); K.B(lf, 0.05, 1.78, 0.04, frameM, 1.155, 0, 0);
     K.B(lf, 0.025, 0.5, 0.04, chromeM, 1.08, 0.7, 0.04);
-    const gl = K.P(lf, 1.1, 1.7, glassM, 0.59, 0.89, 0.005); gl.castShadow = false;
+    const gl = K.P(lf, 1.1, 1.7, glassM, 0.59, 0.89, 0.005); gl.castShadow = false; gl.raycast = () => {}; // taps go through the glass to the products
     K.merge(lf, [gl]); pv.userData.keep = true; fDoors.push(pv);
   }
   done(dairy);
@@ -3754,7 +3779,7 @@ function supermarket(K0, R) {
   for (const s of [-1, 1]) { K.B(fz, 0.065, 0.4, 4.0, fzM, s * 0.49, 0.45, 0); K.B(fz, 1.05, 0.4, 0.065, fzM, 0, 0.45, s * 1.97); K.B(fz, 0.01, 0.06, 4.0, fzB, s * 0.53, 0.62, 0); K.B(fz, 1.07, 0.06, 0.01, fzB, 0, 0.62, s * 2.005); }
   K.B(fz, 0.92, 0.02, 3.86, K.m('#cfe8f8', { e: '#dff2ff', ei: 0.4 }), 0, 0.45, 0);
   const lid1 = K.G(fz, 0, 0.86, -0.98), lid2 = K.G(fz, 0, 0.87, 0.98);
-  for (const ld of [lid1, lid2]) { const gl = K.B(ld, 0.98, 0.012, 1.94, K.m('#dff1fb', { o: 0.22, r: 0.05 }), 0, 0, 0); gl.castShadow = false; K.B(ld, 1.0, 0.02, 0.04, frameM, 0, 0, 0.96); K.B(ld, 1.0, 0.02, 0.04, frameM, 0, 0, -0.96); K.merge(ld, [gl]); ld.userData.keep = true; }
+  for (const ld of [lid1, lid2]) { const gl = K.B(ld, 0.98, 0.012, 1.94, K.m('#dff1fb', { o: 0.22, r: 0.05 }), 0, 0, 0); gl.castShadow = false; gl.raycast = () => {}; K.B(ld, 1.0, 0.02, 0.04, frameM, 0, 0, 0.96); K.B(ld, 1.0, 0.02, 0.04, frameM, 0, 0, -0.96); K.merge(ld, [gl]); ld.userData.keep = true; }
   K.B(fz, 0.5, 0.3, 0.02, sign('frozen', 192, 128, '#2f6db5', '#ffffff', [['FROZEN', 40, 48], ['FOOD', 40, 92]], g => { g.strokeStyle = '#bfe3ff'; g.lineWidth = 3; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(170 + Math.cos(i * 1.05) * 14, 20 + Math.sin(i * 1.05) * 14); g.lineTo(170 - Math.cos(i * 1.05) * 14, 20 - Math.sin(i * 1.05) * 14); g.stroke(); } }), 0, 0.15, 2.02);
   done(fz);
   R.add('sm_freezer', 'freezer', fz, { open: { type: 'toggle', labels: ['Open the freezer', 'Close the freezer'], full: true, apply(v, o, eng, opts) { snd(eng, opts, 'drawer'); tw(eng, lid1.position, { z: v ? 0.9 : -0.98 }, 600, opts); } } }, { say: 'the freezer' });
@@ -4040,7 +4065,7 @@ function restaurant(K0, R) {
   K.B(ws, 0.46, 0.6, 0.025, frameM, 0, 1.05, 0);
   K.P(ws, 0.42, 0.56, sign('wait', 210, 280, '#fdf8ee', '#7b2f2a', [['PLEASE', 34, 58], ['WAIT TO BE', 32, 112], ['SEATED', 40, 164], ['Thank you!', 20, 232, 600]], g => { rect(g, 30, 196, 150, 3, '#c8a35a'); }), 0, 1.35, 0.014);
   done(ws);
-  R.add('rs_wait', 'wait-to-be-seated', ws, {}, { say: 'the sign', labelY: 1.75 });
+  R.add('rs_wait', 'wait-to-be-seated', ws, {}, { say: 'the sign', labelY: 1.75, front: V3(-0.45, 0.2, 1) }); // read from the entrance side, clear of the open entrance door
   const host = K.G(r, 3.0, 0, 4.55);
   K.B(host, 0.62, 1.04, 0.46, darkWood, 0, 0, 0);
   K.B(host, 0.5, 0.8, 0.01, panelM, 0, 0.12, 0.232);
@@ -5169,7 +5194,7 @@ function clothing(K0, R) {
   K.Bs(tm, 0.3, 0.002, 0.016, art('tape', '#fff3a0', (g, w, h) => { for (let i = 0; i < 30; i++) rect(g, i * 8, 0, 1, i % 2 ? 6 : 10, '#2b2b2b'); }, { w: 240, h: 16 }), 0.18, 0, 0.03);
   done(tm);
   R.add('cs_tape', 'tape-measure', tm, {}, { say: 'the tape measure', front: V3(0.2, 1, 0.6) });
-  const sc = K.G(r, -2.25, TT, -4.62, 0.6);
+  const sc = K.G(r, -1.88, TT, -4.99, 0.25); // at the back of the table between the tape measure and the pins, not under the pants
   for (const s of [-1, 1]) { const bl2 = K.Bs(sc, 0.15, 0.004, 0.016, silverM, 0.06, 0, 0); bl2.rotation.y = s * 0.12; const hd = K.T(sc, 0.025, 0.007, M('#d6312a', { r: 0.4 }), -0.05, 0.005, s * 0.025, PI * 2, PI / 2, 0); hd.scale.set(1, 1.4, 1); }
   done(sc);
   R.add('cs_scissors', 'scissors', sc, {}, { say: 'the scissors', front: V3(0.2, 1, 0.5) });
@@ -5901,7 +5926,9 @@ function park(K0, R) {
     for (let k = 0; k <= 4; k++) { const x = x0 + (x1 - x0) * k / 4; K.Bs(fence, 0.07, 1.4, 0.07, ironM, x, 0, 9); K.S(fence, 0.05, ironM, x, 1.45, 9, 1, 1, 1, 8); }
   }
   done(fence);
-  R.add('pk_fence', 'fence', fence, {}, { say: 'the fence', labelAt: V3(-4.6, 1.35, 9) });
+  // aim at a stretch of the fence: the middle of the whole line is the open gate, which shows the park behind it
+  const fenceAim = K.B(r, 2.4, 1.3, 0.1, ironM, -4.6, 0, 9); fenceAim.visible = false; fenceAim.castShadow = false;
+  R.add('pk_fence', 'fence', fence, {}, { say: 'the fence', labelAt: V3(-4.6, 1.35, 9), focus: fenceAim });
   const gateG = K.G(r);
   const leaf = sx => {
     const pv = K.G(gateG, sx * 1.45, 0, 9), n = 10;
