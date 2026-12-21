@@ -405,7 +405,8 @@ export class Engine {
   act(id, key, val, opts = {}) {
     const o = this.obj(id); if (!o) return false;
     const a = o.acts?.[key]; if (!a) return false;
-    if (a.needs && !a.needs(o, this)) { this.emit('blocked', { id, key, reason: a.needsMsg }); return false; }
+    // a mission's setup puts things back where they belong without the learner's rules (no "it's closed" message)
+    if (a.needs && !opts.setup && !a.needs(o, this)) { this.emit('blocked', { id, key, reason: a.needsMsg }); return false; }
     // an action on the glowing object changes its real materials, not the glow's copies
     const lit = this.highlight === o;
     if (a.type === 'toggle') {
@@ -427,7 +428,7 @@ export class Engine {
   setStates(map) {
     for (const [id, st] of Object.entries(map || {})) for (const [k, v] of Object.entries(st)) {
       const o = this.obj(id); if (!o?.acts?.[k]) continue;
-      if (o.acts[k].type === 'toggle') this.act(id, k, v, { quiet: true, instant: true, force: true });
+      if (o.acts[k].type === 'toggle') this.act(id, k, v, { quiet: true, instant: true, force: true, setup: true });
       else if (o.acts[k].reset) o.acts[k].reset(o, this);
     }
   }
@@ -710,6 +711,7 @@ export class Engine {
     r.setPixelRatio(2); r.setSize(size, size, false);
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
     const st = stageRoom(r, roomId);
+    await Promise.race([st.room.ready, new Promise(res => setTimeout(res, 4000))]);
     const FOV = 30;
     const cam = new THREE.PerspectiveCamera(FOV, 1, 0.01, 100);
     const out = {};
@@ -752,6 +754,7 @@ export class Engine {
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
     const st = stageRoom(r, roomId);
+    await Promise.race([st.room.ready, new Promise(res => setTimeout(res, 4000))]);
     const o = st.room.objects.find(x => x.id === objId);
     const f = o && isolate(st.scene, o);
     if (!f?.box || f.box.isEmpty()) { f?.restore(); st.dispose(); r.dispose(); r.forceContextLoss?.(); canvas.remove(); return null; }

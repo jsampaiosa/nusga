@@ -1,6 +1,6 @@
 # Immersive English 4D
 
-App de inglês por imersão: uma casa em 3D com 8 cômodos, um supermercado, um restaurante, uma loja de roupas, um parque e uma brinquedoteca (13 ambientes), 1021 objetos tocáveis, 953 palavras em 4 níveis, repetição
+App de inglês por imersão: uma casa em 3D com 8 cômodos, um supermercado, um restaurante, uma loja de roupas, um parque e uma brinquedoteca (13 ambientes), 1027 objetos tocáveis, 959 palavras em 4 níveis, repetição
 espaçada em 4 etapas (reconhecer, compreender, produzir, falar), missões em inglês, tutor com IA,
 modo assistido (com português) e imersão total (só inglês). Feito para celular (iPhone primeiro).
 
@@ -16,7 +16,7 @@ modo assistido (com português) e imersão total (só inglês). Feito para celul
 
 | Recurso | Situação |
 |---|---|
-| 13 ambientes 3D (8 cômodos e, em "Fora de casa", o supermercado, o restaurante, a loja de roupas, o parque e a brinquedoteca), 1021 objetos tocáveis (de 52 a 69 por cômodo, 117 no supermercado, 110 no restaurante, 112 na loja de roupas, 95 no parque e 108 na brinquedoteca, incluindo chão, parede, teto, rodapé, tomada, maçaneta e batente), portas, gavetas, armários, aparelhos, luzes, animações | Funciona em qualquer navegador com WebGL. Qualidade gráfica (Ajustes): **Cinema** é o padrão — resolução nativa da tela (até 2,5×), bordas suavizadas, objetos com quinas arredondadas, sombras suaves, reflexos e oclusão de ambiente (sombras de contato nos cantos e embaixo dos objetos). Se o aparelho não mantiver 40 fps, o app desliga primeiro o efeito cinema e depois reduz a resolução, sozinho. Alta, Equilibrada e Leve ficam disponíveis para aparelhos mais fracos ou para economizar bateria. |
+| 13 ambientes 3D (8 cômodos e, em "Fora de casa", o supermercado, o restaurante, a loja de roupas, o parque e a brinquedoteca), 1027 objetos tocáveis (de 52 a 75 por cômodo, 117 no supermercado, 110 no restaurante, 112 na loja de roupas, 95 no parque e 108 na brinquedoteca, incluindo chão, parede, teto, rodapé, tomada, maçaneta e batente), portas, gavetas, armários, aparelhos, luzes, animações | Funciona em qualquer navegador com WebGL. Qualidade gráfica (Ajustes): **Cinema** é o padrão — resolução nativa da tela (até 2,5×), bordas suavizadas, objetos com quinas arredondadas, sombras suaves, reflexos e oclusão de ambiente (sombras de contato nos cantos e embaixo dos objetos). Se o aparelho não mantiver 40 fps, o app desliga primeiro o efeito cinema e depois reduz a resolução, sozinho. Alta, Equilibrada e Leve ficam disponíveis para aparelhos mais fracos ou para economizar bateria. |
 | Fora de casa: supermercado | 105 palavras novas (hortifrúti, padaria, laticínios, frios, congelados, corredores, caixa e pagamento, expressões como *rip-off* e *go bananas*), 117 objetos e 2 missões ("A lista de compras" e "Fresquinho e congelado"). As embalagens têm desenhos, não palavras, para a figura não entregar a resposta. O nome de um produto de prateleira só aparece quando ele é visto de frente (não atravessa a gôndola). |
 | Fora de casa: restaurante | 91 palavras novas (pratos, sobremesas, bebidas, mesa posta, cadeirinha e giz de cera das crianças, pedir, pagar a conta e a gorjeta, expressões como *split the bill*, *on the house*, *piece of cake* e *I could eat a horse*), 110 objetos e 2 missões ("Pedindo o almoço": porta, cardápio, pedido, guardanapo, jarra, conta e gorjeta; "Hora da sobremesa": cadeirinha, vitrine de doces, chantili, refil e embalagem para viagem). Palavras que já existiam em outro lugar (*chips*, *box*, *sugar*, *chicken*) não foram repetidas. |
 | Fora de casa: loja de roupas | 90 palavras novas (roupas de adulto e de bebê, sapatos, acessórios e bijuterias, tecidos e estampas, partes da roupa como *sleeve*, *cuff*, *collar*, *hem* e *zipper*, provador, troca e devolução, verbos como *try on*, *fit* e *go with*, expressões como *fit like a glove*, *tighten your belt* e *dressed to the nines*), 112 objetos e 2 missões ("Provando roupas": porta, tamanho, vestido, cortina e provador, espelho, cartão e sacola; "Pronto para o inverno": touca, luvas, zíper, cordão, cadarço, palmilhas, troca e fita de presente). As partes da jaqueta jeans e da calça de moletom (manga, punho, gola, bolso, botões, cós, cordão) são tocáveis uma a uma. Palavras que já existiam em outro cômodo (*jeans*, *sneakers*, *socks*, *pajamas*, *coat*, *cap*, *hanger*, *out of stock*) não foram repetidas: os objetos da loja levam a elas. |
@@ -49,6 +49,7 @@ js/srs.js             repetição espaçada (funções puras, com testes)
 js/scoring.js         correção de digitação, frases e fala (funções puras, com testes)
 js/engine.js          motor 3D: câmera em primeira pessoa por toque, seleção, animações, miniaturas
 js/models.js          os 13 ambientes e seus objetos (geometria procedural, sem arquivos 3D)
+assets/tex/           fotos usadas como textura na cozinha (madeira, mármore da bancada, piso); créditos abaixo
 js/rooms.js           dados dos ambientes e missões
 js/tutor.js           tutor (Claude `sample` ou API com chave própria)
 js/speech.js          voz (TTS) e reconhecimento de fala, com as alternativas
@@ -58,10 +59,22 @@ js/game.js            XP, níveis, sequência, medalhas, desafios diários e met
 js/i18n.js            textos da interface (pt / en)
 js/help.js            ajuda de cada tela e guia "Como funciona" (pt / en)
 js/plan.js            plano de hoje: os 4 passos e a ordem dos cômodos (sem DOM, testado)
-data/vocab.json       as 953 palavras (gerado de tools/vocab_source.txt)
+data/vocab.json       as 959 palavras (gerado de tools/vocab_source.txt)
 data/objects.json     objeto 3D → palavra (usado fora dos ambientes)
 vendor/anthropic.min.js  SDK oficial da Anthropic (@anthropic-ai/sdk 1.21.0, empacotado com esbuild), só para o tutor fora do Claude
 ```
+
+### Texturas fotográficas
+
+A cozinha usa três fotos como textura, todas em domínio público (CC0, sem exigência de crédito; o crédito
+fica aqui por transparência). Elas foram reduzidas e comprimidas para o celular:
+
+- `assets/tex/oak.jpg`: carvalho, "White Oak Veneer", Poly Haven (polyhaven.com), CC0.
+- `assets/tex/marble.jpg`: mármore branco da bancada, "Marble005", ambientCG (ambientcg.com), CC0.
+- `assets/tex/floor.jpg`: piso de mármore cinza, "Marble012", ambientCG (ambientcg.com), CC0, com as juntas desenhadas.
+
+Enquanto a foto não chega, a superfície aparece na cor média dela (nada fica preto); as miniaturas
+esperam as fotos por até 4 segundos.
 
 ### Repetição espaçada
 
