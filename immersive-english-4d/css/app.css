@@ -230,6 +230,8 @@ mark{background:color-mix(in srgb,var(--sun) 55%,transparent);color:inherit;bord
 .verdict.ok{color:var(--ok)}.verdict.bad{color:var(--bad)}
 .confusion{font-size:15px}
 .model{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:17px;font-weight:700}
+.diff{font-weight:600}.diff s{color:var(--bad);text-decoration-thickness:2px}.diff b{color:var(--ok);font-weight:900}.diff s.mv{text-decoration-style:dashed}.diff b.mv{text-decoration:underline dashed}
+.claims li{display:block}.claims small{display:block;color:var(--muted)}
 .lbl{font-size:12px;font-weight:900;color:var(--muted);text-transform:none;background:var(--card);border-radius:6px;padding:2px 7px}
 .ex-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;padding-top:6px}
 .ex-actions .btn.primary{min-width:120px}

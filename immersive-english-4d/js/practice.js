@@ -19,6 +19,19 @@ const mask = a => a.split(' ').map((wd, k) => wd.split('').map((c, i) => (k === 
 const STAGE_KEY = { rec: 'stage_rec', comp: 'stage_comp', prod: 'stage_prod', speak: 'stage_speak' };
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
+// The person's sentence with the differences marked: extra or wrong words struck out, missing or right words in bold.
+function diffView(ops) {
+  const out = [];
+  for (const o of ops) {
+    if (out.length) out.push(' ');
+    if (o.op === 'eq') out.push(out.length ? o.a : o.a.charAt(0).toUpperCase() + o.a.slice(1));
+    else if (o.op === 'sub') out.push(h('s', null, o.a), ' ', h('b', null, o.m));
+    else if (o.op === 'ins') out.push(h('s', { class: o.moved ? 'mv' : null }, o.a));
+    else out.push(h('b', { class: o.moved ? 'mv' : null }, o.m));
+  }
+  return out;
+}
+
 export class Practice {
   // ctx: { store, words, wordsById, objW, imm(), showPt(), engine, roomId, thumbs(room, ids), tutor, commit(r), logError(c), onExit(sum), onCompact(bool) }
   constructor(host, ctx) {
@@ -62,6 +75,7 @@ export class Practice {
   }
 
   destroy() {
+    this.flush();
     this.pickHandler = null; stopListening(); stopSpeaking();
     this.cleanup.forEach(f => f()); this.cleanup = [];
     this.ctx.engine?.select(null);
@@ -188,16 +202,19 @@ export class Practice {
       default: return this.speakEx(it);
     }
   }
-  next() { stopSpeaking(); this.i++; this.show(); }
-  exit() { const s = this.sum(); this.destroy(); this.ctx.onExit?.(s); }
+  next() { this.flush(); stopSpeaking(); this.i++; this.show(); }
+  exit() { this.flush(); const s = this.sum(); this.destroy(); this.ctx.onExit?.(s); }
   sum() { const ok = this.results.filter(r => r.grade > 1).length; return { total: this.results.length, ok, xp: this.ctx.store.s.profile.xp - this.xp0, missed: [...new Set(this.results.filter(r => r.grade === 1).map(r => r.w))] }; }
 
-  record(it, grade, extra = {}) {
+  // An answer that can still be re-graded (the "my sentence is right too" button) is kept here and
+  // recorded when the person moves on or leaves.
+  flush() { const p = this.pending; if (!p) return; this.pending = null; this.record(p.it, p.grade, p.extra, true); }
+  record(it, grade, extra = {}, quiet = false) {
     const ms = Math.round(performance.now() - this.t0);
     const res = { w: it.w, stage: it.stage, grade, ms, ...extra };
     this.results.push(res);
     this.ctx.commit({ word: it.w, stage: it.stage, grade, ms, hints: extra.hints || 0, confusedWith: extra.confusedWith || null, ctxIndex: extra.ctxIndex, first: !!it.first });
-    sound.one(grade > 1 ? 'success' : 'error');
+    if (!quiet) sound.one(grade > 1 ? 'success' : 'error');
     // automatic error review: a missed item comes back once at the end of this session
     if (grade === 1 && !this.retried.has(it.w.id)) { this.retried.add(it.w.id); this.items.push({ w: it.w, stage: it.stage === 'comp' ? 'comp' : 'rec', retry: true }); }
   }
@@ -492,23 +509,38 @@ export class Practice {
       const val = input.value.trim();
       if (!val) { this.needAnswer(input, 'typeFirstProd'); return; }
       this.onEnter = null;
-      const r = checkSentence(val, w, models);
+      const r = checkSentence(val, w, models, { free: imm });
       const ms = performance.now() - this.t0;
       let grade;
       if (r.verdict === 'exact') grade = gradeAttempt({ correct: true, hints, ms, stage: 'prod', length: en.length / 5 });
-      else if (r.verdict === 'close') grade = r.sim >= 75 && !hints ? 3 : 2;
-      else if (r.verdict === 'own') grade = 2;
+      else if (r.verdict === 'close' || r.verdict === 'own') grade = 2;
       else grade = 1;
-      this.record(it, grade, { hints, ctxIndex: ci });
-      const vkey = { exact: 'v_exact', close: 'v_close', own: 'v_own', 'missing-word': 'v_missing', short: 'v_short' }[r.verdict];
+      this.pending = { it, grade, extra: { hints, ctxIndex: ci } };
+      sound.one(grade > 1 ? 'success' : 'error');
+      const vkey = r.verdict === 'wrong' ? { order: 'v_order', repeat: 'v_repeat', 'missing-word': 'v_missing', short: 'v_short' }[r.reason] || 'v_wrong' : 'v_' + r.verdict;
       const model = r.model || en;
-      fill(this.fb, 
-        h('p', { class: 'verdict ' + (grade > 1 ? 'ok' : 'bad') }, t(vkey), r.verdict === 'missing-word' ? h('b', { lang: 'en' }, ' ' + w.en) : null),
+      const verdict = h('p', { class: 'verdict ' + (grade > 1 ? 'ok' : 'bad') }, t(vkey), r.reason === 'missing-word' ? h('b', { lang: 'en' }, ' ' + w.en) : null);
+      const marks = (r.ops || []).filter(o => o.op !== 'eq').length;
+      const showDiff = r.ops && marks && (r.verdict === 'close' || (r.verdict === 'wrong' && ['many', 'missing-word'].includes(r.reason) && marks <= 5));
+      fill(this.fb,
+        verdict,
+        showDiff ? h('p', { class: 'model diff' }, h('span', { class: 'lbl' }, t('yourSentence')), h('span', { lang: 'en' }, diffView(r.ops))) : null,
         h('p', { class: 'model' }, h('span', { class: 'lbl' }, t('model')), h('span', { lang: 'en' }, model), ' ', this.audio(model)),
         !imm ? h('p', { class: 'pt' }, ptS) : null);
       input.setAttribute('disabled', '');
       const acts = [this.nextBtn()];
       if (this.ctx.tutor?.provider()) acts.unshift(h('button', { class: 'btn', onclick: e => this.askTutor(e.currentTarget, w, imm ? w.def : ptS, val) }, icon('chat'), t('askTutor')));
+      // A right sentence in other words: the person says so; it counts as "almost" (never full marks)
+      // and is saved so it can be added as an accepted answer.
+      if (r.verdict === 'close' || (r.verdict === 'wrong' && !['repeat', 'short'].includes(r.reason))) {
+        acts.unshift(h('button', { class: 'btn ghost claim', onclick: e => {
+          e.currentTarget.remove();
+          if (this.pending && this.pending.it === it && this.pending.grade < 2) this.pending.grade = 2;
+          this.ctx.store?.change?.(s => { s.claims = [...(s.claims || []), { t: Date.now(), id: w.id, model, you: val, v: r.verdict }].slice(-40); });
+          verdict.className = 'verdict ok';
+          this.fb.append(h('p', { class: 'muted small' }, t(r.reason === 'missing-word' ? 'claimDoneWord' : 'claimDone'), r.reason === 'missing-word' ? h('b', { lang: 'en' }, ' ' + w.en) : null));
+        } }, t('claimRight')));
+      }
       this.setActions(...acts);
       speak(model);
     };

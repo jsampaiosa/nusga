@@ -70,14 +70,16 @@ async function driveSession(p, max = 60) {
       const w = it?.w;
       return { kind: document.querySelector('.know') ? 'know' : document.querySelector('.intro') ? 'intro' : document.querySelector('.pics') ? 'pics' : document.querySelector('.mic') ? 'mic'
         : document.querySelector('.ex.compact') ? 'tap' : document.querySelector('textarea.answer') ? 'prod' : document.querySelector('.say') ? 'kbspeak' : document.querySelector('input.answer') ? 'type' : 'other',
-        en: w?.en, id: w?.id, obj: w?.obj, ex: w?.ex?.map(e => e[0]), stage: it?.stage };
+        en: w?.en, id: w?.id, obj: w?.obj, ex: w?.ex?.map(e => e[0]), stage: it?.stage,
+        // Produce asks for one example (shown in Portuguese): answer with that one
+        prodEn: (() => { const pt = document.querySelector('.prompt-pt')?.textContent; const e = w?.ex?.find(x => x[1] === pt); return e ? e[0] : w?.ex?.[0]?.[0]; })() };
     });
     if (st.kind === 'done' || st.kind === 'none') return seen;
     seen[st.kind] = (seen[st.kind] || 0) + 1;
     if (st.kind === 'know') { await p.click('.answer-tools .btn'); continue; }
     if (st.kind === 'intro') { await p.click('.ex-actions .btn.primary'); continue; }
     if (st.kind === 'type') { await p.fill('input.answer', st.en); await p.click('.answer-row .btn.primary'); }
-    else if (st.kind === 'prod') { await p.fill('textarea.answer', st.ex[0]); await p.click('.answer-row .btn.primary'); }
+    else if (st.kind === 'prod') { await p.fill('textarea.answer', st.prodEn); await p.click('.answer-row .btn.primary'); }
     else if (st.kind === 'pics') { await p.waitForSelector('.pic-opt img', { timeout: 15000 }).catch(() => {}); await p.click(`.pic-opt[data-id="${st.id}"]`); }
     else if (st.kind === 'tap') { await p.evaluate(obj => window.__ie4d.session.handlePick(obj), st.obj); }
     else if (st.kind === 'mic') { await p.click('.mic'); await p.waitForSelector('.speech-result .verdict', { timeout: 8000 }); }

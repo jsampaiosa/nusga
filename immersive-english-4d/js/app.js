@@ -581,9 +581,24 @@ function viewProgress(v) {
     catRows.length ? h('div', { class: 'bars' }, catRows.map(([c, n]) => h('div', { class: 'brow' }, h('span', null, c), h('i', { class: 'meter' }, h('i', { style: { width: (n / maxCat) * 100 + '%' } })), h('small', null, String(n)))))
       : h('p', { class: 'muted' }, L('As correções do tutor aparecem aqui, agrupadas por tipo de erro.', "The tutor's corrections show up here, grouped by type of mistake.")),
     s.errors.length ? h('ul', { class: 'corr' }, s.errors.slice(-6).reverse().map(e => h('li', null, h('s', { lang: 'en' }, e.you), ' → ', h('b', { lang: 'en' }, e.better), ' ', audioPair(e.better), h('small', null, imm() ? (e.why_en || e.why) : (e.why_pt || e.why))))) : null,
+    (s.claims || []).length ? claimsBlock(s.claims) : null,
     h('h2', null, t('confusions')),
     conf.length ? h('ul', { class: 'corr' }, conf.slice(0, 8).map(([a, b, n]) => h('li', null, h('b', { lang: 'en' }, a.en), imm() ? '' : ` (${a.pt})`, ' ≠ ', h('b', { lang: 'en' }, b.en), imm() ? '' : ` (${b.pt})`, h('small', null, ` ×${n}`))))
       : h('p', { class: 'muted' }, L('Nenhuma confusão registrada ainda.', 'No mix-ups recorded yet.'))));
+}
+// Sentences marked "right too" in Produce: listed so they can be sent for review and become accepted answers.
+function claimsBlock(list) {
+  const text = list.map(c => `${byId[c.id]?.en || c.id} | ${L('modelo', 'model')}: ${c.model} | ${L('minha frase', 'mine')}: ${c.you}`).join('\n');
+  const box = h('div');
+  const copy = h('button', { class: 'btn ghost', onclick: async () => {
+    try { await navigator.clipboard.writeText(text); notify(t('copied')); }
+    catch { const ta = h('textarea', { class: 'answer', rows: 6, readonly: true }); ta.value = text; fill(box, ta); ta.select(); }
+  } }, t('copyList'));
+  return h('div', null,
+    h('h2', null, t('claimsTitle')),
+    h('p', { class: 'muted small' }, t('claimsHint')),
+    h('ul', { class: 'corr claims' }, list.slice(-8).reverse().map(c => h('li', null, h('b', { lang: 'en' }, c.you), h('small', null, `${byId[c.id]?.en || ''} · ${t('model')}: `, h('span', { lang: 'en' }, c.model))))),
+    copy, box);
 }
 function skillBar(label, v, cls = '') {
   return h('div', { class: 'brow ' + cls }, h('span', null, label), h('i', { class: 'meter' }, h('i', { style: { width: v + '%' } })), h('small', null, v + '%'));

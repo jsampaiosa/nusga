@@ -77,13 +77,48 @@ test('scoreSpeech: perfect, partial, alternatives, clarity and pace', () => {
   assert.equal(sc.scoreSpeech('bowl', { text: '' }).verdict, 'none');
 });
 
-test('checkSentence: exact, close, own sentence, missing word', () => {
+test('checkSentence: exact, close, own sentence (free mode only), missing word', () => {
   const w = vocab.find(x => x.id === 'refrigerator');
   const models = w.ex.map(e => e[0]);
   assert.equal(sc.checkSentence('Put the milk in the refrigerator', w, models).verdict, 'exact');
-  assert.equal(sc.checkSentence('Please put the milk in the fridge', w, models).ok, true);
-  assert.equal(sc.checkSentence('My fridge is very old and noisy', w, models).verdict, 'own');
-  assert.equal(sc.checkSentence('Put the milk on the table', w, models).verdict, 'missing-word');
+  assert.equal(sc.checkSentence('Please put the milk in the fridge', w, models).verdict, 'close');
+  assert.equal(sc.checkSentence('My fridge is very old and noisy', w, models, { free: true }).verdict, 'own');
+  assert.equal(sc.checkSentence('My fridge is very old and noisy', w, models).verdict, 'wrong');
+  const r = sc.checkSentence('Put the milk on the table', w, models);
+  assert.equal(r.verdict, 'wrong'); assert.equal(r.reason, 'missing-word');
+});
+
+test('checkSentence: word order, small mistakes and repetition (audit cases)', () => {
+  const dinner = { en: 'dinner', alt: [] }, bed = { en: 'bed', alt: [] }, M = ['Dinner is on the table!'], B = ["I'm going to bed."];
+  const v = (a, w, m, o) => { const r = sc.checkSentence(a, w, m, o); return r.verdict + (r.reason ? '/' + r.reason : ''); };
+  assert.equal(v('table the on is dinner', dinner, M), 'wrong/order');
+  assert.equal(v('Dinner is in the table', dinner, M), 'close');
+  assert.equal(v('The dinner are on table', dinner, M), 'wrong/many');
+  assert.equal(v('bed bed bed', bed, B), 'wrong/repeat');
+  assert.equal(v('bed bed bed', bed, B, { free: true }), 'wrong/repeat');
+  assert.equal(v('I go to the bed yesterday', bed, B), 'wrong/many');
+  assert.equal(v('bed', bed, B), 'wrong/short');
+  // contractions, with or without the apostrophe, and "dinner's" = "dinner is"
+  assert.equal(v('I am going to bed', bed, B), 'exact');
+  assert.equal(v('im going to bed', bed, B), 'exact');
+  assert.equal(v("Dinner's on the table", dinner, M), 'exact');
+  // one misspelling, a moved particle, the past tense of the right verb: almost
+  assert.equal(v('Dinner is on the tabel', dinner, M), 'close');
+  assert.equal(v('Can you turn down the TV?', { en: 'turn down', alt: [] }, ['Can you turn the TV down?']), 'close');
+  assert.equal(v('We run out of coffee.', { en: 'run out of', alt: [] }, ['We ran out of coffee.']), 'close');
+  // the marked-up answer: what to strike and what to add
+  const ops = sc.checkSentence('Dinner is in the table', dinner, M).ops.filter(o => o.op !== 'eq');
+  assert.deepEqual(ops.map(o => [o.op, o.a, o.m]), [['sub', 'in', 'on']]);
+  // the shown answer keeps what was typed (fridge), even though it counts as the word
+  const fr = vocab.find(x => x.id === 'refrigerator');
+  assert.ok(sc.checkSentence('Please put the milk in the fridge', fr, fr.ex.map(e => e[0])).ops.some(o => o.op === 'eq' && o.a === 'fridge'));
+});
+
+test('checkSentence: every example sentence matches itself, with or without punctuation and capitals', () => {
+  for (const w of vocab) for (const [en] of w.ex) {
+    assert.equal(sc.checkSentence(en, w, [en]).verdict, 'exact', en);
+    assert.equal(sc.checkSentence(en.toLowerCase().replace(/[.!?,]/g, ''), w, [en]).verdict, 'exact', en);
+  }
 });
 
 test('pronunciation tips pick relevant rules', () => {

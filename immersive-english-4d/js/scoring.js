@@ -130,37 +130,201 @@ export function pronunciationTips(words, lang = 'pt', max = 2) {
   return out;
 }
 
-// Production (writing a sentence). Offline check: target word present + closeness to a model answer.
-// This is a heuristic; the AI tutor gives real feedback when available.
-export function checkSentence(answer, word, models) {
-  const A = tokens(answer);
-  if (A.length === 0) return { verdict: 'empty' };
-  const forms = [word.en, ...(word.alt || [])].map(f => tokens(f));
-  const joined = ' ' + A.join(' ') + ' ';
-  const hasWord = forms.some(f => {
-    const p = ' ' + f.join(' ') + ' ';
-    if (joined.includes(p)) return true;
-    // allow inflected head word (eggs/egg, folded/fold, woke up)
-    return f.length === 1 ? A.some(a => a.startsWith(f[0].slice(0, Math.max(3, f[0].length - 1)))) : false;
-  });
-  let best = null;
-  for (const m of models) {
-    const M = tokens(m);
-    const setM = new Set(M), setA = new Set(A);
-    const inter = [...setA].filter(x => setM.has(x)).length;
-    const overlap = inter / Math.max(setM.size, setA.size);
-    const editSim = 1 - lev(A.join(' '), M.join(' ')) / Math.max(A.join(' ').length, M.join(' ').length);
-    const sim = Math.max(overlap, editSim);
-    if (!best || sim > best.sim) best = { model: m, sim };
+// ---------- Production (writing a sentence) ----------
+// Word-by-word comparison with the model answer, in order. Contractions count as the full form
+// (I'm = I am, don't = do not, dinner's = dinner is). Each difference is classed as:
+//   small: articles, prepositions, auxiliaries, pronouns, plural or tense of the same word
+//   typo:  a misspelling of the right word
+//   big:   a different word
+// Verdicts: exact (no difference), close (target word used, at most 2 small/typo differences, one more in
+// sentences of 8+ words, or a single different word), wrong (anything else, with a reason), and in free
+// mode (immersion) own: a sentence of the learner's own with the target word, which offline cannot be
+// checked for grammar.
+const SMALL = new Set(('a an the some any this that these those my your his her its our their it them him me us you we they i he she ' +
+  'in on at to of for with by from into onto off out up down over under about after before near next than and or but so ' +
+  'is are am was were be been being do does did have has had will would can could should must not no there here').split(' '));
+const DET = new Set('a an the some any this that these those my your his her its our their'.split(' '));
+const IRREG = {
+  be: 'is are am was were been being', do: 'does did done doing', have: 'has had having', go: 'goes went gone going',
+  get: 'got gotten', take: 'took taken', make: 'made', come: 'came', run: 'ran', throw: 'threw thrown', hang: 'hung',
+  sit: 'sat', stand: 'stood', give: 'gave given', fall: 'fell fallen', sweep: 'swept', sleep: 'slept', buy: 'bought',
+  bring: 'brought', eat: 'ate eaten', drink: 'drank drunk', hold: 'held', lie: 'lay lain lying', feed: 'fed', leave: 'left',
+  find: 'found', break: 'broke broken', wear: 'wore worn', tear: 'tore torn', blow: 'blew blown', see: 'saw seen',
+  write: 'wrote written', ride: 'rode ridden', shake: 'shook shaken', wake: 'woke woken', fly: 'flew flown',
+  grow: 'grew grown', know: 'knew known', drive: 'drove driven', swim: 'swam swum', sing: 'sang sung', ring: 'rang rung',
+  begin: 'began begun', choose: 'chose chosen', forget: 'forgot forgotten', freeze: 'froze frozen', hide: 'hid hidden',
+  bite: 'bit bitten', dig: 'dug', spin: 'spun', stick: 'stuck', swing: 'swung', teach: 'taught', catch: 'caught',
+  think: 'thought', fight: 'fought', keep: 'kept', feel: 'felt', meet: 'met', send: 'sent', spend: 'spent', build: 'built',
+  lose: 'lost', pay: 'paid', say: 'said', tell: 'told', sell: 'sold', hear: 'heard', mean: 'meant', light: 'lit',
+  slide: 'slid', shoot: 'shot', lead: 'led', bend: 'bent', lend: 'lent', burn: 'burnt', spill: 'spilt', smell: 'smelt',
+};
+const LEMMA = {};
+for (const [base, forms] of Object.entries(IRREG)) { LEMMA[base] = base; for (const f of forms.split(' ')) LEMMA[f] = LEMMA[f] || base; }
+const BARE = [ // contractions typed without the apostrophe (common on phone keyboards)
+  [/\bim\b/g, 'i am'], [/\bive\b/g, 'i have'], [/\bdont\b/g, 'do not'], [/\bdoesnt\b/g, 'does not'], [/\bdidnt\b/g, 'did not'],
+  [/\bcant\b/g, 'can not'], [/\bisnt\b/g, 'is not'], [/\barent\b/g, 'are not'], [/\bwasnt\b/g, 'was not'], [/\bwerent\b/g, 'were not'],
+  [/\bwont\b/g, 'will not'], [/\bshouldnt\b/g, 'should not'], [/\bcouldnt\b/g, 'could not'], [/\bwouldnt\b/g, 'would not'],
+  [/\bhavent\b/g, 'have not'], [/\bhasnt\b/g, 'has not'], [/\byoure\b/g, 'you are'], [/\btheyre\b/g, 'they are'],
+  [/\bthats\b/g, 'that is'], [/\bwhats\b/g, 'what is'], [/\btheres\b/g, 'there is'], [/\bwheres\b/g, 'where is'],
+];
+export function sentTokens(s) {
+  let t = String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  t = t.replace(/[’‘`´]/g, "'").replace(/[“”]/g, '"');
+  for (const [re, rep] of CONTRACTIONS) t = t.replace(re, rep);
+  t = t.replace(/\b(\w+)n't\b/g, '$1 not').replace(/'re\b/g, ' are').replace(/'ve\b/g, ' have').replace(/'ll\b/g, ' will').replace(/'d\b/g, ' would');
+  for (const [re, rep] of BARE) t = t.replace(re, rep);
+  t = t.replace(/(\d+)/g, m => NUMBERS[m] || m);
+  t = t.replace(/[^a-z0-9' -]+/g, ' ').replace(/-/g, ' ');
+  return t.split(/\s+/).map(x => x.replace(/^'+|'+$/g, '')).filter(Boolean);
+}
+const bare = x => x.replace(/'/g, '');
+const same = (a, b) => a === b || bare(a) === bare(b);
+// possible base forms of a word: plates -> plate, baked -> bake, running -> run, went -> go
+function stems(x) {
+  x = bare(x);
+  const out = new Set([x]);
+  if (LEMMA[x]) out.add(LEMMA[x]);
+  const add = b => { if (b.length >= 2) { out.add(b); if (/([b-df-hj-np-tv-z])\1$/.test(b)) out.add(b.slice(0, -1)); } };
+  if (/ies$/.test(x)) out.add(x.slice(0, -3) + 'y');
+  if (/ied$/.test(x)) out.add(x.slice(0, -3) + 'y');
+  if (/ing$/.test(x)) { add(x.slice(0, -3)); out.add(x.slice(0, -3) + 'e'); }
+  if (/ed$/.test(x)) { add(x.slice(0, -2)); out.add(x.slice(0, -1)); }
+  if (/es$/.test(x)) out.add(x.slice(0, -2));
+  if (/[^s]s$/.test(x)) out.add(x.slice(0, -1));
+  return out;
+}
+const sameLemma = (a, b) => { const sa = stems(a); for (const t of stems(b)) if (sa.has(t)) return true; return false; };
+// how one answer word relates to one model word: same | typo | inflection | small | big
+function relate(a, m) {
+  if (same(a, m)) return 'same';
+  if (SMALL.has(bare(a)) && SMALL.has(bare(m))) return 'small';
+  if (sameLemma(a, m)) return 'small';             // plate/plates, go/went, wash/washed
+  if (bare(a).length >= 4 && bare(m).length >= 4 && (lev(bare(a), bare(m)) <= typoLimit(bare(m).length) || swapped(bare(a), bare(m)))) return 'typo';
+  return 'big';
+}
+// two letters swapped next to each other ("tabel" for "table")
+const swapped = (a, b) => {
+  if (a.length !== b.length) return false;
+  const d = []; for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) d.push(k);
+  return d.length === 2 && d[1] === d[0] + 1 && a[d[0]] === b[d[1]] && a[d[1]] === b[d[0]];
+};
+const COST = { same: 0, typo: 0.4, small: 0.6, big: 1 };
+const isBe = x => x === 'is' || x === 'has';
+
+// Align answer A with model M; returns the list of operations, model order.
+// D = what to show for each answer word (defaults to A).
+export function alignSentence(A, M, D0 = A) {
+  const n = A.length, m = M.length, D = [], B = [];
+  for (let i = 0; i <= n; i++) { D[i] = new Array(m + 1).fill(Infinity); B[i] = new Array(m + 1); }
+  D[0][0] = 0;
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) {
+    const d = D[i][j]; if (d === Infinity) continue;
+    const go = (ii, jj, c, op) => { if (d + c < D[ii][jj] - 1e-9) { D[ii][jj] = d + c; B[ii][jj] = { i, j, op }; } };
+    if (i < n && j < m) { const r = relate(A[i], M[j]); go(i + 1, j + 1, COST[r], r === 'same' ? 'eq' : r); }
+    if (i < n) go(i + 1, j, SMALL.has(bare(A[i])) ? 0.6 : 1, 'ins');        // extra word in the answer
+    if (j < m) go(i, j + 1, SMALL.has(bare(M[j])) ? 0.6 : 1, 'del');        // model word missing
+    // "dinner's" in one = "dinner is/has" in the other
+    if (i < n && j + 1 < m && /'s$/.test(A[i]) && same(A[i].slice(0, -2), M[j]) && isBe(M[j + 1])) go(i + 1, j + 2, 0, 'eq2');
+    if (j < m && i + 1 < n && /'s$/.test(M[j]) && same(M[j].slice(0, -2), A[i]) && isBe(A[i + 1])) go(i + 2, j + 1, 0, 'eq2');
   }
-  const sim = best ? best.sim : 0;
-  let verdict;
-  if (sim >= 0.92) verdict = 'exact';
-  else if (hasWord && sim >= 0.55) verdict = 'close';
-  else if (hasWord && A.length >= 3) verdict = 'own';     // a different sentence that uses the word
-  else if (!hasWord) verdict = 'missing-word';
-  else verdict = 'short';
-  return { verdict, hasWord, sim: Math.round(sim * 100), model: best?.model, ok: verdict === 'exact' || verdict === 'close' || verdict === 'own' };
+  const ops = [];
+  let i = n, j = m;
+  while (i > 0 || j > 0) {
+    const b = B[i][j];
+    const a = D0.slice(b.i, i).filter(Boolean).join(' '), mm = M.slice(b.j, j).join(' ');
+    if (b.op === 'eq' || b.op === 'eq2') ops.push({ op: 'eq', a, m: mm });
+    else if (b.op === 'ins') ops.push({ op: 'ins', a, kind: SMALL.has(bare(A[b.i])) ? 'small' : 'big' });
+    else if (b.op === 'del') ops.push({ op: 'del', m: mm, kind: SMALL.has(bare(mm)) ? 'small' : 'big' });
+    else ops.push({ op: 'sub', a, m: mm, kind: b.op });
+    i = b.i; j = b.j;
+  }
+  return { ops: ops.reverse(), cost: D[n][m] };
+}
+
+// Is the target word (or an accepted form) in the answer? Inflections and irregular forms count, and so do
+// split forms: "turn the TV down" uses "turn down", "make your bed" uses "make the bed".
+const wordLike = (a, w) => same(a, w) || sameLemma(a, w) || (w.length >= 4 && a.startsWith(w.slice(0, Math.max(3, w.length - 1))));
+export function usesWord(A, word) {
+  const forms = [word.en, ...(word.alt || [])].map(sentTokens).filter(f => f.length);
+  return forms.some(f => {
+    const core = f.filter(w => !SMALL.has(w));
+    const need = core.length ? core : f;          // "it's on me": every word counts
+    for (let k = 0; k < A.length; k++) {
+      if (!wordLike(A[k], need[0])) continue;
+      let pos = k, ok = true;
+      for (let q = 1; q < need.length && ok; q++) {
+        let found = -1;
+        for (let r = pos + 1; r < A.length && r <= pos + 4; r++) if (wordLike(A[r], need[q])) { found = r; break; }
+        if (found < 0) ok = false; else pos = found;
+      }
+      if (ok) return true;
+    }
+    return false;
+  });
+}
+// "bed bed bed": a content word three times, or a short answer made of the same few words
+const repeated = A => {
+  const c = {}; for (const a of A) if (!SMALL.has(bare(a))) c[a] = (c[a] || 0) + 1;
+  const top = Math.max(0, ...Object.values(c));
+  return A.length >= 3 && (top >= 3 || (A.length <= 6 && new Set(A).size / A.length < 0.6));
+};
+
+// Another accepted form of the word (fridge for refrigerator) counts as the word itself: both sentences
+// get the main form; shown keeps what the person typed, for the marked-up answer.
+function canon(T, word) {
+  const main = sentTokens(word.en);
+  const forms = [word.en, ...(word.alt || [])].map(sentTokens).filter(f => f.length).sort((a, b) => b.length - a.length);
+  const out = [], shown = [];
+  for (let k = 0; k < T.length;) {
+    const f = forms.find(f => f.every((x, q) => T[k + q] !== undefined && same(T[k + q], x)));
+    if (f && f.join(' ') !== main.join(' ')) {
+      main.forEach((x, q) => { out.push(x); shown.push(q === 0 ? T.slice(k, k + f.length).join(' ') : ''); });
+      k += f.length;
+    } else { out.push(T[k]); shown.push(T[k]); k++; }
+  }
+  return { T: out, shown };
+}
+
+export function checkSentence(answer, word, models, { free = false } = {}) {
+  const { T: A, shown } = canon(sentTokens(answer), word);
+  if (A.length === 0) return { verdict: 'empty', ok: false };
+  const hasWord = usesWord(A, word);
+  const rep = repeated(A);
+  let best = null;
+  for (const model of models) {
+    const M = canon(sentTokens(model), word).T;
+    if (!M.length) continue;
+    const { ops, cost } = alignSentence(A, M, shown);
+    const needWord = usesWord(M, word) ? hasWord : true;   // a model without the word cannot ask for it
+    // a word in another place ("put back the milk" for "put the milk back") is one difference, not two;
+    // an article in the wrong place is two (one missing, one extra)
+    for (const o of ops) if (o.op === 'ins' && !o.moved && !DET.has(bare(o.a))) {
+      const d = ops.find(x => x.op === 'del' && !x.moved && bare(x.m) === bare(o.a));
+      if (d) { o.moved = d.moved = true; o.kind = 'small'; d.kind = null; }
+    }
+    const diffs = ops.filter(o => o.op !== 'eq');
+    const n = { small: 0, typo: 0, big: 0 };
+    for (const o of diffs) if (o.kind) n[o.kind]++;
+    const minor = n.small + n.typo, allow = M.length >= 8 ? 3 : 2;
+    let verdict, reason = null;
+    if (!diffs.length) verdict = 'exact';
+    else if (needWord && !rep && ((n.big === 0 && minor <= allow) || (n.big === 1 && minor === 0))) verdict = 'close';
+    else {
+      verdict = 'wrong';
+      const bagA = A.map(bare).sort().join(' '), bagM = M.map(bare).sort().join(' ');
+      reason = rep ? 'repeat' : !needWord ? 'missing-word' : bagA === bagM ? 'order' : A.length * 2 < M.length ? 'short' : 'many';
+    }
+    const rank = { exact: 0, close: 1, wrong: 2 }[verdict];
+    const sim = Math.max(0, Math.round(100 * (1 - cost / Math.max(A.length, M.length))));
+    if (!best || rank < best.rank || (rank === best.rank && cost < best.cost))
+      best = { rank, cost, verdict, reason, model, ops, counts: n, sim };
+  }
+  if (!best) return { verdict: 'wrong', reason: 'many', hasWord, ok: false };
+  // immersion: the learner writes a sentence of their own; offline we can only check its shape
+  if (free && best.verdict === 'wrong' && hasWord && !rep && A.length >= 4 && new Set(A).size >= 3)
+    return { verdict: 'own', reason: null, hasWord, model: best.model, sim: best.sim, ops: null, counts: best.counts, ok: true, checked: false };
+  const { rank, cost, ...out } = best;
+  return { ...out, hasWord, ok: best.verdict !== 'wrong', checked: true };
 }
 
 // Make a cloze (fill-in-the-blank) from an example sentence.
