@@ -228,82 +228,36 @@ async function driveSession(p, max = 60) {
     await p.context().close();
   }
 
-  // 1d) "Já sei": a word is marked as already known only after typing it in English from the Portuguese
+  // 1d) "Já sei" was taken out: no test button, no "select several", no question before a new word.
+  //     A word marked earlier keeps its "Já sabia" status and can still go back to practice.
   {
     const p = await page(b, 'iPhone 13', SR_MOCK);
     await p.evaluate(() => { location.hash = '#words'; }); await p.waitForTimeout(400);
     await p.fill('.search', 'pillow'); await p.waitForTimeout(200);
     await p.tap('.wrow .whead'); await p.waitForTimeout(200);
-    await p.tap('.knowbox .btn'); await p.waitForSelector('.ktest .know');
-    const t1 = await p.evaluate(() => ({ cue: document.querySelector('.know-cue')?.textContent, leak: /pillow/i.test(document.querySelector('.ktest').innerText) }));
-    // the picture opens in 3D without its name (the name is the answer)
-    await p.waitForSelector('.ktest .pic.zoomable', { timeout: 15000 }).catch(() => {});
-    let viewerLeak = null;
-    if (await p.$('.ktest .pic.zoomable')) {
-      await p.tap('.ktest .pic.zoomable'); await p.waitForSelector('.viewer');
-      viewerLeak = await p.evaluate(() => /pillow/i.test(document.querySelector('.viewer-top').textContent) || /pillow/i.test(document.querySelector('.viewer').getAttribute('aria-label')));
-      await p.tap('.viewer-top .icon-btn'); await p.waitForTimeout(200);
-    }
-    await p.fill('.ktest input.answer', 'pilow'); await p.tap('.ktest .answer-row .btn.primary'); await p.waitForTimeout(200);
-    const almost = await p.evaluate(() => ({ nudge: document.querySelector('.ktest .nudge')?.textContent || '', marked: !!window.__ie4d.store.s.words.pillow }));
-    await p.fill('.ktest input.answer', 'pillow'); await p.tap('.ktest .answer-row .btn.primary'); await p.waitForTimeout(200);
-    const right = await p.evaluate(() => ({ verdict: document.querySelector('.ktest .verdict.ok')?.textContent || '', pre: !!window.__ie4d.store.s.words.pillow?.pre, xp: window.__ie4d.store.s.profile.xp }));
-    await p.tap('.ktest .ex-actions .btn.primary'); await p.waitForTimeout(200);
-    const sum1 = await p.evaluate(() => document.querySelector('.ktest .big-score b')?.textContent);
-    await p.tap('.ktest .ex-actions .btn.primary'); await p.waitForTimeout(300);
-    const tag = await p.evaluate(() => ({ overlay: !!document.querySelector('.ktest'), tag: document.querySelector('.wrow .st')?.textContent }));
-    ok('Já sei: Portuguese + picture, type the English; a near miss gets one more try; right marks the word (no XP)',
-      t1.cue === 'travesseiro' && !t1.leak && viewerLeak !== true && /Quase/.test(almost.nudge) && !almost.marked && /Já sabia/.test(right.verdict) && right.pre && right.xp === 0 && sum1 === '1/1' && !tag.overlay && tag.tag === 'Já sabia',
-      JSON.stringify({ t1, viewerLeak, almost, right, sum1, tag }));
-    // undo
+    const gone = await p.evaluate(() => ({ sel: !!document.querySelector('#sel-mode'), test: /Já sei · fazer o teste/.test(document.body.innerText), knowbox: !!document.querySelector('.knowbox') }));
+    ok('Já sei removed: no "Selecionar várias", no "Já sei · fazer o teste" on a new word', !gone.sel && !gone.test && !gone.knowbox, JSON.stringify(gone));
+    // a word marked before the change
+    await p.evaluate(async () => { const srs = await import('./js/srs.js'); window.__ie4d.store.change(s => { s.words.pillow = srs.markKnown(s.words.pillow); }); location.hash = '#home'; });
+    await p.waitForTimeout(300); await p.evaluate(() => { location.hash = '#words'; }); await p.waitForTimeout(400);
+    await p.fill('.search', 'pillow'); await p.waitForTimeout(200);
+    const tag = await p.evaluate(() => document.querySelector('.wrow .st')?.textContent);
     await p.tap('.wrow .whead'); await p.waitForTimeout(200);
     await p.tap('.knowbox .btn'); await p.waitForTimeout(300);
-    const undone = await p.evaluate(() => ({ tag: document.querySelector('.wrow .st')?.textContent, st: window.__ie4d.store.s.words.pillow }));
-    ok('Já sei: "Voltar a estudar" makes it a new word again', undone.tag === 'Nova' && !undone.st.pre && !undone.st.ok, JSON.stringify(undone.tag));
-    // several at once: only the ones typed right are marked
-    await p.fill('.search', ''); await p.selectOption('.filters select:first-child', 'bedroom'); await p.waitForTimeout(200);
-    await p.tap('#sel-mode'); await p.waitForTimeout(150);
-    for (let k = 0; k < 3; k++) { await p.locator('.whead:not([disabled])').nth(k).tap(); await p.waitForTimeout(120); }
-    const picked = await p.evaluate(() => [...document.querySelectorAll('.whead.picked .wen')].map(x => x.textContent));
-    await p.tap('#sel-test'); 
-    for (let k = 0; k < picked.length; k++) {
-      await p.waitForSelector('.ktest .know input.answer:not([disabled])');
-      const cue = await p.evaluate(() => document.querySelector('.know-cue').textContent);
-      const en = await p.evaluate(c => window.__ie4d.words().find(w => w.pt === c)?.en, cue);
-      await p.fill('.ktest input.answer', k === 1 ? 'qqqq' : en); await p.tap('.ktest .answer-row .btn.primary'); await p.waitForTimeout(200);
-      await p.tap('.ktest .ex-actions .btn.primary');
-    }
-    await p.waitForSelector('.ktest .ex.done');
-    const sum2 = await p.evaluate(() => document.querySelector('.ktest .big-score b')?.textContent);
-    await p.tap('.ktest .ex-actions .btn.primary'); await p.waitForTimeout(300);
-    const states = await p.evaluate(ws => ws.map(en => { const w = window.__ie4d.words().find(x => x.en === en); return !!window.__ie4d.store.s.words[w.id]?.pre; }), picked);
-    ok('Já sei: select several, test them in a row; only the right ones are marked', picked.length === 3 && sum2 === '2/3' && states.join() === 'true,false,true', JSON.stringify({ picked, sum2, states }));
-    // Progress: their own line, out of the skills
-    await p.evaluate(() => { location.hash = '#progress'; }); await p.waitForTimeout(300);
-    const prog = await p.evaluate(() => document.querySelector('.pre-line')?.textContent || '');
-    ok('Já sei: Progress counts them apart', /\+ 2 palavras que você já sabia/.test(prog), prog);
-    // before a new word in a round: "do you already know it?"; right = marked and its first exercise dropped
+    const undone = await p.evaluate(() => ({ tag: document.querySelector('.wrow .st')?.textContent, pre: !!window.__ie4d.store.s.words.pillow?.pre }));
+    ok('Já sei removed: a word marked earlier shows "Já sabia" and "Voltar a estudar" makes it new again', tag === 'Já sabia' && undone.tag === 'Nova' && !undone.pre, JSON.stringify({ tag, undone }));
+    // Settings: the question is gone
+    await p.evaluate(() => { location.hash = '#prefs'; }); await p.waitForTimeout(400);
+    const prefs = await p.evaluate(() => /Perguntar se já sei/.test(document.body.innerText));
+    ok('Já sei removed: Settings has no "Perguntar se já sei"', !prefs, String(prefs));
+    // a new word in a round goes straight to its introduction
     await p.evaluate(() => { location.hash = '#room-kitchen'; });
     await p.waitForFunction(() => window.__ie4d.engine?.room && !document.getElementById('loading') && location.hash === '#room-kitchen', null, { timeout: 40000 });
     await p.waitForTimeout(1500);
-    await p.evaluate(() => window.__ie4d.setSheet('practice')); await p.waitForSelector('.know input.answer');
-    const r1 = await p.evaluate(() => { const S = window.__ie4d.session, w = S.items[S.i].w; return { cue: document.querySelector('.know-cue')?.textContent, pt: w.pt, en: w.en, id: w.id, leak: new RegExp('\\b' + w.en + '\\b', 'i').test(document.getElementById('sheet').innerText), later: S.items.slice(S.i + 1).some(x => x.w.id === w.id) }; });
-    await p.fill('input.answer', r1.en); await p.tap('.answer-row .btn.primary'); await p.waitForTimeout(300);
-    const r2 = await p.evaluate(id => { const S = window.__ie4d.session; return { pre: !!window.__ie4d.store.s.words[id]?.pre, later: S.items.slice(S.i + 1).some(x => x.w.id === id) }; }, r1.id);
-    await p.tap('.ex-actions .btn.primary'); await p.waitForTimeout(300);
-    // "I don't know · show me" -> the usual introduction
-    await p.waitForSelector('.know .answer-tools .btn');
-    await p.tap('.answer-tools .btn'); await p.waitForTimeout(300);
-    const r3 = await p.evaluate(() => !!document.querySelector('.intro'));
-    ok('Já sei: a new word in a round is asked first (Portuguese, no English shown); right = marked, wrong/skip = introduction',
-      r1.cue === r1.pt && !r1.leak && r1.later && r2.pre && !r2.later && r3, JSON.stringify({ r1, r2, r3 }));
-    // the question can be turned off in Settings
-    await p.evaluate(() => { window.__ie4d.session?.destroy(); window.__ie4d.store.change(s => { s.settings.pretest = false; }); window.__ie4d.setSheet('explore'); });
-    await p.waitForTimeout(300);
-    await p.evaluate(() => window.__ie4d.setSheet('practice')); await p.waitForTimeout(600);
-    const off = await p.evaluate(() => ({ know: !!document.querySelector('.know'), intro: !!document.querySelector('.intro') }));
-    ok('Já sei: "Perguntar se já sei" off shows new words straight away', !off.know && off.intro, JSON.stringify(off));
-    ok('Já sei: no console errors', !p.errs.length, p.errs.slice(0, 3).join(' | '));
+    await p.evaluate(() => window.__ie4d.setSheet('practice')); await p.waitForTimeout(800);
+    const first = await p.evaluate(() => ({ know: !!document.querySelector('.know'), intro: !!document.querySelector('.intro') }));
+    ok('Já sei removed: a new word in a round is introduced straight away', !first.know && first.intro, JSON.stringify(first));
+    ok('Já sei removed: no console errors', !p.errs.length, p.errs.slice(0, 3).join(' | '));
     await p.context().close();
   }
 

@@ -421,7 +421,7 @@ function floorPlan(todayId, zone = 'house') {
 function practiceCtx(extra) {
   return {
     store, words: W, wordsById: byId, objW, imm, thumbs, view3d: openViewer, tutor, commit, logError, markKnown,
-    pretest: () => S().settings.pretest !== false,
+    pretest: () => false,
     tutorError: e => tutorError(e, getLang()), engine: null, roomId: null, ...extra,
   };
 }
@@ -450,7 +450,6 @@ let wordsRedraw = null;
 function viewWords(v) {
   const list = h('ul', { class: 'wordlist' });
   const count = h('p', { class: 'muted small' });
-  const bar = h('div', { class: 'selbar', hidden: true });
   let rows = [];
   const draw = () => {
     const q = normalize(wf.q);
@@ -459,24 +458,8 @@ function viewWords(v) {
       && (!q || normalize(w.en).includes(q) || normalize(w.pt).includes(q) || (w.alt || []).some(a => normalize(a).includes(q))));
     count.textContent = `${rows.length} ${t('ofTotal')} ${W.length}`;
     fill(list, ...rows.map(w => wordRow(w, draw)));
-    drawBar();
   };
   wordsRedraw = draw;
-  // select mode: tap words to pick them, then test them all at once; only words not marked yet can be picked
-  const canPick = w => srs.status(S().words[w.id]) !== 'pre';
-  const drawBar = () => {
-    bar.hidden = !wf.sel;
-    selBtn.textContent = wf.sel ? L('Cancelar', 'Cancel') : L('Selecionar várias', 'Select several');
-    selBtn.setAttribute('aria-pressed', String(!!wf.sel));
-    if (!wf.sel) return;
-    const n = wf.sel.size, avail = rows.filter(canPick);
-    fill(bar,
-      h('span', null, n ? L(`${n} selecionada${n > 1 ? 's' : ''}`, `${n} selected`) : L('Toque nas palavras que você já sabe', 'Tap the words you already know')),
-      h('button', { class: 'chip-btn', onclick: () => { const all = avail.every(w => wf.sel.has(w.id)); for (const w of avail) all ? wf.sel.delete(w.id) : wf.sel.add(w.id); draw(); } },
-        avail.length && avail.every(w => wf.sel.has(w.id)) ? L('Limpar', 'Clear') : L(`Todas da lista (${avail.length})`, `All in the list (${avail.length})`)),
-      h('button', { class: 'btn primary', id: 'sel-test', disabled: !n, onclick: () => { const ws = W.filter(w => wf.sel.has(w.id)); wf.sel = null; knowTest(ws); } }, L(`Testar (${n})`, `Test (${n})`)));
-  };
-  const selBtn = h('button', { class: 'chip-btn', id: 'sel-mode', onclick: () => { wf.sel = wf.sel ? null : new Set(); draw(); } });
   const search = h('input', { type: 'search', class: 'search', placeholder: t('search'), 'aria-label': t('search'), value: wf.q, autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', oninput: e => { wf.q = e.target.value; draw(); } });
   const roomSel = h('select', { 'aria-label': 'Room', onchange: e => { wf.room = e.target.value; draw(); } },
     h('option', { value: '' }, t('all')), ...ROOMS.map(r => h('option', { value: r.id, selected: wf.room === r.id }, imm() ? r.en : `${r.pt} · ${r.en}`)));
@@ -486,10 +469,8 @@ function viewWords(v) {
     wf.lv = wf.lv.includes(n) ? wf.lv.filter(x => x !== n) : [...wf.lv, n]; e.currentTarget.classList.toggle('on'); e.currentTarget.setAttribute('aria-pressed', String(wf.lv.includes(n))); draw();
   } }, t('lv' + n))));
   fill(v, h('section', { class: 'page words' },
-    h('div', { class: 'words-head' }, h('h1', null, t('words')), selBtn),
-    h('p', { class: 'muted small' }, L('Já conhece alguma? Abra a palavra e toque em "Já sei", ou use "Selecionar várias". Um teste rápido confirma: você vê a palavra em português e escreve em inglês.',
-      'Know some already? Open the word and tap "I know it", or use "Select several". A quick test confirms it: you see the Portuguese word and type the English.')),
-    search, h('div', { class: 'filters' }, roomSel, stSel), lvChips, count, list, bar));
+    h('div', { class: 'words-head' }, h('h1', null, t('words'))),
+    search, h('div', { class: 'filters' }, roomSel, stSel), lvChips, count, list));
   draw();
 }
 function wordRow(w, redraw) {
@@ -555,8 +536,7 @@ function wordDetail(w, { inRoomView = false, redraw = null } = {}) {
   const knowBox = inRoomView ? null : pre
     ? h('div', { class: 'knowbox' }, h('p', { class: 'small' }, '✓ ', L(`Você já sabia esta palavra (teste feito em ${new Date(rec.pre).toLocaleDateString('pt-BR')}). Ela volta uma vez para você falar.`, `You already knew this word (tested on ${new Date(rec.pre).toLocaleDateString('en-US')}). It comes back once for you to say it.`)),
       h('button', { class: 'btn', onclick: () => { unmarkKnown(w); redraw?.(); } }, L('Voltar a estudar', 'Study it again')))
-    : h('div', { class: 'knowbox' }, h('button', { class: 'btn', onclick: () => knowTest([w]) }, icon('check'), L('Já sei · fazer o teste', 'I know it · take the test')),
-      h('small', { class: 'muted' }, L('Você vê o português e escreve em inglês. Acertou: sai do treino.', 'You see the Portuguese and type the English. Right: out of practice.')));
+    : null;
   return h('div', { class: 'wdetail' },
     h('div', { class: 'wordline big' }, h('b', { lang: 'en' }, w.en), h('span', { class: 'ipa' }, `/${w.ipa}/`), audioPair(w.en)),
     h('p', { class: 'muted small' }, w.pos),
@@ -649,7 +629,6 @@ function viewPrefs(v) {
     row(t('immersion'), h('input', { type: 'checkbox', role: 'switch', checked: imm(), onchange: e => switchMode(e.target.checked ? 'immersion' : 'assisted') }), L('Tudo em inglês, sem tradução', 'Everything in English')),
     row(t('showPtDefault'), toggle('showPt')),
     row(t('dailyGoal'), h('input', { type: 'number', min: 5, max: 200, step: 5, value: st.dailyGoal, inputmode: 'numeric', onchange: e => setting('dailyGoal', Math.max(5, Math.min(200, +e.target.value || 20))) })),
-    row(L('Perguntar se já sei', 'Ask if I already know'), toggle('pretest'), L('Antes de mostrar uma palavra nova: escreva em inglês e, se acertar, ela já sai do treino', 'Before showing a new word: type it in English and, if right, it leaves practice')),
     row(t('newPerDay'), h('input', { type: 'number', min: 0, max: 20, value: st.newPerSession, inputmode: 'numeric', onchange: e => setting('newPerSession', Math.max(0, Math.min(20, +e.target.value || 0))) })),
     h('h2', null, L('Voz e som', 'Voice and sound')),
     voices.length ? row(t('voice'), h('select', { onchange: e => { setting('voice', e.target.value); speech.speak('This is my American English voice.'); } },
