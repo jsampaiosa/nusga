@@ -13,7 +13,8 @@ def slug(s):
 
 # Headwords changed after release: the word keeps its old id, so saved progress, the 3D object and
 # tools/related_forms.txt still point to it.
-KEEP_ID = {"fridge": "refrigerator", "remote": "remote-control", "throw pillow": "cushion", "go around in circles": "go-round-in-circles"}
+KEEP_ID = {"fridge": "refrigerator", "remote": "remote-control", "throw pillow": "cushion", "go around in circles": "go-round-in-circles",
+           "card reader": "card-machine"}
 
 def main():
     words, room, level, errors = [], None, None, []

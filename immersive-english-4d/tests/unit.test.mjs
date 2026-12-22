@@ -428,3 +428,25 @@ test('item 6: everyday American headwords, same ids; a missing word in Speak', (
   const phr = sc.scoreSpeech("Please don't knock down your sister's tower.", { text: "please don't knock your sister's tower" }, W('knock-down'));
   assert.equal(phr.verdict, 'missing');
 });
+
+test('items 4 and 5: translations, levels and IPA as approved', () => {
+  const W = id => vocab.find(w => w.id === id);
+  assert.equal(W('nightstand').pt, 'mesa de cabeceira (criado-mudo)');
+  assert.ok(!vocab.some(w => w.ex.some(e => /criado-mudo/.test(e[1]))), 'no example still says criado-mudo');
+  assert.equal(W('soap-dispenser').pt, 'dispenser de sabonete líquido');
+  assert.notEqual(W('soap-dispenser').pt, W('soap-dish').pt);
+  assert.equal(W('snail').pt, 'caracol');
+  assert.notEqual(W('beanbag').pt, W('ottoman').pt);
+  // headword in American English; the old one still counts, progress keeps its id
+  assert.equal(W('card-machine').en, 'card reader');
+  assert.equal(sc.checkWord('card machine', W('card-machine'), vocab).ok, true);
+  // everyday actions come early; rarer words leave level 1
+  for (const [id, lv] of [['wake-up', 1], ['brush-your-teeth', 1], ['take-a-shower', 1], ['run-out-of', 2], ['microwave', 1], ['magnet', 2], ['piggy-bank', 2]])
+    assert.equal(W(id).lv, lv, id);
+  // every expression marks its stressed syllable, and IPA uses ɡ, not the keyboard g
+  for (const w of vocab) {
+    if (/[ -]/.test(w.en)) assert.ok(w.ipa.includes('ˈ'), w.id);
+    assert.ok(!w.ipa.includes('g'), w.id);
+  }
+  assert.equal(W('wake-up').ipa, 'ˌweɪk ˈʌp');
+});

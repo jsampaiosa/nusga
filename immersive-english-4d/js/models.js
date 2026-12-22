@@ -4040,7 +4040,7 @@ function supermarket(K0, R) {
   for (let i = 0; i < 9; i++) K.B(term, 0.018, 0.012, 0.006, M('#c9cfd4'), -0.025 + (i % 3) * 0.025, 0.02 + Math.floor(i / 3) * 0.018, 0.021);
   term.userData.keep = true; K.merge(term, [term.children.find(m => m.material.map === rdScr.tex)]);
   done(rd);
-  R.add('sm_reader', 'card-machine', rd, { pay: A.once('Tap to pay', (o, eng) => { rdScr.draw(true); setTimeout(() => rdScr.draw(false), 2500); }, { s: 'beep', reset: () => rdScr.draw(false) }) }, { say: 'the card machine', whole: term });
+  R.add('sm_reader', 'card-machine', rd, { pay: A.once('Tap to pay', (o, eng) => { rdScr.draw(true); setTimeout(() => rdScr.draw(false), 2500); }, { s: 'beep', reset: () => rdScr.draw(false) }) }, { say: 'the card reader', whole: term });
   const card = K.G(r, CX - 0.24, 0.905, 4.42);
   K.RB(card, 0.085, 0.003, 0.054, 0.004, art('card', '#1d5c8f', (g, w, h) => { rect(g, 0, 20, w, 12, '#0f2a3d'); rect(g, 10, 44, 20, 16, '#e3c35a'); for (let i = 0; i < 4; i++) rect(g, 10 + i * 20, 70, 16, 4, '#bcd3ea'); }, { w: 96, h: 64 }), 0, 0, 0);
   done(card);
@@ -4772,7 +4772,7 @@ function restaurant(K0, R) {
   for (let i = 0; i < 9; i++) K.B(term, 0.017, 0.011, 0.005, M('#c9cfd4'), -0.024 + (i % 3) * 0.024, 0.015 + Math.floor(i / 3) * 0.017, 0.018);
   term.userData.keep = true; K.merge(term, [rdP]);
   done(rd);
-  R.add('rs_reader', 'card-machine', rd, { pay: A.once('Pay with your card', () => { rdScr.draw(true); setTimeout(() => rdScr.draw(false), 2500); }, { s: 'beep', reset: () => rdScr.draw(false) }) }, { say: 'the card machine', whole: term });
+  R.add('rs_reader', 'card-machine', rd, { pay: A.once('Pay with your card', () => { rdScr.draw(true); setTimeout(() => rdScr.draw(false), 2500); }, { s: 'beep', reset: () => rdScr.draw(false) }) }, { say: 'the card reader', whole: term });
   const tj = K.G(r, 4.2, CT, 0.42);
   K.C(tj, 0.05, 0.05, 0.13, glassM, 0, 0, 0, 14, true); K.C(tj, 0.05, 0.05, 0.006, glassM, 0, 0, 0, 12);
   K.C(tj, 0.052, 0.052, 0.012, chromeM, 0, 0.13, 0, 14, true);
@@ -5478,7 +5478,7 @@ function clothing(K0, R) {
   for (let i = 0; i < 9; i++) K.B(term, 0.017, 0.011, 0.005, M('#c9cfd4'), -0.024 + (i % 3) * 0.024, 0.015 + Math.floor(i / 3) * 0.017, 0.018);
   term.userData.keep = true; K.merge(term, [rdP]);
   done(rd);
-  R.add('cs_reader', 'card-machine', rd, { pay: A.once('Pay with your card', () => { rdScr.draw(true); setTimeout(() => rdScr.draw(false), 2500); }, { s: 'beep', reset: () => rdScr.draw(false) }) }, { say: 'the card machine' });
+  R.add('cs_reader', 'card-machine', rd, { pay: A.once('Pay with your card', () => { rdScr.draw(true); setTimeout(() => rdScr.draw(false), 2500); }, { s: 'beep', reset: () => rdScr.draw(false) }) }, { say: 'the card reader' });
   const rcp = K.G(r, 3.25, CT, -3.95, 0.25);
   K.Bs(rcp, 0.08, 0.002, 0.16, art('receipt', '#fdfcf7', (g, w, h) => { g.fillStyle = '#333'; g.font = font(9); g.textAlign = 'center'; g.fillText('MAPLE & CO.', w / 2, 14); for (let i = 0; i < 7; i++) rect(g, 8, 24 + i * 12, 24 + ((i * 13) % 20), 3, '#555'); for (let i = 0; i < 7; i++) rect(g, w - 22, 24 + i * 12, 14, 3, '#555'); rect(g, 8, 112, w - 16, 2, '#333'); }, { w: 64, h: 128 }), 0, 0, 0);
   done(rcp);
