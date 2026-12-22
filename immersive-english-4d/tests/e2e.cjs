@@ -453,7 +453,22 @@ async function driveSession(p, max = 60) {
   await c.screenshot({ path: `${OUT}/e2e-tutor.png` });
   await c.evaluate(() => window.__ie4d.setSheet('practice'));
   const kb = await driveSession(c, 40);
-  ok('inside Claude on iPhone: speaking falls back to keyboard dictation', true, JSON.stringify(kb));
+  ok('inside Claude on iPhone: a practice session runs', kb.intro > 0, JSON.stringify(kb));
+  // Speak inside Claude on iPhone = keyboard dictation: the app says it checks only the words, grades it
+  // 2 at most and keeps it out of the Speaking score (it never heard the voice)
+  await c.evaluate(() => { location.hash = '#review'; });
+  await c.waitForFunction(() => window.__ie4d.session && document.querySelector('.ex'), null, { timeout: 20000 });
+  await c.evaluate(() => { const s = window.__ie4d.session; const W = s.ctx.wordsById; s.items = [{ w: W.faucet, stage: 'speak' }, { w: W.bathtub, stage: 'speak' }]; s.i = 0; s.show(); });
+  await c.waitForSelector('.kb-note');
+  const kbNote = await c.$eval('.kb-note', e => e.textContent);
+  const kbs = await driveSession(c, 6);
+  const kbRec = await c.evaluate(() => { const w = window.__ie4d.store.s.words; const r = [w.faucet, w.bathtub];
+    return { su: r.map(x => x?.su || 0), sv: r.map(x => x?.sv || 0), grade: r.map(x => x?.hist?.slice(-1)[0]), speak: r.map(x => x?.sk?.speak || 0) }; });
+  await c.evaluate(() => { location.hash = '#progress'; }); await c.waitForTimeout(500);
+  const kbProg = await c.evaluate(() => /2 frases pelo ditado do teclado/.test(document.querySelector('#view, main, body').innerText));
+  ok('keyboard dictation: says it does not hear the voice, grade 2 at most, outside the Speaking score',
+    /não ouve sua pronúncia/.test(kbNote) && kbs.kbspeak === 2 && kbs.kbspeak_ok === 2 && kbRec.su.every(n => n === 1) && kbRec.sv.every(n => n === 0)
+      && kbRec.grade.every(g => g === 2) && kbRec.speak.every(n => n > 0) && kbProg, JSON.stringify({ kbs, kbRec, kbProg }));
   await c.waitForTimeout(1500);
   const cloud = await c.evaluate(() => ({ state: window.__ie4d.store.cloud, docs: Object.keys(window.__db), key: JSON.stringify(window.__db['data/users/u1/profile'] || {}).includes('sk-ant') }));
   ok('cloud save writes the private per-user documents', cloud.state === 'on' && cloud.docs.includes('data/users/u1/profile') && cloud.docs.some(d => d.includes('words-kitchen')) && !cloud.key, JSON.stringify(cloud));

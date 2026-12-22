@@ -85,12 +85,12 @@ function notify(msg, kind = '') { queue.push([msg, kind]); if (queue.length === 
 function pump() { if (!queue.length) return; const [m, k] = queue[0]; toast(m, k); setTimeout(() => { queue.shift(); pump(); }, 2200); }
 
 // ---------------- progress bookkeeping ----------------
-function commit({ word, stage, grade, ms, hints, confusedWith, ctxIndex }) {
+function commit({ word, stage, grade, ms, hints, confusedWith, ctxIndex, unverified }) {
   const lv0 = game.levelFromXp(S().profile.xp).level;
   store.change(s => {
     const prev = s.words[word.id];
     const first = !prev || (!prev.ok && !prev.bad);
-    const rec = srs.review(prev, { grade, stage, ms, hints, confusedWith });
+    const rec = srs.review(prev, { grade, stage, ms, hints, confusedWith, unverified });
     if (ctxIndex != null) rec.ctx = ctxIndex;
     s.words[word.id] = rec;
     const d = store.day();
@@ -100,7 +100,7 @@ function commit({ word, stage, grade, ms, hints, confusedWith, ctxIndex }) {
     if (stage === 'speak') d.speak++;
     if (stage === 'prod') d.prod++;
     s.profile.xp += grade >= 3 ? game.XP.correct : grade === 2 ? game.XP.hint : 0;
-    if (stage === 'speak' && grade > 1) s.profile.xp += game.XP.speak - game.XP.correct;
+    if (stage === 'speak' && grade > 1 && !unverified) s.profile.xp += game.XP.speak - game.XP.correct;
   });
   afterProgress(lv0);
 }
@@ -573,6 +573,11 @@ function viewProgress(v) {
     h('div', { class: 'skills' },
       skillBar(t('listeningSkill'), sum.skills.comp, 'big'), skillBar(t('speakingSkill'), sum.skills.speak, 'big'),
       skillBar(t('stage_rec'), sum.skills.rec), skillBar(t('stage_comp'), sum.skills.comp), skillBar(t('stage_prod'), sum.skills.prod), skillBar(t('stage_speak'), sum.skills.speak)),
+    h('p', { class: 'muted small' }, sum.unverified
+      ? L(sum.unverified > 1 ? `Falar conta só o que o app ouviu pelo microfone. Mais ${sum.unverified} frases pelo ditado do teclado ou pela sua avaliação: não verificadas, ficam de fora.`
+          : 'Falar conta só o que o app ouviu pelo microfone. Mais 1 frase pelo ditado do teclado ou pela sua avaliação: não verificada, fica de fora.',
+          `Speaking counts only what the app heard through the microphone. ${sum.unverified} more sentence${sum.unverified > 1 ? 's' : ''} by keyboard dictation or your own rating: not checked, left out.`)
+      : L('Falar conta só o que o app ouviu pelo microfone.', 'Speaking counts only what the app heard through the microphone.')),
     h('h2', null, t('byRoom')), roomLevelTable(),
     h('h2', null, t('last14')), daysChart(),
     h('h2', null, t('badges')),

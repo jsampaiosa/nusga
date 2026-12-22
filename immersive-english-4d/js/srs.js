@@ -42,7 +42,10 @@ export function gradeAttempt({ correct, hints = 0, typo = false, ms = 0, stage =
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // Apply one attempt. Returns a NEW record (the input is not mutated).
-export function review(rec, { grade, stage = 'rec', ms = 0, hints = 0, confusedWith = null }, now = Date.now()) {
+// unverified: a Speak attempt the app could not hear (keyboard dictation, or the learner's own rating).
+// It still moves the word along (sk.speak decides which stage comes next), but only attempts the app
+// heard change sv, the speaking score shown in Progress; su counts the unverified ones.
+export function review(rec, { grade, stage = 'rec', ms = 0, hints = 0, confusedWith = null, unverified = false }, now = Date.now()) {
   const r = structuredCloneSafe(rec || newRecord(now));
   r.last = now;
   delete r.prev;                       // after a real review there is nothing to undo
@@ -53,6 +56,10 @@ export function review(rec, { grade, stage = 'rec', ms = 0, hints = 0, confusedW
   if (confusedWith) r.conf[confusedWith] = (r.conf[confusedWith] || 0) + 1;
 
   const sk = r.sk;
+  if (stage === 'speak') {
+    if (unverified) r.su = (r.su || 0) + 1;
+    else r.sv = clamp((r.sv || 0) + (grade === 1 ? -20 : grade === 2 ? 12 : grade === 4 ? 30 : 24), 0, 100);
+  }
   if (grade === 1) {
     r.bad++;
     r.lapses += r.reps > 0 ? 1 : 0;
@@ -143,13 +150,15 @@ export function buildQueue(words, recs, { now = Date.now(), size = 15, newLimit 
 }
 
 export function summarize(words, recs, now = Date.now()) {
-  const out = { total: words.length, new: 0, learning: 0, due: 0, known: 0, pre: 0, skills: { rec: 0, comp: 0, prod: 0, speak: 0 } };
+  const out = { total: words.length, new: 0, learning: 0, due: 0, known: 0, pre: 0, skills: { rec: 0, comp: 0, prod: 0, speak: 0 }, unverified: 0 };
   let touched = 0;
   for (const w of words) {
     const r = recs[w.id];
     out[status(r, now)]++;
-    // words the learner already knew are left out of the skill averages: the app did not teach them
-    if (r && (r.ok || r.bad) && !r.pre) { touched++; for (const k of STAGES) out.skills[k] += r.sk[k] || 0; }
+    out.unverified += r?.su || 0;
+    // words the learner already knew are left out of the skill averages: the app did not teach them.
+    // Speaking counts only attempts the app heard (sv), not keyboard dictation or self-rating.
+    if (r && (r.ok || r.bad) && !r.pre) { touched++; for (const k of STAGES) out.skills[k] += (k === 'speak' ? r.sv : r.sk[k]) || 0; }
   }
   for (const k of STAGES) out.skills[k] = touched ? Math.round(out.skills[k] / touched) : 0;
   return out;

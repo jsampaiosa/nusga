@@ -376,3 +376,28 @@ test('"Já sei": marked words leave practice, come back once to be spoken, and c
   const back = srs.unmarkKnown(m, now + 20);
   assert.deepEqual(back.sk, learning.sk); assert.equal(back.ok, learning.ok); assert.equal(back.last, now + 20); assert.equal(back.pre, undefined);
 });
+
+test('speaking: only what the app heard counts in the speaking score (item 3)', () => {
+  const now = Date.UTC(2026, 0, 1);
+  // keyboard dictation: the word still moves on (stage progress), but the speaking score does not change
+  let kb = srs.newRecord(now);
+  kb = srs.review(kb, { grade: 2, stage: 'speak', unverified: true }, now);
+  assert.equal(kb.sk.speak, 12); assert.equal(kb.sv || 0, 0); assert.equal(kb.su, 1);
+  kb = srs.review(kb, { grade: 1, stage: 'speak', unverified: true }, now);
+  assert.equal(kb.sv || 0, 0); assert.equal(kb.su, 2);
+  // microphone: both change
+  let mic = srs.review(srs.newRecord(now), { grade: 3, stage: 'speak' }, now);
+  assert.equal(mic.sk.speak, 24); assert.equal(mic.sv, 24); assert.equal(mic.su || 0, 0);
+  mic = srs.review(mic, { grade: 1, stage: 'speak' }, now);
+  assert.equal(mic.sv, 4);
+  // other stages never touch the speaking score
+  const rec = srs.review(srs.newRecord(now), { grade: 3, stage: 'rec', unverified: true }, now);
+  assert.equal(rec.sv, undefined); assert.equal(rec.su, undefined);
+  // Progress: the Speak average uses sv, and the unverified attempts are counted apart
+  const words = [{ id: 'a' }, { id: 'b' }];
+  const sum = srs.summarize(words, { a: kb, b: mic }, now);
+  assert.equal(sum.skills.speak, 2); assert.equal(sum.unverified, 2);
+  // a record from before this change (sk.speak but no sv) shows 0 in the speaking score
+  const old = srs.review(srs.newRecord(now), { grade: 3, stage: 'rec' }, now); old.sk.speak = 50;
+  assert.equal(srs.summarize([{ id: 'o' }], { o: old }, now).skills.speak, 0);
+});

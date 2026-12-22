@@ -222,7 +222,7 @@ export class Practice {
     const ms = Math.round(performance.now() - this.t0);
     const res = { w: it.w, stage: it.stage, grade, ms, ...extra };
     this.results.push(res);
-    this.ctx.commit({ word: it.w, stage: it.stage, grade, ms, hints: extra.hints || 0, confusedWith: extra.confusedWith || null, ctxIndex: extra.ctxIndex, first: !!it.first });
+    this.ctx.commit({ word: it.w, stage: it.stage, grade, ms, hints: extra.hints || 0, confusedWith: extra.confusedWith || null, ctxIndex: extra.ctxIndex, first: !!it.first, unverified: !!extra.unverified });
     if (!quiet) sound.one(grade > 1 ? 'success' : 'error');
     // automatic error review: a missed item comes back once at the end of this session
     if (grade === 1 && !this.retried.has(it.w.id)) { this.retried.add(it.w.id); this.items.push({ w: it.w, stage: it.stage === 'comp' ? 'comp' : 'rec', retry: true }); }
@@ -592,6 +592,9 @@ export class Practice {
     const sentence = h('p', { class: 'say', lang: 'en' }, ...highlight(en, w));
     const result = h('div', { class: 'speech-result' });
     const mode = sttMode();
+    // keyboard dictation: the app gets only text, never the voice, so it checks the words and says so;
+    // the attempt counts as practice (grade 2 at most) and stays out of the speaking score
+    const kb = mode === 'keyboard';
     const micBtn = h('button', { class: 'mic', 'aria-label': t('tapMic') }, icon('mic'), h('span', null, t('tapMic')));
     const kbInput = mode === 'keyboard' ? this.answerInput(t('typeHere')) : null;
     const extras = h('div', { class: 'row wrap' });
@@ -612,11 +615,11 @@ export class Practice {
     const body = h('div', null, h('p', { class: 'q' }, t('q_speak')), sentence, this.pt(ptS),
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => speak(en) }, icon('speaker'), t('listen')),
         h('button', { class: 'btn', onclick: () => speak(en, { slow: true }) }, icon('slow'), t('slow'))),
-      mode === 'keyboard' ? [h('p', { class: 'muted small' }, t('kbDictation')), kbInput] : [micBtn, live],
+      kb ? [h('p', { class: 'kb-note' }, t('kbSpeakNote')), kbInput] : [micBtn, live],
       result, extras);
     const finish = () => {
-      const grade = !last ? 1 : last.verdict === 'great' ? (attempts > 1 ? 2 : 3) : last.verdict === 'good' ? 2 : 1;
-      this.record(it, grade, { ctxIndex: ci, speech: last });
+      const grade = !last ? 1 : last.verdict === 'great' ? (attempts > 1 || kb ? 2 : 3) : last.verdict === 'good' ? 2 : 1;
+      this.record(it, grade, { ctxIndex: ci, speech: last, unverified: kb });
       this.next();
     };
     const show = (res) => {
@@ -624,9 +627,16 @@ export class Practice {
       if (sc.verdict === 'none') { fill(result, h('p', { class: 'verdict bad' }, t('sp_none'))); return; }
       attempts++; last = sc;
       const tips = pronunciationTips(sc.missed.length ? sc.missed : [], imm ? 'en' : 'pt', 2);
-      fill(result, 
+      const words = h('p', { class: 'words' }, ...sc.words.map(x => h('span', { class: x.ok ? 'w ok' : 'w miss', lang: 'en' }, x.w)));
+      if (kb) fill(result,
+        h('p', { class: 'verdict ' + (sc.verdict === 'retry' ? 'bad' : 'ok') }, t('kb_' + sc.verdict)),
+        words,
+        h('p', { class: 'muted small' }, `${t('kbReceived')}: `, h('i', { lang: 'en' }, sc.heard || '—')),
+        h('div', { class: 'metrics' }, metric(t('wordsRight'), sc.intelligibility + '%', sc.intelligibility)),
+        h('p', { class: 'kb-note' }, t('kbNotHeard')));
+      else fill(result,
         h('p', { class: 'verdict ' + (sc.verdict === 'retry' ? 'bad' : 'ok') }, t('sp_' + sc.verdict)),
-        h('p', { class: 'words' }, ...sc.words.map(x => h('span', { class: x.ok ? 'w ok' : 'w miss', lang: 'en' }, x.w))),
+        words,
         h('p', { class: 'muted small' }, `${t('heard')}: `, h('i', { lang: 'en' }, sc.heard || '—')),
         h('div', { class: 'metrics' },
           metric(t('intelligibility'), sc.intelligibility + '%', sc.intelligibility),
@@ -636,7 +646,7 @@ export class Practice {
         h('p', { class: 'muted small' }, t('intonationNote')),
         ...tips.map(x => h('p', { class: 'tip' }, h('b', { lang: 'en' }, x.word), ' — ', x.tip)));
       this.setActions(
-        sc.verdict !== 'great' && attempts < 3 ? h('button', { class: 'btn ghost', onclick: () => { clear(result); if (kbInput) { kbInput.value = ''; kbInput.focus(); } } }, icon('repeat'), t('replay')) : null,
+        sc.verdict !== 'great' && attempts < 3 ? h('button', { class: 'btn ghost', onclick: () => { clear(result); if (kbInput) kbAgain(); } }, icon('repeat'), t('replay')) : null,
         h('button', { class: 'btn primary', onclick: finish }, t('next')));
     };
     micBtn.onclick = () => {
@@ -656,10 +666,19 @@ export class Practice {
     const kbCheck = () => { if (!kbInput.value.trim()) return this.needAnswer(kbInput, 'typeFirstSpeak'); show({ text: kbInput.value, confidence: null, durationMs: null, alternatives: [] }); };
     if (kbInput) this.onEnter = kbCheck;
     const acts = mode === 'keyboard'
-      ? [h('button', { class: 'btn ghost', onclick: () => { this.record(it, 1, { ctxIndex: ci, self: true }); this.next(); } }, t('selfRetry')),
-         h('button', { class: 'btn ghost', onclick: () => { this.record(it, 2, { ctxIndex: ci, self: true }); this.next(); } }, t('selfOk')),
+      ? [h('button', { class: 'btn ghost', onclick: () => { this.record(it, 1, { ctxIndex: ci, self: true, unverified: true }); this.next(); } }, t('selfRetry')),
+         h('button', { class: 'btn ghost', onclick: () => { this.record(it, 2, { ctxIndex: ci, self: true, unverified: true }); this.next(); } }, t('selfOk')),
          h('button', { class: 'btn primary', onclick: kbCheck }, t('check'))]
       : [h('button', { class: 'btn ghost', onclick: () => finish() }, t('next'))];
+    // "Try again" after a keyboard answer: the answer shown took the Check button away, so put the
+    // field's buttons back where they were (rating above it, Check beside it)
+    const kbAgain = () => {
+      this.setActions();
+      const row = kbInput.closest('.answer-row');
+      row.before(h('div', { class: 'answer-tools' }, acts[0], acts[1]));
+      row.append(acts[2]);
+      kbInput.value = ''; kbInput.focus();
+    };
     this.frame('speak', body, acts);
     setTimeout(() => speak(en), 250);
   }
