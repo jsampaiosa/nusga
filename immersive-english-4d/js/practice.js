@@ -22,8 +22,11 @@ const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.f
 // The person's sentence with the differences marked: extra or wrong words struck out, missing or right words in bold.
 // A form that looks right but is not the word: say what it means and ask for another try.
 function relatedMsg(r, imm) {
-  if (imm) return r.kind === 'g' ? `Almost! "${r.form}" is more general. What's the full name?` : `"${r.form}" is something else. Try again.`;
-  return r.kind === 'g' ? `Quase! "${r.form}" = ${r.gloss}. É mais geral: qual é o nome completo?` : `"${r.form}" = ${r.gloss}. Não é bem isso, tente de novo.`;
+  if (imm) return r.kind === 'g' ? `Almost! "${r.form}" is more general. What's the full name?`
+    : r.kind === 'b' ? `"${r.form}" is British English. What's the American word?` : `"${r.form}" is something else. Try again.`;
+  return r.kind === 'g' ? `Quase! "${r.form}" = ${r.gloss}. É mais geral: qual é o nome completo?`
+    : r.kind === 'b' ? `"${r.form}" = ${r.gloss}. Aqui o inglês é americano: qual é a palavra?`
+    : `"${r.form}" = ${r.gloss}. Não é bem isso, tente de novo.`;
 }
 function diffView(ops) {
   const out = [];

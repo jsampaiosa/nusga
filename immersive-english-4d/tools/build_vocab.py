@@ -55,8 +55,8 @@ def main():
         if not raw.strip() or raw.startswith("#"):
             continue
         parts = [p.strip() for p in raw.split("|")]
-        if len(parts) != 4 or parts[2] not in ("g", "o") or not parts[3]:
-            errors.append(f"related_forms line {n}: expected  id | form | g or o | meaning"); continue
+        if len(parts) != 4 or parts[2] not in ("g", "o", "b") or not parts[3]:
+            errors.append(f"related_forms line {n}: expected  id | form | g, o or b | meaning"); continue
         wid, form, kind, gloss = parts
         w = byid.get(wid)
         if not w:

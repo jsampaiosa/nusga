@@ -296,14 +296,21 @@ test('"Já sei": the typed check from Portuguese', () => {
 test('related forms (item 2): not a right answer, explained, one more try', () => {
   const W = id => vocab.find(w => w.id === id);
   const bread = W('bread'), lamp = W('floor-lamp'), fan = W('ceiling-fan'), fridge = W('refrigerator');
-  // the data: 140 related forms, never also accepted, each with a kind and a meaning
-  let n = 0;
+  // the data: 140 related forms and 89 British ones, never also accepted, each with a kind and a meaning
+  let n = 0, nb = 0;
   for (const w of vocab) for (const [f, k, g] of w.rel || []) {
-    n++;
-    assert.ok(['g', 'o'].includes(k) && g, `${w.id} ${f}`);
+    n++; if (k === 'b') nb++;
+    assert.ok(['g', 'o', 'b'].includes(k) && g, `${w.id} ${f}`);
     assert.ok(!w.alt.some(a => a.toLowerCase() === f.toLowerCase()), `${w.id}: ${f} is both accepted and related`);
   }
-  assert.equal(n, 140);
+  assert.equal(n, 229); assert.equal(nb, 89);
+  // American English: a British form is explained and counts as almost at most in a sentence
+  assert.equal(sc.checkWord('tap', W('faucet'), vocab).related?.kind, 'b');
+  assert.equal(sc.checkWord('trousers', W('pants'), vocab).related?.kind, 'b');
+  assert.equal(sc.checkWord('faucet', W('faucet'), vocab).ok, true);
+  const tap = sc.checkSentence('Turn off the tap.', W('faucet'), ['Turn off the faucet.']);
+  assert.equal(tap.verdict, 'close'); assert.deepEqual(tap.ops.filter(o => o.op !== 'eq').map(o => [o.op, o.a, o.m]), [['sub', 'tap', 'faucet']]);
+  for (const w of vocab) for (const a of w.alt) assert.ok(!/(our|yre|ise)\b/.test(a) || !/colour|tyre|stabilis/.test(a), `${w.id}: British spelling ${a}`);
   // typed word: "toast" for bread is explained, not accepted and not a confusion
   const r = sc.checkWord('toast', bread, vocab);
   assert.equal(r.ok, false);

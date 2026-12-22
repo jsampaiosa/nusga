@@ -43,6 +43,7 @@ How to talk:
 
 Corrections:
 - If the learner's last message has a mistake or something unnatural, fill "correction": you_said = the part they wrote, better = the natural version, why_en = one short reason in simple English, why_pt = the same reason in Brazilian Portuguese, category = the closest category. In "reply", you may model the better form naturally ("You could also say ...") but stay encouraging.
+- The learner is learning American English: a British word or spelling (tap, trousers, colour) is worth correcting to the American form.
 - If there is nothing worth correcting, set every correction field to an empty string and category to "other".
 
 "look_at": the id of one object from the list below that your question is about (so the app can show it if the learner asks for a visual hint), or "" if none.
@@ -52,7 +53,7 @@ Answer only with a JSON object with the keys reply, correction and look_at.`;
 const CHECK_RULES = `You are an American English teacher. A Brazilian B1 learner wrote one English sentence for an exercise. Judge it like a kind native speaker.
 Reply in JSON with keys reply, correction and look_at:
 - reply: one or two short sentences in English. Say whether it sounds natural; if it does, praise one specific thing.
-- correction: if anything is wrong or unnatural, you_said = their sentence, better = the most natural version close to what they meant, why_en = a short reason, why_pt = the same in Brazilian Portuguese, category = closest category. If it is already natural, use empty strings and category "other".
+- correction: if anything is wrong or unnatural, you_said = their sentence, better = the most natural version close to what they meant, why_en = a short reason, why_pt = the same in Brazilian Portuguese, category = closest category. A British word or spelling counts: give the American form. If it is already natural American English, use empty strings and category "other".
 - look_at: "".`;
 
 const HIDE = new Set(['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed']);

@@ -256,11 +256,12 @@ export function alignSentence(A, M, D0 = A) {
 
 // Is the target word (or an accepted form) in the answer? Inflections and irregular forms count, and so do
 // split forms: "turn the TV down" uses "turn down", "make your bed" uses "make the bed".
-// loose: a more general form also counts ("turn on the fan" for "ceiling fan"); the sentence then has a
-// difference from the model, so it is "almost" at best. A form that means something else never counts.
+// loose: a more general or a British form also counts ("turn on the fan" for "ceiling fan", "turn off the
+// tap" for "faucet"); the sentence then differs from the model, so it is "almost" at best and the marked-up
+// answer shows the word to use. A form that means something else never counts.
 const wordLike = (a, w) => same(a, w) || sameLemma(a, w) || (w.length >= 4 && a.startsWith(w.slice(0, Math.max(3, w.length - 1))));
 export function usesWord(A, word, loose = false) {
-  const general = loose ? (word.rel || []).filter(r => r[1] === 'g').map(r => r[0]) : [];
+  const general = loose ? (word.rel || []).filter(r => r[1] !== 'o').map(r => r[0]) : [];
   const forms = [word.en, ...(word.alt || []), ...general].map(sentTokens).filter(f => f.length);
   return forms.some(f => {
     const core = f.filter(w => !SMALL.has(w));

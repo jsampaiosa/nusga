@@ -94,7 +94,7 @@ export function mastery(rec) {
   return Math.round(avg * 0.6 + mem * 40);
 }
 
-// Which stage to practise next for this word. New words start by recognising them; one clean
+// Which stage to practice next for this word. New words start by recognising them; one clean
 // success at a stage unlocks the next (so a word reaches speaking by its 4th review), and after
 // that each review picks a stage at random, weighted towards the weakest skill.
 export const UNLOCK = 20;

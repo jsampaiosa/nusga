@@ -291,7 +291,7 @@ function viewHome(v) {
         h('div', { class: 'dplan-room' }, h('span', null, L('Lugar de hoje', "Today's place")), roomSel),
         h('p', { class: 'dplan-prog' }, rp.complete
           ? L(`Lugar ${idx + 1} de ${ROOMS.length} concluído ✓ Amanhã o plano passa para o próximo.`, `Place ${idx + 1} of ${ROOMS.length} complete ✓ Tomorrow the plan moves to the next one.`)
-          : L(`Lugar ${idx + 1} de ${ROOMS.length} · ${rp.started}/${rp.words} palavras já praticadas · ${rp.missionsDone}/${rp.missions} missões`, `Place ${idx + 1} of ${ROOMS.length} · ${rp.started}/${rp.words} words practised · ${rp.missionsDone}/${rp.missions} missions`)),
+          : L(`Lugar ${idx + 1} de ${ROOMS.length} · ${rp.started}/${rp.words} palavras já praticadas · ${rp.missionsDone}/${rp.missions} missões`, `Place ${idx + 1} of ${ROOMS.length} · ${rp.started}/${rp.words} words practiced · ${rp.missionsDone}/${rp.missions} missions`)),
         h('ol', { class: 'dsteps' }, P.steps.list.map(st => h('li', null, stepButton(st, P, r)))),
         h('p', { class: 'dextra' }, icon('chat'), L('Extra, quando quiser: Conversar com o tutor dentro do lugar.', 'Extra, whenever you like: Talk with the tutor inside the place.')),
         next ? h('button', { class: 'btn primary big', id: 'plan-go', onclick: () => goStep(next.id, P.room) }, `${L('Continuar', 'Continue')}: ${next.n0} · ${stepTitle(next.id, r)}`, icon('back', 'fwd'))
@@ -338,7 +338,7 @@ function stepTitle(id, r) {
 function stepDesc(st, P) {
   const due = P.live.due;
   if (st.id === 'explore') return st.n === 0 ? L('Todos já descobertos ✓', 'All already discovered ✓') : L(`Toque em ${st.n} objetos novos.`, `Tap ${st.n} new things.`);
-  if (st.id === 'practice') return st.empty ? L('Nada para praticar agora ✓', 'Nothing to practise now ✓') : L('Termine 1 rodada de exercícios.', 'Finish 1 round of exercises.');
+  if (st.id === 'practice') return st.empty ? L('Nada para praticar agora ✓', 'Nothing to practice now ✓') : L('Termine 1 rodada de exercícios.', 'Finish 1 round of exercises.');
   if (st.id === 'mission') { const m = (MISSIONS[P.room] || []).find(x => !S().missions[x.id]?.done) || (MISSIONS[P.room] || [])[0]; return L(`Faça 1 missão até o fim${m ? ` ("${m.en}")` : ''}.`, `Do 1 mission to the end${m ? ` ("${m.en}")` : ''}.`); }
   return st.empty ? L('Nada para revisar hoje ✓', 'Nothing to review today ✓') : L(`Termine 1 rodada (${due} ${due === 1 ? 'palavra esperando' : 'palavras esperando'}).`, `Finish 1 round (${due} ${due === 1 ? 'word' : 'words'} waiting).`);
 }
@@ -734,7 +734,7 @@ async function openRoom(id) {
     setTimeout(() => { if (engine && inRoom === id) lastStats = engine.stats(); }, 4000);
   } catch (e) {
     console.error(e);
-    const l = $('#loading'); if (l) { fill(l, h('p', null, L('Não foi possível abrir o 3D neste aparelho. Você ainda pode praticar as palavras deste ambiente.', 'Could not start 3D on this device. You can still practise this room’s words.'))); l.classList.add('err'); }
+    const l = $('#loading'); if (l) { fill(l, h('p', null, L('Não foi possível abrir o 3D neste aparelho. Você ainda pode praticar as palavras deste ambiente.', 'Could not start 3D on this device. You can still practice this room’s words.'))); l.classList.add('err'); }
     engine = null;
   }
 }
@@ -1068,7 +1068,7 @@ function sceneText() {
   return [
     `Room: ${r.en} (${r.blurb[1]}) Time of day: ${r.time}.`,
     `Objects (id = name, state): ${objs.join('; ')}.`,
-    `Target words the learner is practising: ${learning.map(w => w.en).join(', ') || 'none yet'}. New words to bring in: ${fresh.map(w => w.en).join(', ') || 'none'}.`,
+    `Target words the learner is practicing: ${learning.map(w => w.en).join(', ') || 'none yet'}. New words to bring in: ${fresh.map(w => w.en).join(', ') || 'none'}.`,
     top.length ? `Recurring mistakes to watch: ${top.join(', ')}.` : '',
     imm() ? 'Mode: full immersion. Use English only, never Portuguese.' : 'Mode: assisted. Still reply in English; if the learner is stuck you may add a very short Portuguese hint in brackets.',
   ].filter(Boolean).join('\n');

@@ -1,7 +1,7 @@
 // Today's plan: four numbered steps, one room at a time. Pure functions, no DOM (unit-tested).
 //
 //   1 Explore   discover EXPLORE_GOAL new things in today's room (or all that are left)
-//   2 Practice  finish one practice round with that room's words (or nothing is left to practise)
+//   2 Practice  finish one practice round with that room's words (or nothing is left to practice)
 //   3 Mission   complete one of that room's missions
 //   4 Review    finish one review round across all rooms (or nothing is due)
 //
@@ -20,7 +20,7 @@ export function dayPlan(day) {
   return p;
 }
 
-// A room is complete when every word in it has been practised at least once and every mission done.
+// A room is complete when every word in it has been practiced at least once and every mission done.
 // words: [{id, room}], missions: {roomId: [{id}]}
 export function roomProgress(state, roomId, { words, missions }) {
   const ws = words.filter(w => w.room === roomId);
