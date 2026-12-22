@@ -163,16 +163,16 @@ test('SRS: confusions, latency, hints and skills are recorded', () => {
   assert.equal(r.sk.rec, 0); assert.equal(r.sk.comp, 12);
 });
 
-test('SRS: nextStage walks rec → comp → prod → speak', () => {
+test('SRS: nextStage walks comp → rec → prod → speak (receptive before productive)', () => {
   const r = srs.newRecord();
-  assert.equal(srs.nextStage(r), 'rec');
-  r.sk.rec = 70; assert.equal(srs.nextStage(r), 'comp');
-  r.sk.comp = 70; assert.equal(srs.nextStage(r), 'prod');
+  assert.equal(srs.nextStage(r), 'comp');
+  r.sk.comp = 70; assert.equal(srs.nextStage(r), 'rec');
+  r.sk.rec = 70; assert.equal(srs.nextStage(r), 'prod');
   r.sk.prod = 70; assert.equal(srs.nextStage(r), 'speak');
   r.sk.speak = 70; assert.ok(srs.STAGES.includes(srs.nextStage(r, () => 0.5)));
   // one clean success unlocks the next stage; weak skills are picked more often afterwards
-  const q = srs.review(srs.newRecord(), { grade: 3, stage: 'rec' });
-  assert.equal(srs.nextStage(q), 'comp');
+  const q = srs.review(srs.newRecord(), { grade: 3, stage: 'comp' });
+  assert.equal(srs.nextStage(q), 'rec');
   const all = { ...srs.newRecord(), sk: { rec: 90, comp: 90, prod: 90, speak: 25 } };
   const picks = Array.from({ length: 200 }, (_, i) => srs.nextStage(all, () => (i + 0.5) / 200));
   assert.ok(picks.filter(s => s === 'speak').length > 100);
@@ -449,4 +449,34 @@ test('items 4 and 5: translations, levels and IPA as approved', () => {
     assert.ok(!w.ipa.includes('g'), w.id);
   }
   assert.equal(W('wake-up').ipa, 'ˌweɪk ˈʌp');
+});
+
+test('method: a miss keeps part of the memory, writing counts more than listening, speed counts later', () => {
+  const now = Date.UTC(2026, 0, 1), D = 864e5;
+  // a word remembered for 60 days, missed once, then right on the retry: about 6 days, not 1
+  const mature = { ...srs.newRecord(now), ok: 8, reps: 6, s: 60, d: 5, sk: { comp: 90, rec: 90, prod: 90, speak: 90 } };
+  const miss = srs.review(mature, { grade: 1, stage: 'rec' }, now);
+  assert.ok(miss.due - now <= 10 * 60e3, 'still back in 10 minutes');
+  assert.equal(miss.lapses, 1);
+  const back = srs.review(miss, { grade: 3, stage: 'rec' }, now + 10 * 60e3);
+  assert.ok(back.s > 5 && back.s < 7.5, 'after the retry: ' + back.s);
+  // the lapse curve: falls a lot, never to zero, never above what it was; a new word keeps 0
+  assert.ok(srs.afterLapse(14, 5) > 2.5 && srs.afterLapse(14, 5) < 3.5);
+  assert.ok(srs.afterLapse(3, 5) <= 3 && srs.afterLapse(3, 5) > 0.9);
+  assert.equal(srs.afterLapse(0, 5), 0);
+  // a weak memory after a miss is never worse than a new word: a right retry still gives 1 day
+  const young = srs.review(srs.review(srs.newRecord(now), { grade: 3 }, now), { grade: 1 }, now + D);
+  assert.equal(srs.review(young, { grade: 3 }, now + D).s, 1);
+  // first exercise of a new word: a fast answer counts as a normal one (1 day, not 3)
+  const fast = srs.review(srs.newRecord(now), { grade: 4, stage: 'comp' }, now);
+  assert.equal(fast.s, 1); assert.equal(fast.due, now + D); assert.equal(fast.d, 5);
+  // ...but later it does count
+  assert.ok(srs.review(fast, { grade: 4, stage: 'rec' }, now + D).s > srs.review(fast, { grade: 3, stage: 'rec' }, now + D).s);
+  // same right answer, different stage: writing stretches the interval most, listening less, reading aloud least
+  const base = { ...srs.newRecord(now), ok: 2, reps: 2, s: 4, d: 5 };
+  const by = Object.fromEntries(srs.STAGES.map(k => [k, srs.review(base, { grade: 3, stage: k }, now).s]));
+  assert.equal(by.rec, by.prod);
+  assert.ok(by.rec > by.comp && by.comp > by.speak && by.speak > 4, JSON.stringify(by));
+  // a new word starts with Compreender
+  assert.equal(srs.STAGES[0], 'comp');
 });

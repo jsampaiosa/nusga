@@ -16,9 +16,30 @@
 //
 // A grade is computed from the attempt, not chosen by the learner:
 //   1 = wrong / gave up, 2 = right but with a hint, a typo or very slow, 3 = right, 4 = right and fast
+//
+// Stages, in the order a new word meets them (receptive before productive): comp (hear it and find the
+// thing, or type the word heard), rec (recall: type the word from a picture or a Portuguese sentence),
+// prod (write a sentence), speak (read a sentence aloud). The ids are kept from earlier versions so saved
+// progress still fits; only the order and the names shown changed.
 
-export const STAGES = ['rec', 'comp', 'prod', 'speak'];
+export const STAGES = ['comp', 'rec', 'prod', 'speak'];
 const MIN = 60e3, DAY = 864e5;
+
+// How much a right answer at each stage stretches the interval: the interval is multiplied by
+// growth ** weight. Writing the word from its meaning (rec, prod) is the strongest sign it is remembered;
+// finding the thing after hearing it is weaker; reading a sentence aloud trains pronunciation, but the
+// word is on the screen, so it says little about memory.
+export const STAGE_WEIGHT = { comp: 0.6, rec: 1, prod: 1, speak: 0.4 };
+// First right answer (days). The word was shown a minute ago, so a fast answer counts as a normal one.
+const FIRST = { 2: 0.5, 3: 1, 4: 1 };
+
+// Memory left after a miss, in days: as in FSRS (version 4.5, default weights), assuming the miss came on
+// the day the word was due. It falls a lot but not to zero: 60 days -> about 6, 14 -> 3, 3 -> 1.
+export function afterLapse(s, d) {
+  if (!(s > 0)) return 0;
+  const v = 2.1072 * Math.pow(d, -0.0793) * (Math.pow(s + 1, 0.3246) - 1) * Math.exp(1.587 * 0.1);
+  return Math.min(s, Math.max(10 * MIN / DAY, v));
+}
 
 export function newRecord(now = Date.now()) {
   return { s: 0, d: 5, due: now, reps: 0, lapses: 0, seen: now, last: 0, ok: 0, bad: 0, hints: 0, ms: 0,
@@ -63,21 +84,29 @@ export function review(rec, { grade, stage = 'rec', ms = 0, hints = 0, confusedW
   if (grade === 1) {
     r.bad++;
     r.lapses += r.reps > 0 ? 1 : 0;
+    r.s = afterLapse(r.s, r.d);        // kept until the next right answer (see below)
     r.d = clamp(r.d + 1.2, 1, 10);
-    r.s = r.reps > 0 ? Math.max(10 * MIN / DAY, r.s * 0.25) : 0;
     r.reps = 0;
     r.due = now + 10 * MIN;            // comes back in the same session / soon
     sk[stage] = clamp((sk[stage] || 0) - 20, 0, 100);
   } else {
     r.ok++;
-    r.d = clamp(r.d + (3 - grade) * 0.5, 1, 10);
+    // reps 0: the word's first exercise, or the retry right after a miss. The answer was seen moments
+    // ago, so speed proves nothing yet: a fast answer counts as a normal one.
+    const g = r.reps === 0 && grade === 4 ? 3 : grade;
+    r.d = clamp(r.d + (3 - g) * 0.5, 1, 10);
     const ease = 1.3 + (10 - r.d) * 0.17;  // 1.3 (hard word) .. 2.83 (easy word)
-    if (r.reps === 0) r.s = grade === 2 ? 0.5 : grade === 3 ? 1 : 3;
-    else r.s = r.s * ease * (grade === 2 ? 0.55 : grade === 4 ? 1.35 : 1);
+    const gm = g === 2 ? 0.55 : g === 4 ? 1.35 : 1;
+    // a new word starts at FIRST; a word back after a miss starts from what is left of its memory,
+    // never below a new word
+    if (r.reps === 0) r.s = Math.max(FIRST[g], (r.s || 0) * Math.min(gm, 1));
+    // a word the learner proved they knew ("Já sei") keeps its own rule: the check that brings it back
+    // after 30 days is about pronunciation, and passing it sends it months away, as before
+    else r.s = r.s * Math.pow(ease * gm, r.pre ? 1 : STAGE_WEIGHT[stage] ?? 1);
     r.s = Math.min(r.s, 365);
     r.reps++;
     r.due = now + Math.round(r.s * DAY);
-    sk[stage] = clamp((sk[stage] || 0) + (grade === 2 ? 12 : grade === 4 ? 30 : 24), 0, 100);
+    sk[stage] = clamp((sk[stage] || 0) + (g === 2 ? 12 : g === 4 ? 30 : 24), 0, 100);
   }
   return r;
 }
@@ -101,7 +130,7 @@ export function mastery(rec) {
   return Math.round(avg * 0.6 + mem * 40);
 }
 
-// Which stage to practice next for this word. New words start by recognising them; one clean
+// Which stage to practice next for this word. New words start by understanding them (comp); one clean
 // success at a stage unlocks the next (so a word reaches speaking by its 4th review), and after
 // that each review picks a stage at random, weighted towards the weakest skill.
 export const UNLOCK = 20;

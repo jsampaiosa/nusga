@@ -36,7 +36,7 @@ export function lev(a, b) {
 const typoLimit = len => (len <= 3 ? 0 : len <= 6 ? 1 : 2);
 const ARTICLES = /^(the|a|an|some|my|your)\s+/;
 
-// Typed answer for a word (Recognize stage / cloze). allWords lets us detect confusions.
+// Typed answer for a word (Recall stage / cloze). allWords lets us detect confusions.
 export function checkWord(answer, word, allWords = []) {
   const a = normalize(answer).replace(ARTICLES, '');
   if (!a) return { ok: false, empty: true };

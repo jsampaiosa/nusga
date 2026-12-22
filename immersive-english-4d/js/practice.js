@@ -1,6 +1,6 @@
 // Practice session: the four stages, built from the spaced-repetition queue.
-//   rec   Recognize   type the name of the highlighted object / picture, or fill a sentence gap (no multiple choice)
 //   comp  Understand  hear an English description and tap the right thing in the room / picture, or hear a sentence and type the missing word
+//   rec   Recall      type the name of the highlighted object / picture, or fill a sentence gap (no multiple choice)
 //   prod  Produce     write the English sentence for a Portuguese one (assisted) or your own sentence about a picture (immersion)
 //   speak Speak       repeat a sentence out loud; scored by speech recognition when the device has it
 // New words get a short introduction first; their first exercise comes a few items later.
@@ -61,7 +61,7 @@ export class Practice {
     for (const w of words) {
       const r = this.recs[w.id];
       const isNew = !r || (!r.ok && !r.bad);
-      if (isNew) { out.push({ w, kind: 'intro' }); tick(); delayed.push({ n: 2, item: { w, stage: 'rec', first: true } }); }
+      if (isNew) { out.push({ w, kind: 'intro' }); tick(); delayed.push({ n: 2, item: { w, stage: STAGES[0], first: true } }); }
       else { out.push({ w, stage: nextStage(r) }); tick(); }
     }
     for (const d of delayed) out.push(d.item);

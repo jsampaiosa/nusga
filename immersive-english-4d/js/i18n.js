@@ -17,7 +17,7 @@ const S = {
   examples: ['Frases', 'Sentences'], collocations: ['Combinações comuns', 'Common combinations'], usage: ['Uso', 'Usage'],
   related: ['Relacionadas', 'Related'], actions: ['Ações', 'Actions'], repeat: ['Ouvir e repetir', 'Listen and repeat'],
   definition: ['Definição', 'Meaning'],
-  stage_rec: ['Reconhecer', 'Recognize'], stage_comp: ['Compreender', 'Understand'], stage_prod: ['Produzir', 'Produce'], stage_speak: ['Falar', 'Speak'],
+  stage_comp: ['Compreender', 'Understand'], stage_rec: ['Lembrar', 'Recall'], stage_prod: ['Produzir', 'Produce'], stage_speak: ['Falar', 'Speak'],
   q_rec: ['Como se chama isto em inglês?', 'What is this called?'],
   q_rec_cloze: ['Complete com a palavra que falta', 'Fill in the missing word'],
   q_comp_tap: ['Ouça e toque no objeto certo', 'Listen and tap the right thing'],

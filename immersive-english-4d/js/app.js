@@ -572,7 +572,7 @@ function viewProgress(v) {
     h('h2', null, t('skills')),
     h('div', { class: 'skills' },
       skillBar(t('listeningSkill'), sum.skills.comp, 'big'), skillBar(t('speakingSkill'), sum.skills.speak, 'big'),
-      skillBar(t('stage_rec'), sum.skills.rec), skillBar(t('stage_comp'), sum.skills.comp), skillBar(t('stage_prod'), sum.skills.prod), skillBar(t('stage_speak'), sum.skills.speak)),
+      skillBar(t('stage_comp'), sum.skills.comp), skillBar(t('stage_rec'), sum.skills.rec), skillBar(t('stage_prod'), sum.skills.prod), skillBar(t('stage_speak'), sum.skills.speak)),
     h('p', { class: 'muted small' }, sum.unverified
       ? L(sum.unverified > 1 ? `Falar conta só o que o app ouviu pelo microfone. Mais ${sum.unverified} frases pelo ditado do teclado ou pela sua avaliação: não verificadas, ficam de fora.`
           : 'Falar conta só o que o app ouviu pelo microfone. Mais 1 frase pelo ditado do teclado ou pela sua avaliação: não verificada, fica de fora.',

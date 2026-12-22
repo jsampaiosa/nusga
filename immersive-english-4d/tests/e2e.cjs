@@ -159,7 +159,7 @@ async function driveSession(p, max = 60) {
     await p.tap('#rtabs button:nth-child(2)'); await p.waitForTimeout(600);
     const restored = await p.evaluate(() => document.getElementById('sheet').offsetHeight > 0 && !document.getElementById('bottom').classList.contains('min'));
     ok('help: ? on every screen explains its buttons; the guide explains stages, reviews, XP and levels',
-      card && cardGone && Object.values(screens).every(x => x.n >= 8 && x.fits) && /O plano de hoje: 4 passos/.test(guide) && /Quarto → Cozinha/.test(guide) && /Reconhecer/.test(guide) && /Compreender/.test(guide) && /N2 = 120 XP/.test(guide) && /10 minutos/.test(guide),
+      card && cardGone && Object.values(screens).every(x => x.n >= 8 && x.fits) && /O plano de hoje: 4 passos/.test(guide) && /Quarto → Cozinha/.test(guide) && /1\. Compreender[\s\S]*2\. Lembrar/.test(guide) && /N2 = 120 XP/.test(guide) && /10 minutos/.test(guide),
       JSON.stringify({ card, cardGone, screens }));
     ok('help: the first room visit opens the room help once, with every button explained', /Ajuda · Jardim/.test(first) && roomItems >= 25 && second === '', JSON.stringify({ first, roomItems, second }));
     ok('mission strip: one compact row with named buttons; help covers it; the panel folds away and comes back',
