@@ -95,6 +95,9 @@ revisão sorteia a etapa, puxando para a habilidade mais fraca. Revisões giram 
    de 2,5% do quadro (ímãs, tachinhas, varal de luzes); nesses casos o exercício usa uma frase.
    As formas parecidas que não contam como acerto (lamp para floor lamp, toast para bread) ficam em
    `tools/related_forms.txt`, com o que cada uma significa: o app explica e pede outra tentativa.
+   O id de cada palavra vem do nome em inglês. Ao trocar o nome de uma palavra que já existe
+   (refrigerator → fridge), registre o id antigo em `KEEP_ID`, em `tools/build_vocab.py`: assim o
+   progresso salvo, o objeto 3D e as formas relacionadas continuam apontando para ela.
    Um `~` no fim do objeto (ex.: `ba_shampoo~`) marca o que só se distingue pelo rótulo (frascos, caixas,
    placas lisas): a figura aparece quando a palavra é ensinada, mas a pergunta "como se chama isto?"
    fora do ambiente usa uma frase. Hoje são 33 palavras.

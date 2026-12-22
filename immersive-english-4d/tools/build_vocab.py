@@ -11,6 +11,10 @@ def slug(s):
     s = s.lower().replace("'", "")
     return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
 
+# Headwords changed after release: the word keeps its old id, so saved progress, the 3D object and
+# tools/related_forms.txt still point to it.
+KEEP_ID = {"fridge": "refrigerator", "remote": "remote-control", "throw pillow": "cushion", "go around in circles": "go-round-in-circles"}
+
 def main():
     words, room, level, errors = [], None, None, []
     for n, raw in enumerate(SRC.read_text(encoding="utf-8").splitlines(), 1):
@@ -33,7 +37,7 @@ def main():
             a, b = e.split(" ~ ", 1)
             exs.append([a.strip(), b.strip()])
         w = {
-            "id": slug(en), "en": en, "pt": pt, "ipa": ipa, "pos": pos, "lv": level, "room": room,
+            "id": KEEP_ID.get(en, slug(en)), "en": en, "pt": pt, "ipa": ipa, "pos": pos, "lv": level, "room": room,
             "obj": obj.rstrip("*~") or None,
             "alt": [a.strip() for a in alt.split(",") if a.strip()],
             "def": d, "ex": exs,

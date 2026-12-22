@@ -234,7 +234,8 @@ export class Practice {
     let vis = null;
     if (this.inRoom(w)) { this.ctx.engine.focusOn(w.obj); setTimeout(() => this.ctx.engine?.select(w.obj), 400); }
     else if (this.hasPic(w)) vis = this.picture(w, 'pic small', null, { named: true });
-    const ex = w.ex[0];
+    // the first example that has the word as it is (some first examples are only a scene: "The toast popped up.")
+    const ex = w.ex.find(e => cloze(e[0], w)) || w.ex[0];
     const body = h('div', { class: 'intro' },
       note,
       vis ? h('div', { class: 'pic-slot' }) : null,
@@ -623,19 +624,21 @@ export class Practice {
       this.next();
     };
     const show = (res) => {
-      const sc = scoreSpeech(en, res);
+      const sc = scoreSpeech(en, res, w);
       if (sc.verdict === 'none') { fill(result, h('p', { class: 'verdict bad' }, t('sp_none'))); return; }
       attempts++; last = sc;
       const tips = pronunciationTips(sc.missed.length ? sc.missed : [], imm ? 'en' : 'pt', 2);
+      const bad = sc.verdict === 'retry' || sc.verdict === 'missing';
+      const vText = sc.verdict === 'missing' ? (imm ? `The word "${sc.missingWord}" is missing. Try again.` : `Faltou a palavra "${sc.missingWord}". Tente de novo.`) : null;
       const words = h('p', { class: 'words' }, ...sc.words.map(x => h('span', { class: x.ok ? 'w ok' : 'w miss', lang: 'en' }, x.w)));
       if (kb) fill(result,
-        h('p', { class: 'verdict ' + (sc.verdict === 'retry' ? 'bad' : 'ok') }, t('kb_' + sc.verdict)),
+        h('p', { class: 'verdict ' + (bad ? 'bad' : 'ok') }, vText || t('kb_' + sc.verdict)),
         words,
         h('p', { class: 'muted small' }, `${t('kbReceived')}: `, h('i', { lang: 'en' }, sc.heard || '—')),
         h('div', { class: 'metrics' }, metric(t('wordsRight'), sc.intelligibility + '%', sc.intelligibility)),
         h('p', { class: 'kb-note' }, t('kbNotHeard')));
       else fill(result,
-        h('p', { class: 'verdict ' + (sc.verdict === 'retry' ? 'bad' : 'ok') }, t('sp_' + sc.verdict)),
+        h('p', { class: 'verdict ' + (bad ? 'bad' : 'ok') }, vText || t('sp_' + sc.verdict)),
         words,
         h('p', { class: 'muted small' }, `${t('heard')}: `, h('i', { lang: 'en' }, sc.heard || '—')),
         h('div', { class: 'metrics' },

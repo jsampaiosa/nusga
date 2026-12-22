@@ -99,7 +99,9 @@ export function alignWords(expected, heard) {
 // Intelligibility: share of the target words the recognizer understood (best alternative).
 // Clarity: recognizer confidence when the engine gives one; otherwise null (not measured).
 // Pace: words per second compared with a natural pace of ~2.6 wps; null when duration is unknown.
-export function scoreSpeech(target, result) {
+// word (optional): the word being practiced. If the learner left it out, the verdict is "missing" (try
+// again; it counts as a miss), however many of the other words were right.
+export function scoreSpeech(target, result, word = null) {
   const cands = [result.text, ...(result.alternatives || [])].filter(Boolean);
   let best = null;
   for (const c of cands) {
@@ -117,8 +119,14 @@ export function scoreSpeech(target, result) {
     const ratio = wps / 2.6;
     pace = { wps: Math.round(wps * 10) / 10, label: ratio < 0.55 ? 'slow' : ratio > 1.5 ? 'fast' : 'natural' };
   }
-  const verdict = intelligibility >= 85 ? 'great' : intelligibility >= 60 ? 'good' : intelligibility > 0 ? 'retry' : 'none';
-  return { intelligibility, clarity, pace, words: best.al, heard: best.text, verdict, missed: best.al.filter(x => !x.ok).map(x => x.w) };
+  let verdict = intelligibility >= 85 ? 'great' : intelligibility >= 60 ? 'good' : intelligibility > 0 ? 'retry' : 'none';
+  let missingWord = null;
+  const cz = word && verdict !== 'none' ? cloze(target, word) : null;
+  if (cz) {
+    const at = tokens(cz.before).length, len = tokens(cz.answer).length;
+    if (best.al.slice(at, at + len).some(x => !x.ok)) { verdict = 'missing'; missingWord = cz.answer; }
+  }
+  return { intelligibility, clarity, pace, words: best.al, heard: best.text, verdict, missingWord, missed: best.al.filter(x => !x.ok).map(x => x.w) };
 }
 
 // Pronunciation tips for Brazilian speakers, chosen from the words that were missed (or the whole target).

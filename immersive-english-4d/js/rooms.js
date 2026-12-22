@@ -65,7 +65,7 @@ export const MISSIONS = {
         { say: 'Open the fridge.', pt: 'Abra a geladeira.', obj: 'k_fridge', act: 'open', val: true },
         { say: 'Take out the eggs.', pt: 'Tire os ovos.', obj: 'k_eggs', act: 'take', val: true },
         { say: 'Take out the milk.', pt: 'Tire o leite.', obj: 'k_milk', act: 'take', val: true },
-        { say: 'Close the refrigerator.', pt: 'Feche a geladeira.', obj: 'k_fridge', act: 'open', val: false },
+        { say: 'Close the fridge.', pt: 'Feche a geladeira.', obj: 'k_fridge', act: 'open', val: false },
         { say: 'Turn on the stove.', pt: 'Ligue o fogão.', obj: 'k_stove', act: 'on', val: true },
         { say: 'Put some bread in the toaster.', pt: 'Coloque pão na torradeira.', obj: 'k_toaster', act: 'toast' },
         { say: 'Put the kettle on.', pt: 'Ponha a chaleira no fogo.', obj: 'k_kettle', act: 'on', val: true },

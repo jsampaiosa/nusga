@@ -1948,7 +1948,7 @@ function living(K, R) {
   const cush = K.G(couch);
   K.RB(cush, 0.42, 0.4, 0.13, 0.06, K.m('#e2a84b', { r: 1 }), -0.65, 0.58, -0.18).rotation.x = -0.25;
   K.RB(cush, 0.42, 0.4, 0.13, 0.06, K.m('#c9614a', { r: 1 }), 0.65, 0.58, -0.18).rotation.x = -0.25;
-  R.add('l_cushion', 'cushion', cush, {}, { say: 'the cushions' });
+  R.add('l_cushion', 'cushion', cush, {}, { say: 'the throw pillows' });
   // coffee table with remote, book
   const ct = K.G(r, -0.75, 0, 0.2);
   K.RB(ct, 0.7, 0.05, 1.2, 0.02, K.m('#5b3a26', { map: K.tex.wood('#6a4530', '#5c3a26', [1, 1]), r: 0.45 }), 0, 0.4, 0);

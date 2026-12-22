@@ -237,3 +237,4 @@ coloring-book | colouring book | b | grafia britânica de coloring book
 goody-bag | party bag | b | sacolinha de lembrancinha, no inglês britânico
 clean-up | tidy up | b | arrumar, mais usado no inglês britânico
 toot-your-own-horn | blow your own trumpet | b | contar vantagem, no inglês britânico
+cushion | pillow | g | travesseiro; no sofá, qualquer almofada

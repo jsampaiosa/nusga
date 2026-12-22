@@ -47,7 +47,7 @@ test('checkWord: exact, alternative, article, typo, plural, confusion, wrong', (
   const fridge = vocab.find(w => w.id === 'refrigerator');
   assert.equal(sc.checkWord('refrigerator', fridge).ok, true);
   assert.equal(sc.checkWord('the fridge', fridge).ok, true);
-  assert.equal(sc.checkWord('Fridge!', fridge).alt, 'fridge');
+  assert.equal(sc.checkWord('Refrigerator!', fridge).alt, 'refrigerator');
   const t = sc.checkWord('refrigirator', fridge);
   assert.equal(t.ok, true); assert.equal(t.typo, true);
   const oven = vocab.find(w => w.id === 'oven');
@@ -303,7 +303,7 @@ test('related forms (item 2): not a right answer, explained, one more try', () =
     assert.ok(['g', 'o', 'b'].includes(k) && g, `${w.id} ${f}`);
     assert.ok(!w.alt.some(a => a.toLowerCase() === f.toLowerCase()), `${w.id}: ${f} is both accepted and related`);
   }
-  assert.equal(n, 229); assert.equal(nb, 89);
+  assert.equal(n, 230); assert.equal(nb, 89);
   // American English: a British form is explained and counts as almost at most in a sentence
   assert.equal(sc.checkWord('tap', W('faucet'), vocab).related?.kind, 'b');
   assert.equal(sc.checkWord('trousers', W('pants'), vocab).related?.kind, 'b');
@@ -400,4 +400,31 @@ test('speaking: only what the app heard counts in the speaking score (item 3)', 
   // a record from before this change (sk.speak but no sv) shows 0 in the speaking score
   const old = srs.review(srs.newRecord(now), { grade: 3, stage: 'rec' }, now); old.sk.speak = 50;
   assert.equal(srs.summarize([{ id: 'o' }], { o: old }, now).skills.speak, 0);
+});
+
+test('item 6: everyday American headwords, same ids; a missing word in Speak', () => {
+  const W = id => vocab.find(w => w.id === id);
+  // the headword changed, the id did not (saved progress and the 3D object still point to it)
+  for (const [id, en, old] of [['refrigerator', 'fridge', 'refrigerator'], ['remote-control', 'remote', 'remote control'],
+    ['cushion', 'throw pillow', 'cushion'], ['go-round-in-circles', 'go around in circles', 'go round in circles']]) {
+    assert.equal(W(id)?.en, en, id);
+    assert.equal(sc.checkWord(old, W(id), vocab).ok, true, `${old} still accepted`);
+  }
+  const objs = JSON.parse(readFileSync(new URL('../data/objects.json', import.meta.url)));
+  const ids = new Set(vocab.map(w => w.id));
+  for (const list of Object.values(objs)) for (const [o, id] of list) assert.ok(ids.has(id), `${o} -> ${id}`);
+  assert.equal(sc.checkWord('pillow', W('cushion'), vocab).related?.kind, 'g');
+  assert.ok(!/biscuit/.test(W('crackers').def));
+  // the first example on the new-word card has the word: every word has one
+  for (const w of vocab) assert.ok(w.ex.some(e => sc.cloze(e[0], w)), w.id);
+  // Speak: leaving out the word itself is "missing", not "almost"
+  const faucet = W('faucet');
+  const miss = sc.scoreSpeech('Turn off the faucet.', { text: 'turn off the' }, faucet);
+  assert.equal(miss.verdict, 'missing'); assert.equal(miss.missingWord, 'faucet');
+  assert.equal(sc.scoreSpeech('Turn off the faucet.', { text: 'turn off the faucet' }, faucet).verdict, 'great');
+  assert.equal(sc.scoreSpeech('Turn off the faucet.', { text: 'turn the faucet' }, faucet).verdict, 'good');
+  assert.equal(sc.scoreSpeech('Turn off the faucet.', { text: 'turn off the' }).verdict, 'good');
+  assert.equal(sc.scoreSpeech('Turn off the faucet.', { text: '' }, faucet).verdict, 'none');
+  const phr = sc.scoreSpeech("Please don't knock down your sister's tower.", { text: "please don't knock your sister's tower" }, W('knock-down'));
+  assert.equal(phr.verdict, 'missing');
 });
