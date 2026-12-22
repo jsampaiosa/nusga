@@ -232,14 +232,17 @@ export class Engine {
   }
   updateTweens(dt) {
     if (!this.tweens.length) return;
-    const left = [];
+    const left = [], finished = [];
     for (const tw of this.tweens) {
       tw.t += dt; const k = ease(Math.min(1, tw.t / tw.d));
       for (const p in tw.props) tw.target[p] = tw.from[p] + (tw.props[p] - tw.from[p]) * k;
-      if (tw.target.isCameraProxy) this.applyCam();
-      if (tw.t >= tw.d) tw.done && tw.done(); else left.push(tw);
+      if (tw.t >= tw.d) finished.push(tw); else left.push(tw);
     }
+    if (this.tweens.some(tw => tw.target.isCameraProxy)) this.applyCam();
     this.tweens = left;
+    // callbacks run last: the next step of a chained animation (a wiggle's swing back, a bob's way down)
+    // starts a tween of its own, which used to be dropped when the list was replaced
+    for (const tw of finished) tw.done && tw.done();
   }
 
   // ---------- camera ----------

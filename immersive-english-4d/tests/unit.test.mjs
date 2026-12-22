@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import * as srs from '../js/srs.js';
 import * as sc from '../js/scoring.js';
 import { ROOMS, MISSIONS } from '../js/rooms.js';
+import { DID, checkDid, pastRule, pickRound } from '../js/didsay.js';
 
 const vocab = JSON.parse(readFileSync(new URL('../data/vocab.json', import.meta.url)));
 const DAY = 864e5;
@@ -479,4 +480,55 @@ test('method: a miss keeps part of the memory, writing counts more than listenin
   assert.ok(by.rec > by.comp && by.comp > by.speak && by.speak > 4, JSON.stringify(by));
   // a new word starts with Compreender
   assert.equal(srs.STAGES[0], 'comp');
+});
+
+test('Faça e diga: every sentence, the past checked, the opposite action refused', () => {
+  const objs = JSON.parse(readFileSync(new URL('../data/objects.json', import.meta.url)));
+  const objW = Object.fromEntries(Object.values(objs).flat());
+  const W = Object.fromEntries(vocab.map(w => [w.id, w]));
+  const word = it => W[objW[it.objs[0]]] || { en: '', alt: [] };
+  const items = DID.kitchen, ids = new Set();
+  assert.ok(items.length >= 80, 'kitchen sentences: ' + items.length);
+  for (const it of items) {
+    assert.ok(!ids.has(it.id), 'duplicate ' + it.id); ids.add(it.id);
+    for (const o of it.objs) assert.ok(objW[o], `${it.id}: ${o} is not a kitchen object`);
+    assert.match(it.say, /^[A-Z].*\.$/); assert.match(it.did[0], /^I [a-z]/); assert.ok(it.pt && it.dpt);
+    // each accepted answer is right as it is, and its verb is the past
+    for (const d of it.did) assert.equal(checkDid(d, it, word(it)).verdict, 'exact', `${it.id}: ${d}`);
+    assert.ok(it.did[0].split(' ').includes(it.p), `${it.id}: ${it.p} in "${it.did[0]}"`);
+    // the present ("I open the fridge") is wrong when the past is a different word
+    if (it.b !== it.p) {
+      const present = it.did[0].replace(new RegExp(`\\b${it.p}\\b`), it.b);
+      const r = checkDid(present, it, word(it));
+      assert.equal(r.ok, false, `${it.id}: "${present}" should be wrong`);
+      assert.ok(['tense', 'irregular'].includes(r.reason), `${it.id}: ${r.reason}`);
+    }
+  }
+  const it = id => items.find(x => x.id === id), chk = (id, a) => checkDid(a, it(id), word(it(id)));
+  assert.equal(chk('k_fridge.open+', 'I opened the refrigerator').verdict, 'exact');
+  assert.equal(chk('k_fridge.open+', 'i just opened the fridge').verdict, 'exact');
+  assert.equal(chk('k_fridge.open+', 'I opend the fridge').verdict, 'close');
+  assert.equal(chk('k_fridge.open+', 'Opened the fridge').verdict, 'close');
+  assert.deepEqual([chk('k_fridge.open+', "I've opened the fridge").verdict, chk('k_fridge.open+', "I've opened the fridge").reason], ['close', 'perfect']);
+  assert.equal(chk('k_fridge.open+', 'I closed the fridge').reason, 'verb');
+  assert.equal(chk('k_fridge.open+', 'I opened the oven').ok, false);
+  assert.equal(chk('k_milk.take+', 'I taked out the milk').reason, 'irregular');
+  assert.equal(chk('k_glass.drink+', 'I drunk my milk').reason, 'irregular');
+  assert.equal(chk('k_milk.take+', 'I have taken out the milk').reason, 'perfect');
+  assert.equal(chk('k_oven.on-', 'I turned on the oven').reason, 'particle');
+  assert.equal(chk('k_oven.on-', 'I turned the oven off').verdict, 'exact');
+  assert.equal(chk('k_knob.lock-', 'I locked the door').ok, false);
+  assert.equal(chk('k_highchair.tray+', 'I pushed in the tray').ok, false);
+  assert.deepEqual([chk('k_outlet.plug+', 'I pluged in my phone').verdict, chk('k_outlet.plug+', 'I pluged in my phone').reason], ['close', 'spelling']);
+  assert.equal(chk('k_fridge.open+', '').verdict, 'empty');
+  // spelling of the past
+  assert.deepEqual(['open opened', 'close closed', 'dry dried', 'stir stirred', 'take took', 'put put'].map(x => pastRule(...x.split(' '))), ['ed', 'd', 'ied', 'double', 'irregular', 'same']);
+  // a round: six things that can be done now, never the same object or the same verb twice; misses first
+  const st = {}; const state = (o, k) => (objW[o] ? (st[o + k] ?? (/^(turn|wipe|dry|toast|whisk|squirt|scrub|tear|cookie|water|peel|shake|fry|flip|stir|slice|sip|sit|fold|wash|out)$/.test(k) ? null : false)) : undefined);
+  const r1 = pickRound(items, {}, state, 6, () => 0.5);
+  assert.equal(r1.length, 6);
+  assert.equal(new Set(r1.flatMap(x => x.objs)).size, r1.flatMap(x => x.objs).length);
+  for (const x of r1) assert.ok(x.v === undefined || x.v === true, 'everything starts closed or off: ' + x.id);
+  const recs = Object.fromEntries(items.map(x => [x.id, { n: 3, ok: 3, last: 1 }])); recs['k_fridge.open+'] = { n: 2, ok: 0, miss: true, last: 1 };
+  assert.equal(pickRound(items, recs, state, 6, () => 0.5)[0].id, 'k_fridge.open+');
 });

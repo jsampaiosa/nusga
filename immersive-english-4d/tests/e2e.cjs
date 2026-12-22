@@ -310,6 +310,44 @@ async function driveSession(p, max = 60) {
   await p.evaluate(() => { location.hash = '#room-kitchen'; });
   await p.waitForFunction(() => window.__ie4d.engine?.room && !document.getElementById('loading') && location.hash === '#room-kitchen', null, { timeout: 40000 });
   await p.waitForTimeout(2700);
+  // Faça e diga: a whole round in the kitchen, done like a learner (what each action needs first, then the action),
+  // with a present-tense answer once (refused, then right), the summary and the saved results
+  await p.evaluate(() => window.__ie4d.setSheet('missions'));
+  await p.waitForTimeout(200);
+  const fdCard = await p.evaluate(() => !!document.querySelector('.fd-card button'));
+  await p.evaluate(() => document.querySelector('.fd-card button')?.click());
+  const fd = { steps: [], card: fdCard };
+  const PREP = { k_milk: [['k_fridge', 'open', true]], k_eggs: [['k_fridge', 'open', true]], k_bowl: [['k_cabinet1', 'open', true]], k_plate: [['k_dishwasher', 'open', true]],
+    k_glass: [['k_fridge', 'open', true], ['k_milk', 'take', true]], k_pan: [['k_stove', 'on', true]], k_burner: [['k_stove', 'on', true]],
+    k_spatula: [['k_stove', 'on', true], ['k_pan', 'fry']], k_sink: [['k_faucet', 'on', true]], k_door: [['k_knob', 'lock', false]] };
+  for (let k = 0; k < 6; k++) {
+    const it = await p.evaluate(() => { const d = window.__ie4d.did; if (!d || d.phase !== 'do') return null; const i = d.items[d.i]; return { id: i.id, objs: i.objs, a: i.a, v: i.v, did: i.did, b: i.b, p: i.p }; });
+    if (!it) break;
+    await p.evaluate(({ it, PREP }) => {
+      const E = window.__ie4d.engine;
+      for (const [o, a, v] of PREP[it.objs[0]] || []) { const ob = E.obj(o); if (v === undefined || ob.st[a] !== v) E.act(o, a, v); }
+      E.act(it.objs.find(x => E.obj(x)), it.a, it.v);
+    }, { it, PREP });
+    await p.waitForFunction(() => document.querySelector('#sheet input[placeholder="I …"]'), null, { timeout: 8000 }).catch(() => {});
+    const answers = k === 0 && it.b !== it.p ? [it.did[0].replace(new RegExp('\\b' + it.p + '\\b'), it.b), it.did[0]] : [it.did[0]];
+    const fbs = [];
+    for (const a of answers) {
+      await p.fill('#sheet input[placeholder="I …"]', a).catch(() => {});
+      await p.evaluate(() => [...document.querySelectorAll('#sheet .btn.primary')].find(b => /Verificar|Check|Tentar|Try/.test(b.textContent))?.click());
+      await p.waitForTimeout(150);
+      fbs.push(await p.evaluate(() => document.querySelector('#sheet .verdict')?.className || ''));
+    }
+    fd.steps.push({ id: it.id, n: answers.length, fbs });
+    await p.evaluate(() => [...document.querySelectorAll('#sheet .btn.primary')].pop()?.click());
+    await p.waitForTimeout(300);
+  }
+  await p.waitForTimeout(300);
+  Object.assign(fd, await p.evaluate(() => ({ sum: !!document.querySelector('.fd-sum'), left: !!window.__ie4d.did, rounds: window.__ie4d.store.s.did?.rounds?.kitchen?.done || 0, saved: Object.keys(window.__ie4d.store.s.did?.items || {}).length })));
+  await p.screenshot({ path: `${OUT}/e2e-do-and-say.png` });
+  ok('faça e diga: the card is in the kitchen missions', fd.card);
+  ok('faça e diga: six actions done and answered in the past', fd.steps.length === 6 && fd.steps.every(x => /ok/.test(x.fbs.at(-1))), JSON.stringify(fd.steps));
+  ok('faça e diga: a present-tense answer is refused, then the past is accepted', fd.steps[0] && (fd.steps[0].n === 1 || (/bad/.test(fd.steps[0].fbs[0]) && /ok/.test(fd.steps[0].fbs[1]))), JSON.stringify(fd.steps[0]));
+  ok('faça e diga: summary shown and results saved', fd.sum && !fd.left && fd.rounds === 1 && fd.saved === 6, JSON.stringify({ sum: fd.sum, left: fd.left, rounds: fd.rounds, saved: fd.saved }));
   const cmd = await p.evaluate(async () => {
     const I = window.__ie4d, e = I.engine, out = {};
     e.act('k_fridge', 'open', false, { instant: true });

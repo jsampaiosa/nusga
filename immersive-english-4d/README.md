@@ -34,6 +34,7 @@ modo assistido (com português) e imersão total (só inglês). Feito para celul
 | "Já sabia" (palavras marcadas antes) | O teste "Já sei" foi retirado do app: não há mais o botão "Já sei · fazer o teste", o "Selecionar várias" nem a pergunta antes de cada palavra nova (o ajuste "Perguntar se já sei" saiu). Palavras que já tinham sido marcadas continuam como **Já sabia**: fora do treino, sem XP, fora das habilidades no Progresso, e voltam uma única vez, em ~30 dias, na fase Falar. "Voltar a estudar" desfaz. |
 | Ajuda dentro do app | Botão **?** no topo de cada tela e dentro dos ambientes: explica cada botão daquela tela e, na aba "Como funciona", as fases de cada palavra, quando ela volta, XP e níveis (os números vêm do próprio código: `game.js` e `srs.js`). O link "Como funciona?" fica sempre no plano do Início; a ajuda do ambiente abre sozinha na primeira visita a um ambiente. Só texto, funciona offline. |
 | Missão e painéis no ambiente | A instrução da missão é uma faixa de uma linha, translúcida, com ícones (repetir, mostrar onde está, sair). O painel de baixo pode ser recolhido pela setinha para ver a cena inteira; tocar numa aba ou num objeto traz de volta. |
+| Faça e diga (cozinha) | No alto da aba Missões da cozinha. O app pede uma ação em inglês ("Open the fridge."); você faz no 3D; depois responde "What did you just do?" no passado ("I opened the fridge."), escrevendo ou pelo microfone. 83 frases, 35 verbos, 6 ações por rodada, escolhidas entre as que dá para fazer naquele momento, sem repetir objeto nem verbo; as erradas e as nunca vistas voltam primeiro. A correção recusa o presente, o passado regular aplicado a verbo irregular (*taked*) e a partícula contrária (*on*/*off*); aceita erro pequeno de digitação como "Quase". Só aceita as frases da lista, não sinônimos livres. Uma rodada vale como a missão do dia (passo 3 do plano, desafio, +60 XP); não mexe na revisão das palavras. Os outros cômodos ainda não têm. |
 | Sons ambientes | Gerados no próprio navegador (Web Audio), sem arquivos. Tocam depois do primeiro toque na tela. |
 
 ## Arquitetura
@@ -47,6 +48,7 @@ js/app.js             rotas (#home #review #words #progress #prefs #room-<id>), 
 js/practice.js        sessão de exercícios das 4 etapas
 js/srs.js             repetição espaçada (funções puras, com testes)
 js/scoring.js         correção de digitação, frases e fala (funções puras, com testes)
+js/didsay.js          Faça e diga: frases por cômodo, correção do passado e escolha da rodada (funções puras, com testes)
 js/engine.js          motor 3D: câmera em primeira pessoa por toque, seleção, animações, miniaturas
 js/models.js          os 13 ambientes e seus objetos (geometria procedural, sem arquivos 3D)
 assets/tex/           fotos usadas como textura na cozinha (madeira, mármore da bancada, piso); créditos abaixo

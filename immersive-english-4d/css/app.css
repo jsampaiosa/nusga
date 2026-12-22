@@ -330,6 +330,15 @@ body.in-room #app{display:none}
 .more{border-top:1px solid var(--line);margin-top:8px}
 .mlist{list-style:none;padding:0;margin:8px 0;display:grid;gap:8px}
 .mlist li{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border-radius:12px;padding:10px 12px}
+/* Faça e diga: the card above the missions, the answer box and the round's summary */
+.fd-card{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border-radius:12px;padding:10px 12px;border-left:4px solid var(--st-prod);margin:8px 0}
+.fd-card p{margin:4px 0 0}
+.fd-card .btn{flex:none}
+.fd .cmdbar{margin-bottom:6px}
+.fd-fb .model{margin:4px 0}
+.fd-fb .pt{margin:2px 0}
+.fd-list{list-style:none;padding:0;margin:6px 0;display:grid;gap:4px}
+.fd-list li.ok span:first-child{color:var(--ok)}.fd-list li.bad span:first-child{color:var(--bad)}
 .talk{display:flex;flex-direction:column;gap:6px;min-height:0;flex:1}
 .chat{overflow:auto;display:flex;flex-direction:column;gap:8px;min-height:60px;flex:1}
 .msg{max-width:88%;border-radius:16px;padding:8px 12px;font-size:16px;line-height:1.4}

@@ -201,7 +201,7 @@ export function sentTokens(s) {
 const bare = x => x.replace(/'/g, '');
 const same = (a, b) => a === b || bare(a) === bare(b);
 // possible base forms of a word: plates -> plate, baked -> bake, running -> run, went -> go
-function stems(x) {
+export function stems(x) {
   x = bare(x);
   const out = new Set([x]);
   if (LEMMA[x]) out.add(LEMMA[x]);
@@ -214,7 +214,7 @@ function stems(x) {
   if (/[^s]s$/.test(x)) out.add(x.slice(0, -1));
   return out;
 }
-const sameLemma = (a, b) => { const sa = stems(a); for (const t of stems(b)) if (sa.has(t)) return true; return false; };
+export const sameLemma = (a, b) => { const sa = stems(a); for (const t of stems(b)) if (sa.has(t)) return true; return false; };
 // how one answer word relates to one model word: same | typo | inflection | small | big
 function relate(a, m) {
   if (same(a, m)) return 'same';

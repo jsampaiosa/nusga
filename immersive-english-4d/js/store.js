@@ -23,6 +23,7 @@ export function blankState() {
     explored: {},        // roomId -> [objectIds tapped]
     errors: [],          // tutor corrections [{t, you, better, why}]
     claims: [],          // sentences the person marked "right too" in Produce [{t, id, model, you, v}]
+    did: { items: {}, rounds: {} },   // Faça e diga: per sentence {n, ok, miss, last}; per room {done, best, last}
     challenges: { day: '', list: [] },
     seen: {},            // one-time things already shown: guide, roomHelp
     planRoom: null,      // room of today's plan (plan.js); each day also keeps days[d].plan
@@ -44,6 +45,7 @@ function merge(base, saved) {
   out.claims = Array.isArray(saved.claims) ? saved.claims.slice(-40) : [];
   out.challenges = saved.challenges || base.challenges;
   out.seen = { ...(saved.seen || {}) };
+  out.did = { items: { ...(saved.did?.items || {}) }, rounds: { ...(saved.did?.rounds || {}) } };
   return out;
 }
 
@@ -85,7 +87,7 @@ export class Store {
       const room = this.wordsById[wid]?.room; if (room) byRoom[room][wid] = rec;
     }
     const profile = { v: s.v, updated: s.updated, profile: s.profile, settings: { ...s.settings, apiKey: '' }, days: pruneDays(s.days),
-      missions: s.missions, badges: s.badges, explored: s.explored, errors: s.errors.slice(-40), claims: (s.claims || []).slice(-40), challenges: s.challenges, seen: s.seen, planRoom: s.planRoom };
+      missions: s.missions, badges: s.badges, explored: s.explored, errors: s.errors.slice(-40), claims: (s.claims || []).slice(-40), challenges: s.challenges, seen: s.seen, planRoom: s.planRoom, did: s.did };
     const out = { profile };
     for (const id of this.roomIds) out['words-' + id] = { updated: s.updated, words: byRoom[id] };
     return out;
@@ -151,6 +153,14 @@ export class Store {
       s.profile.xp = Math.max(s.profile.xp, p.profile?.xp || 0);
       s.days = { ...p.days, ...s.days };
       s.badges = { ...p.badges, ...s.badges };
+    }
+    // Faça e diga: per sentence and per room, the latest record wins, whichever profile is newer
+    if (p?.did) {
+      const D = (s.did ||= { items: {}, rounds: {} });
+      for (const k of ['items', 'rounds']) for (const [id, rec] of Object.entries(p.did[k] || {})) {
+        const mine = (D[k] ||= {})[id];
+        if (!mine || (rec.last || 0) > (mine.last || 0)) D[k][id] = { ...rec };
+      }
     }
     this.emit();
   }

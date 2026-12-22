@@ -201,7 +201,7 @@ const A = {
     return { type: 'toggle', labels: o.labels || ['Open', 'Close'], full: o.full ?? !!o.labels,
       apply(v, ob, eng, opts) { snd(eng, opts, o.s || 'drawer'); tw(eng, node.position, { [axis]: home + (v ? delta : 0) }, o.ms || 450, opts); o.after && o.after(v, ob, eng, opts); } };
   },
-  power: (fn, o = {}) => ({ type: 'toggle', labels: o.labels || ['Turn on', 'Turn off'], full: o.full ?? !!o.labels,
+  power: (fn, o = {}) => ({ type: 'toggle', labels: o.labels || ['Turn on', 'Turn off'], full: o.full ?? !!o.labels, needs: o.needs, needsMsg: o.needsMsg,
     apply(v, ob, eng, opts) { snd(eng, opts, o.s || 'click'); if (o.loop) lp(eng, o.loop, v); fn(v, ob, eng, opts); } }),
   take: (node, to, o = {}) => {
     const home = node.position.clone(), homeRot = node.rotation.clone(), homeScale = node.scale.clone();
@@ -221,11 +221,25 @@ const A = {
 };
 
 // Wiggle / shake helper for one-shot actions
-function wiggle(eng, node, axis = 'z', amp = 0.25, times = 4, ms = 110) {
-  if (!eng) return;
+function wiggle(eng, node, axis = 'z', amp = 0.25, times = 4, ms = 110, done) {
+  if (!eng) { done && done(); return; }
   const base = node.rotation[axis]; let i = 0;
-  const go = () => { if (i >= times) { eng.tween(node.rotation, { [axis]: base }, ms); return; } eng.tween(node.rotation, { [axis]: base + (i % 2 ? -amp : amp) }, ms, go); i++; };
+  const go = () => { if (i >= times) { eng.tween(node.rotation, { [axis]: base }, ms, done); return; } eng.tween(node.rotation, { [axis]: base + (i % 2 ? -amp : amp) }, ms, go); i++; };
   go();
+}
+// Back and forth along an axis (sawing with a knife)
+function saw(eng, node, axis = 'x', d = 0.04, times = 3, ms = 120) {
+  if (!eng) return;
+  const base = node.position[axis]; let i = 0;
+  const go = () => { if (i >= times * 2) { eng.tween(node.position, { [axis]: base }, ms); return; } eng.tween(node.position, { [axis]: base + (i % 2 ? -d : d) }, ms, go); i++; };
+  go();
+}
+// Carry a utensil over another thing, work there for a moment, and put it back where it was
+function visit(eng, node, target, work, dy = 0.12) {
+  if (!eng) return;
+  const home = { x: node.position.x, y: node.position.y, z: node.position.z };
+  const p = node.parent.worldToLocal(target.getWorldPosition(node.position.clone()));
+  eng.tween(node.position, { x: p.x, y: p.y + dy, z: p.z }, 450, () => work(() => eng.tween(node.position, home, 450)));
 }
 function bob(eng, node, dy = 0.06, times = 3, ms = 150) {
   if (!eng) return;
@@ -1037,7 +1051,7 @@ function kitchen(K, R) {
   K.B(sinkG, 0.36, 0.01, 0.66, basinM, 0, -0.2, 0); K.C(sinkG, 0.032, 0.032, 0.004, steel, 0, -0.19, 0.12, 18);
   K.merge(sinkG);
   K.B(sinkG, 0.34, 0.005, 0.64, K.m('#a7aeb4', { mt: 0.8, r: 0.25, o: 0.0 }), 0, -0.004, 0);   // invisible: a tap on the opening
-  R.add('k_sink', 'sink', sinkG, {}, { say: 'the sink' });
+  R.add('k_sink', 'sink', sinkG, { wash: A.once('Wash your hands', () => {}, { s: 'whoosh', needs: () => R.objects.find(o => o.id === 'k_faucet').st.on, needsMsg: 'no-water' }) }, { say: 'the sink' });
   const fau = K.G(r, 2.4, CT, -1.05);
   K.C(fau, 0.026, 0.03, 0.04, blackM, 0, 0, 0, 16); K.C(fau, 0.016, 0.016, 0.36, blackM, 0, 0.03, 0, 14);
   K.B(fau, 0.22, 0.028, 0.028, blackM, -0.1, 0.37, 0); K.C(fau, 0.014, 0.014, 0.05, blackM, -0.2, 0.33, 0, 12);
@@ -1086,30 +1100,46 @@ function kitchen(K, R) {
   }
   for (let i = 0; i < 4; i++) K.C(grates, 0.02, 0.022, 0.022, blackM, -0.27 + i * 0.18, 0.01, 0.245, 16);
   K.merge(grates);
-  R.add('k_burner', 'burner', burnerGroup, {}, { say: 'the burner' });
+  // the stove's flame is under the frying pan; "Turn up the heat" makes it bigger
+  let heat = 1;
+  const stoveOn = () => R.objects.find(o => o.id === 'k_stove').st.on;
+  R.add('k_burner', 'burner', burnerGroup, { heat: A.power(v => { heat = v ? 1.45 : 1; flames[0].scale.x = flames[0].scale.y = heat; }, { labels: ['Turn up the heat', 'Turn down the heat'], s: 'tick', needs: stoveOn, needsMsg: 'stove-off' }) }, { say: 'the burner' });
   R.add('k_stove', 'stove', st, { on: A.power(v => { flames[0].visible = v; }) }, { say: 'the stove' });
-  R.tick((dt, t) => { for (let i = 0; i < 4; i++) if (flames[i].visible) flames[i].scale.z = 1 + Math.sin(t * 23 + i * 2) * 0.25; });
+  R.tick((dt, t) => { for (let i = 0; i < 4; i++) if (flames[i].visible) flames[i].scale.z = (1 + Math.sin(t * 23 + i * 2) * 0.25) * (i === 0 ? heat : 1); });
   // frying pan, pot and kettle on the grates
   const pan = K.G(st, -0.18, 0.04, 0.1);
   K.C(pan, 0.12, 0.1, 0.04, K.m('#2d2f33', { r: 0.4, mt: 0.5 }), 0, 0, 0);
   K.B(pan, 0.16, 0.02, 0.03, K.m('#1d1d1f', { r: 0.5 }), -0.2, 0.03, 0.03);
-  R.add('k_pan', 'frying-pan', pan, {}, { say: 'the frying pan' });
+  // a fried egg appears in the pan (the stove must be on)
+  const egg = K.G(pan, 0, 0.04, 0);
+  K.C(egg, 0.075, 0.08, 0.006, K.m('#fbfaf4', { r: 0.55 }), 0, 0, 0, 22); K.S(egg, 0.027, K.m('#f4ae22', { r: 0.3 }), 0.012, 0.006, 0.008, 1, 0.55, 1);
+  egg.visible = false;
+  R.add('k_pan', 'frying-pan', pan, { fry: A.once('Fry an egg', (o, eng, opts) => {
+    egg.visible = true; egg.rotation.set(0, 0, 0);
+    if (eng && !opts?.instant) { egg.scale.setScalar(0.2); eng.tween(egg.scale, { x: 1, y: 1, z: 1 }, 600); }
+  }, { s: 'pop', needs: stoveOn, needsMsg: 'stove-off' }) }, { say: 'the frying pan' });
   const pot = K.G(st, 0.18, 0.04, -0.13);
   K.C(pot, 0.11, 0.1, 0.16, K.m('#b7bdc3', { mt: 0.85, r: 0.25 }), 0, 0, 0);
   K.C(pot, 0.115, 0.115, 0.015, K.m('#9aa0a6', { mt: 0.9, r: 0.25 }), 0, 0.16, 0); K.S(pot, 0.02, K.m('#1d1d1f'), 0, 0.19, 0);
   const steamM = K.m('#ffffff', { o: 0.35, r: 1 });
   const steam = K.G(pot, 0, 0.2, 0); for (let i = 0; i < 6; i++) K.S(steam, 0.03, steamM, 0, i * 0.06, 0); steam.visible = false;
-  R.add('k_pot', 'pot', pot, { on: A.power(v => { steam.visible = v; flames[3].visible = v; }, { labels: ['Let it simmer', 'Turn it off'], full: true }) }, { say: 'the pot' });
+  R.add('k_pot', 'pot', pot, { on: A.power(v => { steam.visible = v; flames[3].visible = v; }, { labels: ['Let the soup simmer', 'Turn off the burner'], full: true }) }, { say: 'the pot' });
   const ket = K.G(st, -0.18, 0.04, -0.13, PI);   // spout to the left, away from the pot
   K.S(ket, 0.1, K.m('#d6473a', { r: 0.3 }), 0, 0.09, 0, 1, 0.9, 1); K.C(ket, 0.06, 0.09, 0.04, K.m('#d6473a', { r: 0.3 }), 0, 0, 0);
   K.T(ket, 0.06, 0.01, K.m('#1d1d1f'), 0, 0.2, 0, PI, 0, PI / 2);
   K.C(ket, 0.012, 0.022, 0.11, K.m('#d6473a', { r: 0.3 }), 0.1, 0.06, 0).rotation.z = -0.9;
   const ksteam = K.G(ket, 0.16, 0.13, 0); for (let i = 0; i < 5; i++) K.S(ksteam, 0.025, steamM, i * 0.04, i * 0.05, 0); ksteam.visible = false;
-  R.add('k_kettle', 'kettle', ket, { on: A.power(v => { ksteam.visible = v; flames[2].visible = v; }, { labels: ['Put the kettle on', 'Take the kettle off'], full: true, loop: 'kettle' }) }, { say: 'the kettle' });
+  R.add('k_kettle', 'kettle', ket, { on: A.power(v => { ksteam.visible = v; flames[2].visible = v; }, { labels: ['Boil water in the kettle', 'Take the kettle off the stove'], full: true, loop: 'kettle' }) }, { say: 'the kettle' });
   R.tick((dt, t) => { for (const sg of [steam, ksteam]) if (sg.visible) sg.children.forEach((s, i) => { const k = ((t * 0.6 + i / sg.children.length) % 1); s.position.y = k * 0.35; s.scale.setScalar(0.6 + k * 1.4); s.material.opacity = 0.35 * (1 - k); }); });
 
   // ---------------------------------------------------------------- on the back worktop
-  R.outlet(1.62, 1.12, BZ + 0.018, 0, { id: 'k_outlet' });
+  // a phone on the worktop, plugged into the outlet (shown when plugged in)
+  const phone = K.G(r, 1.6, CT, BZ + 0.13);
+  K.RB(phone, 0.072, 0.009, 0.148, 0.012, K.m('#1f2023', { r: 0.35, mt: 0.3 }), 0, 0, 0); K.B(phone, 0.064, 0.002, 0.136, K.m('#2c3e57', { r: 0.15, e: '#4a6a99', ei: 0.25 }), 0, 0.009, 0);
+  const cordM = K.m('#f2f2f0', { r: 0.6 });
+  K.B(phone, 0.006, 0.006, 0.05, cordM, 0.02, 0, -0.095); K.B(phone, 0.006, 0.2, 0.006, cordM, 0.02, 0, -0.112); K.B(phone, 0.018, 0.026, 0.014, cordM, 0.02, 0.2, -0.106);
+  K.merge(phone); phone.visible = false;
+  R.outlet(1.62, 1.12, BZ + 0.018, 0, { id: 'k_outlet', acts: { plug: A.power(v => { phone.visible = v; }, { labels: ['Plug in your phone', 'Unplug your phone'] }) } });
   // coffee maker (fills the pot when on)
   const cm = K.G(r, -0.85, CT, BZ + 0.18); const cmM = K.m('#26282c', { r: 0.4, mt: 0.2 });
   K.B(cm, 0.24, 0.04, 0.22, cmM, 0, 0, 0); K.B(cm, 0.24, 0.36, 0.08, cmM, 0, 0, -0.07); K.B(cm, 0.24, 0.07, 0.22, cmM, 0, 0.29, 0);
@@ -1141,8 +1171,12 @@ function kitchen(K, R) {
   K.C(crock, 0.06, 0.055, 0.14, K.m('#e8e2d4', { r: 0.4 }), 0, 0, 0);
   const spat = K.G(crock, 0.01, 0.1, 0, 0); K.C(spat, 0.008, 0.008, 0.22, K.m('#3a3a3a'), 0, 0, 0); K.B(spat, 0.07, 0.09, 0.006, K.m('#3a3a3a', { r: 0.5 }), 0, 0.22, 0); spat.rotation.z = 0.15;
   const wsp = K.G(crock, -0.025, 0.1, 0.01); wsp.rotation.z = -0.2; K.C(wsp, 0.008, 0.008, 0.25, K.m('#b07a45'), 0, 0, 0); K.S(wsp, 0.022, K.m('#b07a45'), 0, 0.27, 0, 1, 1.3, 0.45);
-  R.add('k_spatula', 'spatula', spat, {}, { say: 'the spatula' });
-  R.add('k_woodspoon', 'wooden-spoon', wsp, {}, { say: 'the wooden spoon' });
+  // the spatula flips the fried egg; the wooden spoon stirs the soup in the pot
+  R.add('k_spatula', 'spatula', spat, { flip: A.once('Flip the egg', (o, eng) => visit(eng, spat, pan, back => {
+    eng.tween(egg.position, { y: 0.12 }, 220, () => { eng.tween(egg.rotation, { y: egg.rotation.y + PI }, 1); eng.tween(egg.position, { y: 0.04 }, 220); });
+    wiggle(eng, spat, 'x', 0.3, 2, 110, back);
+  }, 0.05), { s: 'whoosh', needs: () => egg.visible, needsMsg: 'no-egg' }) }, { say: 'the spatula' });
+  R.add('k_woodspoon', 'wooden-spoon', wsp, { stir: A.once('Stir the soup', (o, eng) => visit(eng, wsp, pot, back => wiggle(eng, wsp, 'z', 0.3, 6, 120, back), 0.08), { s: 'sweep' }) }, { say: 'the wooden spoon' });
   const whisk = K.G(crock, 0.005, 0.1, -0.03); whisk.rotation.x = 0.22; K.C(whisk, 0.01, 0.01, 0.13, K.m('#3a3a3a'), 0, 0, 0);
   for (let i = 0; i < 4; i++) { const lo = K.T(whisk, 0.032, 0.0025, steel, 0, 0.2, 0, PI * 2, 0, (i * PI) / 4); lo.scale.y = 1.5; }
   K.merge(whisk);
@@ -1157,7 +1191,7 @@ function kitchen(K, R) {
   R.add('k_bread', 'bread', bread, {}, { say: 'the bread' });
   const knife = K.G(bd, 0.12, 0.03, 0.07, 0.2);
   K.B(knife, 0.16, 0.004, 0.028, steel, 0.04, 0, 0); K.B(knife, 0.09, 0.016, 0.022, K.m('#2a2a2a'), -0.09, 0, 0);
-  R.add('k_knife', 'knife', knife, {}, { say: 'the knife' });
+  R.add('k_knife', 'knife', knife, { slice: A.once('Slice the bread', (o, eng) => saw(eng, knife, 'x', 0.035, 3, 110), { s: 'sweep' }) }, { say: 'the knife' });
   // blender in the corner
   const bl = K.G(r, 2.33, CT, -2.27);
   K.RB(bl, 0.16, 0.12, 0.16, 0.03, K.m('#d9dde1', { mt: 0.4, r: 0.3 }), 0, 0, 0);
@@ -1221,7 +1255,7 @@ function kitchen(K, R) {
     return K.merge(g);
   };
   const chairs = K.G(r); for (const c of [chair(-1.3, 0.38, 0), chair(-0.5, 0.38, 0), chair(-0.9, 1.62, PI)]) chairs.attach(c);
-  R.add('k_chair', 'chair', chairs, {}, { say: 'the chair' });
+  R.add('k_chair', 'chair', chairs, { sit: A.once('Sit down at the table', (o, eng) => bob(eng, chairs, -0.015, 1, 160), { s: 'step' }) }, { say: 'the chair' });
   const plates = K.G(tb, 0, TT, 0);
   for (const [px, pz] of [[-0.2, -0.22], [0.35, 0.2]]) { K.C(plates, 0.13, 0.1, 0.018, plateM, px, 0, pz); K.C(plates, 0.09, 0.09, 0.004, K.m('#e9eef2', { r: 0.25 }), px, 0.018, pz); }
   K.merge(plates);
@@ -1230,13 +1264,19 @@ function kitchen(K, R) {
   const mug = K.G(tb, 0.12, TT, -0.25);
   K.C(mug, 0.045, 0.04, 0.1, K.m('#e1584a', { r: 0.35 }), 0, 0, 0); K.T(mug, 0.03, 0.008, K.m('#e1584a', { r: 0.35 }), 0.05, 0.05, 0, PI * 2, 0, 0);
   K.C(mug, 0.04, 0.04, 0.005, K.m('#4a2c1a', { r: 0.2 }), 0, 0.085, 0);
-  R.add('k_mug', 'mug', mug, {}, { say: 'the mug' });
+  R.add('k_mug', 'mug', mug, { sip: A.once('Sip your coffee', (o, eng) => { bob(eng, mug, 0.1, 1, 300); wiggle(eng, mug, 'x', 0.35, 1, 300); }, { s: 'whoosh' }) }, { say: 'the mug' });
   const gl = K.G(tb, -0.45, TT, -0.02);
-  K.C(gl, 0.035, 0.03, 0.12, glassM, 0, 0, 0); K.C(gl, 0.032, 0.029, 0.08, K.m('#fff7ea', { o: 0.85 }), 0, 0.005, 0);
-  R.add('k_glass', 'glass', gl, {}, { say: 'the glass' });
+  K.C(gl, 0.035, 0.03, 0.12, glassM, 0, 0, 0);
+  const milkFill = K.C(gl, 0.032, 0.029, 0.08, K.m('#fff7ea', { o: 0.85 }), 0, 0.005, 0);
+  // drunk, the glass is empty; pouring needs the milk out of the fridge
+  const fillTo = (k, eng, opts, done) => { tw(eng, milkFill.position, { y: 0.005 + 0.04 * k }, 700, opts); tw(eng, milkFill.scale, { y: k }, 700, opts, done); };
+  R.add('k_glass', 'glass', gl, { drink: A.power((v, ob, eng, opts) => {
+    if (v) fillTo(0.02, eng, opts, () => { milkFill.visible = false; });
+    else { milkFill.visible = true; fillTo(1, eng, opts); }
+  }, { labels: ['Drink your milk', 'Pour a glass of milk'], s: 'whoosh', needs: o => !o.st.drink || R.objects.find(x => x.id === 'k_milk').st.take, needsMsg: 'no-milk' }) }, { say: 'the glass' });
   const spoon = K.G(tb, -0.02, TT + 0.002, -0.22, 0.1);
   K.B(spoon, 0.012, 0.004, 0.13, steel, 0, 0, 0.03); K.S(spoon, 0.022, steel, 0, 0.004, -0.06, 1, 0.3, 1.4);
-  R.add('k_spoon', 'spoon', spoon, {}, { say: 'the spoon' });
+  R.add('k_spoon', 'spoon', spoon, { stir: A.once('Stir your coffee', (o, eng) => visit(eng, spoon, mug, back => wiggle(eng, spoon, 'y', 0.6, 4, 110, back), 0.1), { s: 'tick' }) }, { say: 'the spoon' });
   const fork = K.G(tb, -0.38, TT + 0.002, -0.22, -0.1);
   K.B(fork, 0.012, 0.004, 0.12, steel, 0, 0, 0.03); for (let i = 0; i < 4; i++) K.B(fork, 0.004, 0.004, 0.05, steel, -0.012 + i * 0.008, 0, -0.055); K.B(fork, 0.03, 0.004, 0.015, steel, 0, 0, -0.03); K.merge(fork);
   R.add('k_fork', 'fork', fork, {}, { say: 'the fork' });
@@ -1260,7 +1300,7 @@ function kitchen(K, R) {
   };
   shaker('k_salt', 'salt', 0.08, '#f7f7f4', 'the salt', 'Add some salt'); shaker('k_pepper', 'pepper', 0.16, '#2b2b2b', 'the pepper', 'Add some pepper');
   const nap = K.G(tb, 0.52, TT + 0.001, -0.31, 0.3); K.B(nap, 0.12, 0.008, 0.12, K.m('#f2c6c2', { r: 1 }), 0, 0, 0); K.B(nap, 0.12, 0.004, 0.06, K.m('#f2c6c2', { r: 1 }), 0, 0.008, -0.03);   // clear of the high chair tray
-  R.add('k_napkin', 'napkin', nap, {}, { say: 'the napkin' });
+  R.add('k_napkin', 'napkin', nap, { fold: A.once('Fold the napkin', (o, eng) => { if (eng) eng.tween(nap.scale, { x: 0.5 }, 300, () => setTimeout(() => eng.tween(nap.scale, { x: 1 }, 300), 500)); }, { s: 'whoosh' }) }, { say: 'the napkin' });
   // high chair at the end of the table
   const hc = K.G(r, 0.1, 0, 1.0, -PI / 2); const hcM = K.m('#e8d2b0', { r: 0.6 }), hcW = K.m('#f7f7f4', { r: 0.4 });
   for (const [lx, lz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) { const lg = K.B(hc, 0.035, 0.66, 0.035, hcM, lx, 0, lz); lg.rotation.set(lz * 0.25, 0, -lx * 0.25); }
@@ -1275,7 +1315,8 @@ function kitchen(K, R) {
   K.C(tc, 0.17, 0.15, 0.55, K.m('#c7ccd1', { mt: 0.85, r: 0.3 }), 0, 0, 0);
   K.C(tc, 0.172, 0.172, 0.03, blackM, 0, 0, 0); K.B(tc, 0.08, 0.02, 0.05, blackM, 0, 0, 0.18);
   const lid = K.G(tc, 0, 0.56, -0.17); K.C(lid, 0.175, 0.175, 0.03, K.m('#b5bbc1', { mt: 0.85, r: 0.3 }), 0, 0, 0.17);
-  R.add('k_trash', 'trash-can', tc, { open: A.hinge(lid, 'x', -1.2, { s: 'click', sc: 'doorClose' }) }, { say: 'the trash can' });
+  R.add('k_trash', 'trash-can', tc, { open: A.hinge(lid, 'x', -1.2, { s: 'click', sc: 'doorClose' }),
+    out: A.once('Take out the trash', (o, eng) => bob(eng, tc, 0.05, 1, 200), { s: 'whoosh' }) }, { say: 'the trash can' });
   plant(K, r, -2.35, 0, 2.0, 1.4);
   // a linear pendant over the table and a lit cove around the ceiling
   const pd = K.G(r, -0.9, 2.05, 1.0); K.B(pd, 1.1, 0.04, 0.06, blackM, 0, 0, 0);

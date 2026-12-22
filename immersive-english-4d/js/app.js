@@ -10,7 +10,8 @@ import * as speech from './speech.js';
 import * as sound from './sound.js';
 import { normalize } from './scoring.js';
 import { Tutor, MODELS, tutorError, CATEGORIES } from './tutor.js';
-import { Practice } from './practice.js';
+import { Practice, diffView } from './practice.js';
+import { DID, checkDid, pickRound, pastRule } from './didsay.js';
 import { openHelp, helpOpen } from './help.js';
 import * as plan from './plan.js';
 import { h, clear, fill, icon, toast, pct } from './ui.js';
@@ -745,7 +746,7 @@ async function openRoom(id) {
 }
 function closeRoom(switching = false) {
   panelRO?.disconnect(); panelRO = null;
-  session?.destroy(); session = null; mission = null; talkOpen = false; convo = []; actLog = [];
+  session?.destroy(); session = null; mission = null; did = null; talkOpen = false; convo = []; actLog = [];
   tutorBusy?.abort(); tutorBusy = null;
   speech.stopSpeaking(); speech.stopListening();
   sound.setAmbience([]); sound.stopAll();
@@ -779,12 +780,13 @@ function bindEngine() {
   engineBound = engine;
   engine.on('pick', ({ id }) => {
     if (session && session.handlePick(id)) return;
+    if (did && did.phase !== 'do') return;
     if (!id) { selected = null; engine.select(null); if (sheetMode === 'card') setSheet('explore'); return; }
     pick(id);
   });
   engine.on('act', ev => onAct(ev));
   engine.on('blocked', ({ reason }) => {
-    const m = { closed: L('Está fechado. Abra primeiro.', "It's closed. Open it first."), off: L('Ligue primeiro.', 'Turn it on first.'), 'not-ringing': L('O alarme não está tocando.', "The alarm isn't ringing."), locked: L('Está trancada. Destranque primeiro.', "It's locked. Unlock it first."), 'open-door': L('Feche a porta primeiro.', 'Close the door first.'), fitting: L('Leve o vestido para o provador e abra a cortina primeiro.', 'Take the dress to the fitting room and open the curtain first.'), 'no-water': L('Não tem água. Abra a torneira primeiro.', 'There is no water. Turn on the faucet first.'), walk: L('Aperte o botão e espere o sinal de pedestres abrir.', 'Push the button and wait for the walk signal.'), vest: L('Vista o colete salva-vidas primeiro.', 'Put on a life jacket first.'), dollhouse: L('Abra a casinha de boneca primeiro.', 'Open the dollhouse first.'), wheel: L('Coloque a roda de volta no caminhão primeiro.', 'Put the wheel back on the truck first.') }[reason] || L('Ainda não dá.', "You can't do that yet.");
+    const m = { closed: L('Está fechado. Abra primeiro.', "It's closed. Open it first."), off: L('Ligue primeiro.', 'Turn it on first.'), 'not-ringing': L('O alarme não está tocando.', "The alarm isn't ringing."), locked: L('Está trancada. Destranque primeiro.', "It's locked. Unlock it first."), 'open-door': L('Feche a porta primeiro.', 'Close the door first.'), fitting: L('Leve o vestido para o provador e abra a cortina primeiro.', 'Take the dress to the fitting room and open the curtain first.'), 'no-water': L('Não tem água. Abra a torneira primeiro.', 'There is no water. Turn on the faucet first.'), walk: L('Aperte o botão e espere o sinal de pedestres abrir.', 'Push the button and wait for the walk signal.'), vest: L('Vista o colete salva-vidas primeiro.', 'Put on a life jacket first.'), dollhouse: L('Abra a casinha de boneca primeiro.', 'Open the dollhouse first.'), wheel: L('Coloque a roda de volta no caminhão primeiro.', 'Put the wheel back on the truck first.'), 'stove-off': L('Ligue o fogão primeiro.', 'Turn on the stove first.'), 'no-egg': L('Frite um ovo primeiro.', 'Fry an egg first.'), 'no-milk': L('Tire o leite da geladeira primeiro.', 'Take the milk out of the fridge first.') }[reason] || L('Ainda não dá.', "You can't do that yet.");
     notify(m, 'bad'); sound.one('error');
   });
   engine.on('interact', () => $('#hint')?.classList.add('gone'));
@@ -838,6 +840,7 @@ function setSheet(mode) {
 function renderExplore(sh) {
   const r = roomById(inRoom);
   const seen = (S().explored[inRoom] || []).length, total = (OBJ[inRoom] || []).length;
+  if (did) { renderDid(sh); return; }
   if (mission) { fill(sh, h('div', { class: 'explore' }, h('p', { class: 'muted howto' }, t('missionHow')), commandBar(t('commandShort')))); return; }
   fill(sh, h('div', { class: 'explore' },
     planLine(),
@@ -978,6 +981,7 @@ function renderMissions(sh) {
   fill(sh, h('div', { class: 'missions' },
     planLine(),
     h('p', { class: 'muted small' }, L('Toque em "Começar" e siga as instruções em inglês: toque nos objetos ou dê comandos.', 'Tap "Start" and follow the English instructions: tap things or type/say commands.')),
+    DID[inRoom] ? didCard() : null,
     h('ul', { class: 'mlist' }, list.map(m => {
       const rec = S().missions[m.id];
       return h('li', null, h('div', null, h('b', { lang: 'en' }, m.en), imm() ? null : h('small', null, ` · ${m.pt}`), h('small', { class: 'muted' }, ` · ${m.steps.length} ${L('passos', 'steps')}${rec?.done ? ` · ✓ ×${rec.done}` : ''}`)),
@@ -985,8 +989,18 @@ function renderMissions(sh) {
     })),
     commandBar()));
 }
+function didCard() {
+  const rr = S().did?.rounds?.[inRoom];
+  return h('div', { class: 'fd-card' },
+    h('div', null,
+      h('b', null, L('Faça e diga', 'Do and say')), imm() ? null : h('small', { lang: 'en' }, ' · Do and say'),
+      rr?.done ? h('small', { class: 'muted' }, ` · ✓ ×${rr.done}`) : null,
+      h('p', { class: 'small' }, L('Faça 6 ações neste cômodo. Depois de cada uma, diga em inglês o que você fez, no passado: "I opened the fridge."', 'Do 6 things in this room. After each one, say what you did, in the past: "I opened the fridge."'))),
+    h('button', { class: 'btn primary', onclick: startDid }, t('missionStart')));
+}
 function startMission(m) {
   if (!engine) return;
+  if (did) endDid(false);
   engine.setStates(m.setup);
   mission = { m, i: 0, hints: 0, t0: Date.now() };
   showStep();
@@ -1016,6 +1030,7 @@ function onAct(ev) {
   const o = engine?.obj(ev.id);
   if (o && (talkOpen || convo.length)) { const a = o.acts[ev.key]; if (a) actLog.push(a.type === 'toggle' ? a.labels[ev.val ? 0 : 1] + (a.full ? '' : ' ' + (o.say || o.w)) : a.labels[0]); }
   if (sheetMode === 'card' && selected === ev.id && cardRefresh) cardRefresh();
+  if (did) { didActed(ev); return; }
   if (!mission) return;
   const st = mission.m.steps[mission.i];
   if (ev.id === st.obj && ev.key === st.act && (st.val === undefined || ev.val === st.val)) {
@@ -1041,6 +1056,177 @@ function endMission(done) {
   renderRoomChrome();
   if (sheetMode === 'missions') renderMissions($('#sheet'));
   else if (sheetMode === 'explore') renderExplore($('#sheet'));
+}
+
+// ---------- Faça e diga (Do and say) ----------
+// The app asks for an action ("Open the fridge."), the learner does it in 3D (tap, or a typed/spoken command),
+// then answers "What did you just do?" in the simple past. Kept apart from the word reviews (SRS): it practices
+// verbs, and its results are saved per sentence in s.did, for choosing what to ask next time.
+let did = null;   // { items, i, phase: 'do' | 'say', tries, res: [], t0, room }
+const DID_Q = 'What did you just do?';
+function didState(id, key) {
+  const o = engine?.obj(id); if (!o || !o.acts?.[key]) return undefined;
+  return o.acts[key].type === 'toggle' ? !!o.st[key] : null;
+}
+function startDid() {
+  if (!engine || !DID[inRoom]) return;
+  if (mission) endMission(false);
+  const items = pickRound(DID[inRoom], S().did?.items || {}, didState, 6);
+  if (!items.length) { notify(L('Nada para fazer agora.', 'Nothing to do right now.')); return; }
+  did = { items, i: 0, phase: 'do', tries: 0, res: [], t0: Date.now(), room: inRoom };
+  placeLabels();
+  setSheet('explore');
+  didBanner(true);
+}
+function didItem() { return did?.items[did.i]; }
+function didBanner(talk) {
+  const b = $('#mbanner'); if (!b || !did) return;
+  const it = didItem(), n = did.items.length, ask = did.phase === 'do';
+  const say = ask ? it.say : DID_Q;
+  b.hidden = false;
+  fill(b,
+    h('div', { class: 'mrow' },
+      h('span', { class: 'chip st-mission', 'aria-label': `${t('step')} ${did.i + 1}/${n}` }, `${did.i + 1}/${n}`),
+      h('div', { class: 'mtext' },
+        h('p', { class: 'say', lang: 'en' }, say),
+        h('p', { class: 'msub' }, imm() ? null : h('span', null, ask ? it.pt : L('Responda em inglês, no passado.', '')), h('span', { lang: 'en' }, 'Do and say'))),
+      h('button', { class: 'icon-btn', 'aria-label': t('replay'), title: t('replay'), onclick: () => speech.speak(say) }, icon('speaker')),
+      ask ? h('button', { class: 'icon-btn', 'aria-label': t('hintShow'), title: t('hintShow'), onclick: () => { const o = it.objs.find(x => engine?.obj(x)); if (o) { engine.focusOn(o); engine.select(o); } } }, icon('hint')) : null,
+      h('button', { class: 'icon-btn', 'aria-label': t('missionQuit'), title: t('missionQuit'), onclick: () => endDid(false) }, icon('close'))));
+  if (talk) speech.speak(say);
+}
+// the action asked for was done: now say it
+function didActed(ev) {
+  const it = didItem();
+  if (!it || did.phase !== 'do' || !it.objs.includes(ev.id) || ev.key !== it.a || (it.v !== undefined && ev.val !== it.v)) return false;
+  sound.one('success');
+  did.phase = 'say'; did.tries = 0;
+  engine?.select(null); selected = null;
+  setTimeout(() => { if (!did || did.phase !== 'say') return; didBanner(false); setSheet('explore'); setTimeout(() => did?.phase === 'say' && speech.speak(DID_Q), 900); }, 700);
+  return true;
+}
+const ruleTip = r => ({
+  ed: L('Regular: + ed.', 'Regular: + ed.'), d: L('Regular: termina em e, só + d.', 'Regular: ends in e, just add d.'),
+  ied: L('Regular: y vira ied.', 'Regular: y becomes ied.'), double: L('Regular: dobra a última consoante + ed.', 'Regular: double the last consonant + ed.'),
+  same: L('Irregular: no passado fica igual.', 'Irregular: the past is the same word.'), irregular: L('Irregular: decore esta forma.', 'Irregular: learn this form by heart.'),
+})[r];
+function renderDid(sh) {
+  const it = didItem();
+  if (did.phase === 'do') {
+    fill(sh, h('div', { class: 'explore' },
+      h('p', { class: 'muted howto' }, L('Faça o que a frase pede: toque no objeto e escolha a ação, ou digite o comando abaixo.', 'Do what the sentence says: tap the thing and choose the action, or type the command below.')),
+      commandBar(t('commandShort'))));
+    return;
+  }
+  const w = byId[objW[it.objs[0]]] || { en: '', alt: [] };
+  const input = h('input', { type: 'text', class: 'cmd', placeholder: 'I …', 'aria-label': DID_Q, lang: 'en', autocapitalize: 'sentences', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'done' });
+  const fb = h('div', { class: 'fd-fb', 'aria-live': 'polite' });
+  const hintBox = h('p', { class: 'hintbox', lang: 'en', hidden: true });
+  const acts = h('div', { class: 'row wrap' });
+  let hints = 0;
+  const showAnswer = (lead) => {
+    input.disabled = true;
+    fill(fb, lead || null,
+      h('p', { class: 'model' }, h('span', { class: 'lbl' }, t('model')), h('span', { lang: 'en' }, it.did[0]), ' ', audioPair(it.did[0])),
+      imm() ? null : h('p', { class: 'pt' }, it.dpt),
+      h('p', { class: 'muted small' }, h('span', { lang: 'en' }, `${it.b} → ${it.p}`), ' · ', ruleTip(pastRule(it.b, it.p))));
+    speech.speak(it.did[0]);
+    fill(acts, h('button', { class: 'btn primary', onclick: didNext }, did.i + 1 < did.items.length ? t('next') : L('Ver resultado', 'See results')));
+  };
+  const check = () => {
+    const val = input.value.trim();
+    if (!val) { input.focus(); notify(L('Escreva ou fale o que você fez.', 'Type or say what you did.')); return; }
+    const r = checkDid(val, it, w);
+    const first = did.tries === 0; did.tries++;
+    // right the first time without a hint counts as known; with a hint, or on the second try, it comes back sooner
+    if (first) did.res.push({ it, ok: r.ok ? (hints ? 'hint' : true) : false });
+    if (r.ok) {
+      sound.one('success');
+      const note = r.reason === 'perfect' ? L('Para "What did you…?", o inglês americano usa o passado simples:', 'In American English, "What did you…?" takes the simple past:')
+        : r.reason === 'spelling' ? L(`Quase: o passado de "${it.b}" se escreve "${it.p}".`, `Almost: the past of "${it.b}" is spelled "${it.p}".`) : null;
+      const showDiff = r.verdict === 'close' && r.ops && r.ops.some(o => o.op !== 'eq');
+      showAnswer(h('div', null,
+        h('p', { class: 'verdict ok' }, r.verdict === 'exact' ? L('Certo!', 'Right!') : L('Quase!', 'Almost!')),
+        note ? h('p', { class: 'muted small' }, note) : null,
+        showDiff ? h('p', { class: 'model diff' }, h('span', { class: 'lbl' }, t('yourSentence')), h('span', { lang: 'en' }, diffView(r.ops))) : null));
+      return;
+    }
+    sound.one('error');
+    const why = {
+      tense: L(`Use o passado: ${it.b} → ${it.p}.`, `Use the past: ${it.b} → ${it.p}.`),
+      irregular: L(`"${it.b}" é irregular: o passado é "${it.p}".`, `"${it.b}" is irregular: the past is "${it.p}".`),
+      verb: L(`Use o verbo da instrução: ${it.b} → ${it.p}.`, `Use the verb from the instruction: ${it.b} → ${it.p}.`),
+      particle: L(`Cuidado: "${r.form}" é o contrário de "${r.want}".`, `Careful: "${r.form}" is the opposite of "${r.want}".`),
+      'missing-word': L(`Diga também o objeto: ${w.en}.`, `Say the thing too: ${w.en}.`),
+    }[r.reason] || L('Ainda não. Confira a frase.', 'Not yet. Check your sentence.');
+    if (first) {
+      fill(fb, h('p', { class: 'verdict bad' }, why));
+      fill(acts,
+        h('button', { class: 'btn ghost', onclick: () => showAnswer(h('p', { class: 'verdict bad' }, why)) }, L('Ver resposta', 'Show answer')),
+        h('button', { class: 'btn primary', onclick: check }, L('Tentar de novo', 'Try again')));
+      input.select();
+    } else showAnswer(h('p', { class: 'verdict bad' }, why));
+  };
+  const mic = h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('tapMic'), onclick: () => {
+    if (speech.sttMode() === 'keyboard') { input.focus(); notify(t('kbDictation')); return; }
+    mic.classList.add('on');
+    speech.listen({ maxMs: 7000, onPartial: x => { input.value = x; } })
+      .then(res => { if (res.text) { input.value = res.text; check(); } })
+      .catch(e => { if (e?.code === 'keyboard') { input.focus(); notify(t('kbDictation')); } })
+      .finally(() => mic.classList.remove('on'));
+  } }, icon('mic'));
+  fill(acts,
+    h('button', { class: 'btn ghost', onclick: () => { hints++; hintBox.hidden = false; hintBox.textContent = hints === 1 ? `${it.b} → ${it.p}` : it.did[0].split(' ').slice(0, 2).join(' ') + ' …'; } }, icon('hint'), t('hint')),
+    h('button', { class: 'btn primary', onclick: check }, t('check')));
+  fill(sh, h('div', { class: 'explore fd' },
+    h('form', { class: 'cmdbar', onsubmit: e => { e.preventDefault(); if (!input.disabled) check(); } }, input, mic),
+    hintBox, fb, acts));
+  setTimeout(() => input.focus({ preventScroll: true }), 50);
+}
+function didNext() {
+  if (!did) return;
+  did.i++; did.phase = 'do'; did.tries = 0;
+  if (did.i >= did.items.length) return endDid(true);
+  didBanner(true);
+  setSheet('explore');
+}
+function endDid(done) {
+  const b = $('#mbanner'); if (b) { b.hidden = true; clear(b); }
+  if (!did) return;
+  const round = did; did = null;
+  const now = Date.now();
+  // results: each sentence's count, right first time (without a hint), and whether the last try missed
+  store.change(s => {
+    const D = (s.did ||= { items: {}, rounds: {} });
+    for (const r of round.res) {
+      const rec = (D.items[r.it.id] ||= { n: 0, ok: 0, last: 0 });
+      rec.n++; if (r.ok === true) rec.ok++; rec.miss = r.ok !== true; rec.last = now;
+    }
+    if (done) {
+      const rr = (D.rounds[round.room] ||= { done: 0, best: 0 }); rr.done++; rr.last = now;
+      const okN = round.res.filter(r => r.ok === true).length; rr.best = Math.max(rr.best || 0, okN);
+      const pl = plan.dayPlan(store.day()); pl.mi[round.room] = (pl.mi[round.room] || 0) + 1;
+      store.day().missions++; s.profile.xp += game.XP.mission;
+    }
+  });
+  placeLabels();
+  if (!done) { renderRoomChrome(); setSheet(sheetMode === 'missions' ? 'missions' : 'explore'); return; }
+  const lv0 = game.levelFromXp(S().profile.xp - game.XP.mission).level;
+  notify(`${L('Faça e diga concluído', 'Do and say done')} +${game.XP.mission} XP`, 'gold');
+  sound.one('fanfare');
+  afterProgress(lv0);
+  const okN = round.res.filter(r => r.ok === true).length;
+  const review = round.res.filter(r => r.ok !== true);
+  const sh = $('#sheet'); if (!sh) return;
+  sheetMode = 'missions'; sh.className = 'sheet sheet-missions';
+  renderRoomChrome();
+  fill(sh, h('div', { class: 'missions fd-sum' },
+    h('p', null, h('b', null, L(`${okN} de ${round.res.length} certas de primeira`, `${okN} of ${round.res.length} right the first time`))),
+    h('ul', { class: 'fd-list' }, round.res.map(r => h('li', { class: r.ok === true ? 'ok' : 'bad' }, h('span', { 'aria-hidden': 'true' }, r.ok === true ? '✓ ' : '↻ '), h('span', { lang: 'en' }, r.it.did[0]), imm() ? null : h('small', { class: 'muted' }, ` · ${r.it.dpt}`)))),
+    review.length ? h('p', { class: 'small' }, L('Para treinar: ', 'To practice: '), h('span', { lang: 'en' }, [...new Set(review.map(r => `${r.it.b} → ${r.it.p}`))].join(', '))) : null,
+    h('div', { class: 'row wrap' },
+      h('button', { class: 'btn', onclick: () => setSheet('missions') }, t('close')),
+      h('button', { class: 'btn primary', onclick: startDid }, L('Mais 6 ações', '6 more actions')))));
 }
 
 // ---------- practice in the room ----------
@@ -1183,7 +1369,7 @@ const BIG_SPOTS = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-2, 0], [2, 0], [0
 const LID_SPOTS = [[0, 0], [0, 1], [-1, 0], [1, 0], [-1, 1], [1, 1], [0, 2]];
 // While an exercise or a mission is open the names stay hidden: they would give the answer away.
 // The eye setting is kept; the names come back when the exercise or mission ends.
-const labelsPaused = () => !!(session || mission);
+const labelsPaused = () => !!(session || mission || did);
 function placeLabels() {
   const on = S().settings.labels && !labelsPaused();
   const box = $('#labels'); if (!box || !engine?.room) return;
@@ -1277,7 +1463,7 @@ function placeLabels() {
 }
 
 // test/debug handle (used by the automated tests; harmless for users)
-window.__ie4d = { get engine() { return engine; }, get store() { return store; }, get session() { return session || reviewSession; }, get mission() { return mission; }, get viewer() { return viewer; },
+window.__ie4d = { get engine() { return engine; }, get store() { return store; }, get session() { return session || reviewSession; }, get mission() { return mission; }, get did() { return did; }, startDid: () => startDid(), get viewer() { return viewer; },
   runCommand, pick, startMission: id => startMission(allMissions().find(m => m.id === id)), setSheet, placeLabels, words: () => W, tutor: () => tutor };
 
 boot();

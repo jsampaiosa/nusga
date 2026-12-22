@@ -28,7 +28,7 @@ function relatedMsg(r, imm) {
     : r.kind === 'b' ? `"${r.form}" = ${r.gloss}. Aqui o inglês é americano: qual é a palavra?`
     : `"${r.form}" = ${r.gloss}. Não é bem isso, tente de novo.`;
 }
-function diffView(ops) {
+export function diffView(ops) {
   const out = [];
   for (const o of ops) {
     if (out.length) out.push(' ');
