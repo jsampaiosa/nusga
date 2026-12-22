@@ -455,7 +455,7 @@ function viewWords(v) {
     const q = normalize(wf.q);
     rows = W.filter(w => (!wf.room || w.room === wf.room) && (!wf.lv.length || wf.lv.includes(w.lv))
       && (!wf.st || srs.status(S().words[w.id]) === wf.st)
-      && (!q || normalize(w.en).includes(q) || normalize(w.pt).includes(q) || (w.alt || []).some(a => normalize(a).includes(q))));
+      && (!q || normalize(w.en).includes(q) || normalize(w.pt).includes(q) || [...(w.alt || []), ...(w.rel || []).map(r => r[0])].some(a => normalize(a).includes(q))));
     count.textContent = `${rows.length} ${t('ofTotal')} ${W.length}`;
     fill(list, ...rows.map(w => wordRow(w, draw)));
   };
@@ -936,7 +936,7 @@ function runCommand(raw) {
   let best = null;
   for (const o of engine.room.objects) {
     const w = wordOf(o); if (!w) continue;
-    const forms = [w.en, ...(w.alt || []), (o.say || '').replace(/^(the|your|a) /, '')].filter(Boolean).map(f => normalize(f.replace(/-/g, ' ')));
+    const forms = [w.en, ...(w.alt || []), ...(w.rel || []).map(r => r[0]), (o.say || '').replace(/^(the|your|a) /, '')].filter(Boolean).map(f => normalize(f.replace(/-/g, ' ')));
     for (const f of forms) if (f && s.includes(' ' + f + ' ') && (!best || f.length > best.len)) best = { o, len: f.length };
   }
   const o = best?.o || (/ (it|this|that|them) /.test(s) && selected ? engine.obj(selected) : null);

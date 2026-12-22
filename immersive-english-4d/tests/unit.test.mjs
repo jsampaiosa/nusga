@@ -293,6 +293,45 @@ test('"Já sei": the typed check from Portuguese', () => {
   assert.equal(sc.knowCheck(withAlt.alt[0], withAlt, vocab).result, 'pass', 'another accepted form');
 });
 
+test('related forms (item 2): not a right answer, explained, one more try', () => {
+  const W = id => vocab.find(w => w.id === id);
+  const bread = W('bread'), lamp = W('floor-lamp'), fan = W('ceiling-fan'), fridge = W('refrigerator');
+  // the data: 140 related forms, never also accepted, each with a kind and a meaning
+  let n = 0;
+  for (const w of vocab) for (const [f, k, g] of w.rel || []) {
+    n++;
+    assert.ok(['g', 'o'].includes(k) && g, `${w.id} ${f}`);
+    assert.ok(!w.alt.some(a => a.toLowerCase() === f.toLowerCase()), `${w.id}: ${f} is both accepted and related`);
+  }
+  assert.equal(n, 140);
+  // typed word: "toast" for bread is explained, not accepted and not a confusion
+  const r = sc.checkWord('toast', bread, vocab);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.related, { form: 'toast', kind: 'o', gloss: 'torrada' });
+  const l = sc.checkWord('the lamp', lamp, vocab);
+  assert.equal(l.related?.kind, 'g', 'lamp for floor lamp is more general, not a confusion with lamp');
+  assert.equal(l.confusedWith, undefined);
+  assert.equal(sc.checkWord('lamps', lamp, vocab).related?.form, 'lamp', 'plural of the related form');
+  assert.equal(sc.checkWord('floor lamps', lamp, vocab).ok, true);
+  assert.equal(sc.checkWord('fridge', fridge, vocab).ok, true, 'real synonyms stay accepted');
+  assert.equal(sc.checkWord('skate', W('skateboard'), vocab).related?.kind, 'o', 'false friend explained');
+  assert.equal(sc.checkWord('pilow', W('pillow'), vocab).typo, true, 'typos still work');
+  // "Já sei": one more try with the explanation
+  assert.equal(sc.knowCheck('toast', bread, vocab).result, 'related');
+  assert.equal(sc.knowCheck('bread', bread, vocab).result, 'pass');
+  // sentences: a more general form is "almost" at best; something else does not count as the word
+  const v = (a, w, m) => sc.checkSentence(a, w, [m]);
+  assert.equal(v('Turn on the fan.', fan, 'Turn on the ceiling fan.').verdict, 'close');
+  assert.equal(v('Turn on the ceiling fan.', fan, 'Turn on the ceiling fan.').verdict, 'exact');
+  const t = v('Put the toast on the table.', bread, 'Put the bread on the table.');
+  assert.equal(t.verdict, 'wrong'); assert.equal(t.reason, 'missing-word');
+  // fill-in-the-blank: no gap on a form that no longer counts; "isn't rocket science" is now accepted
+  assert.equal(sc.cloze('Take out the trash, please.', W('trash-can')), null);
+  assert.equal(sc.cloze("Cooking rice isn't rocket science.", W('its-not-rocket-science'))?.answer, "isn't rocket science");
+  // every word still has at least one example with a gap if it had one before
+  for (const w of vocab) if ((w.rel || []).length) assert.ok(w.ex.some(e => sc.cloze(e[0], w)), w.id + ' has no gap left');
+});
+
 test('"Já sei": marked words leave practice, come back once to be spoken, and can be undone', () => {
   const now = Date.UTC(2026, 0, 1), DAYMS = 864e5;
   const words = vocab.filter(w => w.room === 'bedroom');

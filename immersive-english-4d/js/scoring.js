@@ -44,6 +44,10 @@ export function checkWord(answer, word, allWords = []) {
   for (const f of forms) if (a === f) return { ok: true, exact: f === forms[0], alt: f !== forms[0] ? f : null };
   // plural / singular tolerance
   for (const f of forms) if (a === f + 's' || a + 's' === f || a === f + 'es') return { ok: true, typo: true, note: 'plural' };
+  // a word that looks right but is not this one: more general (lamp for floor lamp) or something else
+  // (toast for bread). Not a right answer, but the app explains it and lets the person try again.
+  const rel = relatedForm(a, word);
+  if (rel) return { ok: false, related: rel };
   let best = Infinity, bestForm = '';
   for (const f of forms) { const d = lev(a, f); if (d < best) { best = d; bestForm = f; } }
   // a real other word from the vocabulary is a confusion, not a typo
@@ -53,6 +57,14 @@ export function checkWord(answer, word, allWords = []) {
   return { ok: false, distance: best };
 }
 
+function relatedForm(a, word) {
+  for (const [form, kind, gloss] of word.rel || []) {
+    const f = normalize(form).replace(ARTICLES, '');
+    if (a === f || a === f + 's' || a + 's' === f || a === f + 'es') return { form, kind, gloss };
+  }
+  return null;
+}
+
 // The "Já sei" test: the Portuguese word (and the picture) -> type the English, no hints.
 // pass: the word, another accepted form or its plural; almost: a small misspelling (one more try); fail: anything else.
 export function knowCheck(answer, word, allWords = []) {
@@ -60,6 +72,7 @@ export function knowCheck(answer, word, allWords = []) {
   if (r.empty) return { result: 'empty' };
   if (r.ok && (!r.typo || r.note === 'plural')) return { result: 'pass', alt: r.alt || null };
   if (r.ok) return { result: 'almost' };
+  if (r.related) return { result: 'related', related: r.related };
   return { result: 'fail', confusedWith: r.confusedWith || null };
 }
 
@@ -243,9 +256,12 @@ export function alignSentence(A, M, D0 = A) {
 
 // Is the target word (or an accepted form) in the answer? Inflections and irregular forms count, and so do
 // split forms: "turn the TV down" uses "turn down", "make your bed" uses "make the bed".
+// loose: a more general form also counts ("turn on the fan" for "ceiling fan"); the sentence then has a
+// difference from the model, so it is "almost" at best. A form that means something else never counts.
 const wordLike = (a, w) => same(a, w) || sameLemma(a, w) || (w.length >= 4 && a.startsWith(w.slice(0, Math.max(3, w.length - 1))));
-export function usesWord(A, word) {
-  const forms = [word.en, ...(word.alt || [])].map(sentTokens).filter(f => f.length);
+export function usesWord(A, word, loose = false) {
+  const general = loose ? (word.rel || []).filter(r => r[1] === 'g').map(r => r[0]) : [];
+  const forms = [word.en, ...(word.alt || []), ...general].map(sentTokens).filter(f => f.length);
   return forms.some(f => {
     const core = f.filter(w => !SMALL.has(w));
     const need = core.length ? core : f;          // "it's on me": every word counts
@@ -288,14 +304,14 @@ function canon(T, word) {
 export function checkSentence(answer, word, models, { free = false } = {}) {
   const { T: A, shown } = canon(sentTokens(answer), word);
   if (A.length === 0) return { verdict: 'empty', ok: false };
-  const hasWord = usesWord(A, word);
+  const hasWord = usesWord(A, word, true);
   const rep = repeated(A);
   let best = null;
   for (const model of models) {
     const M = canon(sentTokens(model), word).T;
     if (!M.length) continue;
     const { ops, cost } = alignSentence(A, M, shown);
-    const needWord = usesWord(M, word) ? hasWord : true;   // a model without the word cannot ask for it
+    const needWord = usesWord(M, word, true) ? hasWord : true;   // a model without the word cannot ask for it
     // a word in another place ("put back the milk" for "put the milk back") is one difference, not two;
     // an article in the wrong place is two (one missing, one extra)
     for (const o of ops) if (o.op === 'ins' && !o.moved && !DET.has(bare(o.a))) {

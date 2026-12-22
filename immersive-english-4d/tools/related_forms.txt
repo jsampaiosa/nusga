@@ -1,0 +1,149 @@
+# Immersive English 4D: formas parecidas que NÃO contam como acerto (fase 1, item 2).
+# Uma por linha:   id da palavra | forma | g ou o | o que a forma significa, em português
+#   g = mais geral ou incompleta (lamp para floor lamp): o app diz "quase" e pede o nome completo
+#   o = outra coisa ou outro sentido (toast para bread): o app explica o que é e pede outra tentativa
+# Se a pessoa acerta na segunda tentativa, vale nota 2. Nas frases (Produzir), uma forma g conta no
+# máximo como "quase"; uma forma o não conta como a palavra. Comandos de voz e busca aceitam todas.
+# Uma forma daqui não pode estar também entre as formas aceitas da palavra (vocab_source.txt).
+# Run:  python3 tools/build_vocab.py   ->  data/vocab.json (campo "rel")
+
+closet | wardrobe | o | guarda-roupa (móvel solto; soa mais britânico)
+teddy-bear | stuffed animal | g | bicho de pelúcia (qualquer um)
+toy-car | car | g | carro (o de verdade)
+hoodie | sweatshirt | g | moletom (com ou sem capuz)
+storybook | book | g | livro (qualquer um)
+ceiling-fan | fan | g | ventilador (qualquer um)
+picture-frame | frame | g | moldura
+water-bottle | bottle | g | garrafa (qualquer uma)
+jewelry-box | jewelry | o | joias (o que vai dentro)
+perfume | cologne | o | colônia (mais leve; nos EUA, em geral masculina)
+baby-monitor | monitor | g | monitor (tela)
+bread | toast | o | torrada
+drawing | picture | g | imagem, foto, quadro
+fruit-bowl | bowl | g | tigela
+trash-can | trash | g | lixo (o que se joga fora)
+wooden-spoon | spoon | g | colher (qualquer uma)
+cookie-jar | jar | g | pote (qualquer um)
+oven-mitt | pot holder | o | pegador de panela (o quadrado de pano)
+rubber-duck | duck | g | pato (o animal)
+hairbrush | brush | g | escova (qualquer uma)
+toilet-seat | seat | g | assento (qualquer um)
+soap-dispenser | hand soap | o | sabonete líquido (o que vai dentro)
+shower-door | glass door | g | porta de vidro (qualquer uma)
+exhaust-fan | vent | o | saída de ar, grade de ventilação
+bookshelf | shelf | g | prateleira
+picture | picture frame | o | porta-retrato
+picture | photo | o | foto
+cat | kitten | o | gatinho, filhote de gato
+dog | puppy | o | filhote de cachorro
+coat | jacket | o | jaqueta (mais curta e leve)
+floor-lamp | lamp | g | abajur, luminária (qualquer uma)
+ceiling-light | light | g | luz (qualquer uma)
+throw-blanket | blanket | g | cobertor (de cama)
+board-game | game | g | jogo (qualquer um)
+dog-bed | bed | g | cama
+coat-rack | rack | g | suporte, arara (qualquer um)
+tv-stand | stand | g | suporte, base
+router | modem | o | modem (outro aparelho, o que traz a internet)
+binge-watch | binge | g | exagerar (comer, beber, assistir…)
+door-frame | frame | g | moldura, armação
+webcam | camera | g | câmera (qualquer uma)
+highlighter | marker | o | canetinha, pincel atômico
+bulletin-board | board | g | quadro (qualquer um)
+diploma | degree | o | formação, graduação (o curso, não o papel)
+shirt | t-shirt | o | camiseta
+shirt | tshirt | o | camiseta
+t-shirt | shirt | g | camisa (mais geral)
+drying-rack | clothes rack | o | arara de roupas (para pendurar)
+utility-sink | sink | g | pia
+scrub-brush | brush | g | escova (qualquer uma)
+rubber-gloves | gloves | g | luvas (qualquer uma)
+rubber-gloves | glove | g | luva (qualquer uma)
+folding-table | table | g | mesa
+lint-roller | roller | g | rolo (qualquer um)
+lint | lint trap | o | filtro de fiapos
+water-heater | boiler | o | caldeira (aquece a casa toda; britânico)
+breaker-box | circuit breaker | o | disjuntor (a peça, não o quadro)
+basketball | ball | g | bola (qualquer uma)
+skateboard | skate | o | patinar, patins (falso amigo: o skate é skateboard)
+side-mirror | mirror | g | espelho
+license-plate | plate | g | prato, placa (sentido geral)
+garage-door-opener | remote | g | controle remoto (de TV)
+garage-door-opener | clicker | g | controle remoto (de TV)
+recycling-bin | bin | g | lixeira, caixa (qualquer uma)
+paintbrush | brush | g | escova (qualquer uma)
+spare-tire | tire | g | pneu (qualquer um)
+motor-oil | oil | g | óleo (qualquer um)
+house | home | o | lar (onde você mora); o prédio, a construção, é house
+flowerpot | pot | g | panela, pote
+patio | deck | o | deck (piso de madeira)
+doormat | mat | g | tapetinho (qualquer um)
+porch-light | light | g | luz (qualquer uma)
+string-lights | lights | g | luzes (quaisquer)
+picnic-table | table | g | mesa
+picnic-basket | basket | g | cesta (qualquer uma)
+kiddie-pool | pool | g | piscina
+sandcastle | castle | g | castelo
+stepping-stones | stones | g | pedras (quaisquer)
+flower-bed | bed | g | cama
+compost-bin | compost | o | adubo, composto (o material)
+lawn-chair | chair | g | cadeira
+lawn | yard | o | quintal
+supermarket | market | g | mercado, feira
+supermarket | store | g | loja (qualquer uma)
+chocolate | candy bar | o | barra de doce (nem sempre de chocolate)
+money | bills | o | notas de dinheiro; também "contas a pagar"
+meat | beef | o | carne de boi (um tipo)
+shopping-list | list | g | lista (qualquer uma)
+credit-card | card | g | cartão (qualquer um)
+credit-card | debit card | o | cartão de débito
+frozen-food | frozen | g | congelado (o adjetivo)
+pasta | spaghetti | o | espaguete (um tipo)
+candy | lollipop | o | pirulito (um tipo)
+scanner | scan | o | escanear, passar no leitor (o verbo)
+wait-in-line | line | g | fila
+expiration-date | sell-by date | o | data limite para venda (não é a validade)
+ripe | ripen | o | amadurecer (o verbo)
+ripe | unripe | o | verde, não maduro (o contrário)
+olive-oil | oil | g | óleo (qualquer um)
+hot-dogs | sausages | g | linguiças, salsichas (quaisquer)
+hot-dogs | sausage | g | linguiça, salsicha (qualquer uma)
+peanuts | nuts | g | castanhas, nozes (quaisquer)
+paper-plates | paper cups | o | copos descartáveis
+cleaning-products | cleaner | g | produto de limpeza (um); também faxineiro
+restaurant | diner | o | lanchonete americana (um tipo de restaurante)
+sandwich | sub | o | sanduíche de pão comprido (um tipo)
+bread-basket | bread rolls | o | pãezinhos (o que vai dentro)
+bread-basket | dinner rolls | o | pãezinhos (o que vai dentro)
+whipped-cream | whipping cream | o | creme de leite fresco (antes de bater)
+for-here-or-to-go | for here | g | metade da pergunta
+for-here-or-to-go | to go | g | metade da pergunta
+food-for-thought | something to think about | g | o sentido está certo, mas não é a expressão
+necklace | chain | o | corrente
+size | small | o | pequeno (um tamanho)
+size | medium | o | médio (um tamanho)
+size | large | o | grande (um tamanho)
+underwear | briefs | o | cueca (um tipo)
+underwear | panties | o | calcinha (um tipo)
+tights | stockings | o | meias 7/8 (até a coxa)
+drawstring | cord | g | cordão, fio (qualquer um)
+pin | pincushion | o | almofada de alfinetes
+denim | jean jacket | o | jaqueta jeans
+striped | stripes | o | listras (o substantivo)
+plaid | flannel | o | flanela (o tecido)
+polka-dots | dots | g | pontos, bolinhas (quaisquer)
+monkey | marmoset | o | sagui (um tipo)
+merry-go-round | carousel | o | carrossel (de cavalinhos)
+take-turns | wait your turn | o | esperar a sua vez (outra expressão)
+back-to-square-one | square one | g | pedaço da expressão
+dinosaur | T. rex | o | tiranossauro (um tipo)
+drum | drumsticks | o | baquetas
+spaceship | UFO | o | óvni
+spaceship | flying saucer | o | disco voador
+crown | tiara | o | tiara
+play-tent | tent | g | barraca (de acampar)
+clown | jack-in-the-box | o | caixa-surpresa (boneco que salta da caixa)
+pretend | make-believe | o | faz de conta (o substantivo)
+its-not-rocket-science | rocket science | g | pedaço da expressão
+play-second-fiddle | second fiddle | g | pedaço da expressão
+blow-the-whistle | whistleblower | o | denunciante (a pessoa)

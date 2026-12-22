@@ -4,6 +4,7 @@ import json, re, sys, pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "tools" / "vocab_source.txt"
+REL = ROOT / "tools" / "related_forms.txt"
 OUT = ROOT / "data" / "vocab.json"
 
 def slug(s):
@@ -48,6 +49,21 @@ def main():
             else:
                 errors.append(f"line {n}: note without ~")
         words.append(w)
+    # forms that look right but do not count as the word (tools/related_forms.txt)
+    byid = {w["id"]: w for w in words}
+    for n, raw in enumerate(REL.read_text(encoding="utf-8").splitlines(), 1):
+        if not raw.strip() or raw.startswith("#"):
+            continue
+        parts = [p.strip() for p in raw.split("|")]
+        if len(parts) != 4 or parts[2] not in ("g", "o") or not parts[3]:
+            errors.append(f"related_forms line {n}: expected  id | form | g or o | meaning"); continue
+        wid, form, kind, gloss = parts
+        w = byid.get(wid)
+        if not w:
+            errors.append(f"related_forms line {n}: no word {wid}"); continue
+        if form.lower() in [a.lower() for a in w["alt"]] or form.lower() == w["en"].lower():
+            errors.append(f"related_forms line {n}: {form} is also an accepted form of {wid}"); continue
+        w.setdefault("rel", []).append([form, kind, gloss])
     ids = [w["id"] for w in words]
     dup = {i for i in ids if ids.count(i) > 1}
     if dup: errors.append(f"duplicate ids: {sorted(dup)}")

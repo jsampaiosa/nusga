@@ -59,7 +59,7 @@ js/game.js            XP, níveis, sequência, medalhas, desafios diários e met
 js/i18n.js            textos da interface (pt / en)
 js/help.js            ajuda de cada tela e guia "Como funciona" (pt / en)
 js/plan.js            plano de hoje: os 4 passos e a ordem dos cômodos (sem DOM, testado)
-data/vocab.json       as 959 palavras (gerado de tools/vocab_source.txt)
+data/vocab.json       as 959 palavras (gerado de tools/vocab_source.txt e tools/related_forms.txt)
 data/objects.json     objeto 3D → palavra (usado fora dos ambientes)
 vendor/anthropic.min.js  SDK oficial da Anthropic (@anthropic-ai/sdk 1.21.0, empacotado com esbuild), só para o tutor fora do Claude
 ```
@@ -93,6 +93,8 @@ revisão sorteia a etapa, puxando para a habilidade mais fraca. Revisões giram 
    viram exercício de foto fora do ambiente, porque a miniatura não mostraria nada reconhecível.
    O app também descarta sozinho a miniatura de algo muito grande (mais de 7 m) ou que ocupe menos
    de 2,5% do quadro (ímãs, tachinhas, varal de luzes); nesses casos o exercício usa uma frase.
+   As formas parecidas que não contam como acerto (lamp para floor lamp, toast para bread) ficam em
+   `tools/related_forms.txt`, com o que cada uma significa: o app explica e pede outra tentativa.
    Um `~` no fim do objeto (ex.: `ba_shampoo~`) marca o que só se distingue pelo rótulo (frascos, caixas,
    placas lisas): a figura aparece quando a palavra é ensinada, mas a pergunta "como se chama isto?"
    fora do ambiente usa uma frase. Hoje são 33 palavras.

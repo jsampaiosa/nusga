@@ -20,6 +20,11 @@ const STAGE_KEY = { rec: 'stage_rec', comp: 'stage_comp', prod: 'stage_prod', sp
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 // The person's sentence with the differences marked: extra or wrong words struck out, missing or right words in bold.
+// A form that looks right but is not the word: say what it means and ask for another try.
+function relatedMsg(r, imm) {
+  if (imm) return r.kind === 'g' ? `Almost! "${r.form}" is more general. What's the full name?` : `"${r.form}" is something else. Try again.`;
+  return r.kind === 'g' ? `Quase! "${r.form}" = ${r.gloss}. É mais geral: qual é o nome completo?` : `"${r.form}" = ${r.gloss}. Não é bem isso, tente de novo.`;
+}
 function diffView(ops) {
   const out = [];
   for (const o of ops) {
@@ -121,10 +126,11 @@ export class Practice {
     fill(this.actions, ...btns.flat().filter(Boolean));
   }
   // Check with an empty field: say so where it can be seen (above the field, never under the keyboard).
-  needAnswer(input, key) {
+  needAnswer(input, key) { this.nudge(input, t(key)); }
+  nudge(input, text) {
     let n = this.host.querySelector('.nudge');
     if (!n) { n = h('p', { class: 'nudge', role: 'status' }); (input.closest('.answer-row') || input).before(n); }
-    n.textContent = t(key);
+    n.textContent = text;
     input.classList.remove('shake'); void input.offsetWidth; input.classList.add('shake');
     input.focus();
   }
@@ -280,11 +286,9 @@ export class Practice {
       if (r.result === 'empty') return this.needAnswer(input, 'typeFirst');
       if (r.result === 'almost' && !tries) {
         tries++;
-        let n = this.host.querySelector('.nudge');
-        if (!n) { n = h('p', { class: 'nudge', role: 'status' }); input.closest('.answer-row')?.before(n); }
-        n.textContent = L('Quase! Confira a grafia e tente mais uma vez.', 'Almost! Check the spelling and try once more.');
-        input.focus(); return;
+        return this.nudge(input, L('Quase! Confira a grafia e tente mais uma vez.', 'Almost! Check the spelling and try once more.'));
       }
+      if (r.result === 'related' && !tries) { tries++; return this.nudge(input, relatedMsg(r.related, imm)); }
       if (r.result !== 'pass') return notYet(input.value.trim(), r.confusedWith ? this.ctx.wordsById[r.confusedWith] : null);
       this.onEnter = null;
       this.ctx.markKnown?.(w);
@@ -363,9 +367,16 @@ export class Practice {
     let res = giveUp ? { ok: false } : checkWord(value, w, this.ctx.words);
     if (!giveUp && res.empty) { onEmpty && onEmpty(); return; }
     if (!res.ok && alsoOk && normalize(value) === normalize(alsoOk)) res = { ok: true, exact: true };
+    // "lamp" for "floor lamp", "toast" for "bread": explained once, then one more try worth "almost" at best
+    const input = this.host.querySelector('.answer');
+    if (res.related && this.relFrame !== this.frameNo && input) {
+      this.relFrame = this.frameNo;
+      return this.nudge(input, relatedMsg(res.related, this.ctx.imm()));
+    }
+    const retried = this.relFrame === this.frameNo;
     this.onEnter = null;
     const ms = performance.now() - this.t0;
-    const grade = gradeAttempt({ correct: res.ok, hints, typo: !!res.typo, ms, stage: it.stage, length: w.en.length });
+    const grade = gradeAttempt({ correct: res.ok, hints, typo: !!res.typo, partial: retried, ms, stage: it.stage, length: w.en.length });
     const other = res.confusedWith ? this.ctx.wordsById[res.confusedWith] : null;
     this.record(it, grade, { hints, confusedWith: res.confusedWith, ctxIndex });
     const imm = this.ctx.imm();
@@ -373,6 +384,7 @@ export class Practice {
       h('p', { class: 'verdict ' + (res.ok ? 'ok' : 'bad') },
         res.ok ? (res.typo ? t('almost') : t('correct')) : other ? t('confused') : t('wrong')),
       other ? h('p', { class: 'confusion' }, h('b', { lang: 'en' }, other.en), imm ? ` (${other.def})` : ` = ${other.pt}`) : null,
+      res.related ? h('p', { class: 'confusion' }, h('b', { lang: 'en' }, res.related.form), imm ? '' : ` = ${res.related.gloss}`) : null,
       this.wordLine(w),
       ctxIndex != null ? h('p', { class: 'sent', lang: 'en' }, w.ex[ctxIndex][0], ' ', this.audio(w.ex[ctxIndex][0])) : null,
       res.ok && res.alt ? h('p', { class: 'note' }, imm ? `Also right. The most common word is "${w.en}".` : `Também está certo. A palavra mais comum é "${w.en}".`) : null,
