@@ -532,3 +532,21 @@ test('Faça e diga: every sentence, the past checked, the opposite action refuse
   const recs = Object.fromEntries(items.map(x => [x.id, { n: 3, ok: 3, last: 1 }])); recs['k_fridge.open+'] = { n: 2, ok: 0, miss: true, last: 1 };
   assert.equal(pickRound(items, recs, state, 6, () => 0.5)[0].id, 'k_fridge.open+');
 });
+
+test('recorded voice: every recorded room has a clip for each fixed text, and every clip exists', () => {
+  const ix = JSON.parse(readFileSync(new URL('../audio/index.json', import.meta.url)));
+  const key = t => t.replace(/\s+/g, ' ').trim();
+  const packs = {};
+  const clip = ([p, i]) => { const n = ix.packs[p]; packs[n] ||= JSON.parse(readFileSync(new URL(`../audio/${n}.json`, import.meta.url))).a; return packs[n][i]; };
+  for (const e of [...Object.values(ix.t), ...Object.values(ix.b)]) { const c = clip(e); assert.ok(c && /^(SUQz|\/\/)/.test(c), 'MP3 clip ' + e); }
+  for (const room of Object.keys(ix.rooms).filter(r => r !== 'common')) {
+    const need = [];
+    for (const w of vocab.filter(w => w.room === room)) need.push(w.en, ...w.ex.map(e => e[0]), ...w.col);
+    for (const m of MISSIONS[room] || []) for (const s of m.steps) need.push(s.say);
+    for (const it of DID[room] || []) need.push(it.say, it.did[0]);
+    const miss = need.filter(t => !ix.t[key(t)]);
+    assert.deepEqual(miss, [], `${room}: texts without a recording (run tools/voice again)`);
+    for (const w of vocab.filter(w => w.room === room)) for (const [en] of w.ex) assert.ok(ix.b[key(en)], `${room}: second voice for "${en}"`);
+  }
+  for (const t of ['Mission complete! Great job.', 'What did you just do?']) assert.ok(ix.t[t], t);
+});

@@ -15,7 +15,7 @@ export function blankState() {
     v: VERSION, updated: 0,
     profile: { xp: 0, created: Date.now(), streak: 0, bestStreak: 0, lastGoalDay: '', name: '' },
     settings: { mode: 'assisted', showPt: false, sound: true, volume: 0.6, voice: '', rate: 0.95, quality: 'auto',
-      dailyGoal: 20, newPerSession: 6, labels: false, tutorVoice: true, apiKey: '', claudeVoice: false, pretest: true },
+      dailyGoal: 20, newPerSession: 6, labels: false, tutorVoice: true, recVoice: true, apiKey: '', claudeVoice: false, pretest: true },
     words: {},           // id -> SRS record
     days: {},            // YYYY-MM-DD -> {ex, ok, newW, listen, speak, prod, missions, talk}
     missions: {},        // missionId -> {done: n, best: ts}

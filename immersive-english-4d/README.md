@@ -24,7 +24,7 @@ modo assistido (com português) e imersão total (só inglês). Feito para celul
 | Fora de casa: brinquedoteca | 107 palavras novas (brinquedos: boneca e casinha de boneca, robô de corda, dinossauro, trem, caminhão, carro de corrida, caminhão de bombeiros, carro de polícia, avião, helicóptero, nave espacial, foguete, submarino, cavalinho de balanço, ioiô, pião, bolinhas de gude, argolas de empilhar, dominó, dados e cartas; artes: lápis de cor, livro de colorir, massinha, adesivos, cola, glitter, miçangas, lã e cavalete; música: tambor, piano, xilofone, maracas, trompete, flauta, violino, apito, microfone e palco; faz de conta: cozinha de brinquedo, jogo de chá, kit de médico, fantasia, coroa, varinha mágica, máscara, espada, escudo, baú do tesouro, barraca e forte de almofadas; verbos como *build*, *stack*, *wind up*, *shuffle*, *knock down*, *clean up*, *put away* e *pretend*; expressões como *child's play*, *reinvent the wheel*, *it's not rocket science*, *lose your marbles*, *house of cards*, *domino effect*, *pull strings* e *play second fiddle*), 108 objetos e 2 missões ("Hora de brincar": robô de corda, trem, blocos, torre, roda do caminhão, caminhão, dados, arrumar os brinquedos e adesivo no quadro de estrelas; "Hora do show": fantasia, coroa, varinha, holofote, balão, microfone, piano, maracas e tambor). Algumas ações dependem de outra: a boneca só entra na casinha com a casinha aberta, e o caminhão só anda depois que a roda volta para ele. Palavras que já existiam em outro lugar (*teddy bear*, *building blocks*, *board game*, *puzzle*, *book*, *crayons*, *scissors*, *paint*, *paintbrush*, *guitar*, *mirror*, *cash register*, *table*, *chair*) não foram repetidas: os objetos da brinquedoteca levam a elas. Como a sala é pequena e cheia de peças, os brinquedos juntam as partes de acabamentos diferentes (plástico, madeira, tecido, metal) numa só malha, e só peças maiores que uns 35 cm fazem sombra do sol: assim ela pesa no celular o mesmo que o parque. |
 | Nomes sobre os objetos (botão do olho) e caixa de exercícios | Cada nome fica logo acima do seu objeto, como ele aparece na tela; móveis, aparelhos e o que ocupa boa parte da tela levam o nome em cima de si, e o que fica sob a bancada (lava-louças) leva o nome na própria frente. Um nome que precisou se afastar ganha uma linha fina com um ponto no objeto. Nomes não se sobrepõem, não cobrem outro objeto com nome, não aparecem para o que mal aparece (atrás da borda da tela ou sob a caixa), atrás de objetos que os escondem (cortina, porta) nem para o que está guardado (leite com a geladeira fechada); no máximo 12 por vez no celular. **Durante exercícios e missões os nomes ficam escondidos**, porque entregariam a resposta; voltam quando o exercício ou a missão termina (o botão do olho continua valendo). A câmera centraliza a cena na parte da tela que a caixa deixa livre, e ao ensinar uma palavra se posiciona para que o objeto fique visível acima da caixa. |
 | Figuras da revisão (fora dos ambientes) e visualizador 3D | Cada figura é desenhada a partir do próprio modelo 3D do objeto, em cores; aquilo de que ele faz parte (o carro em volta do capô, o fogão sob a boca, a cama sob o travesseiro) aparece como um contorno cinza claro, para a peça não ficar solta. Tocar na figura abre o objeto em 3D em tela cheia: um dedo gira, dois dedos ampliam o ponto entre eles e o deslocam, toque duplo centraliza. O objeto é redesenhado na resolução da tela a cada movimento, então não perde nitidez com o zoom. São modelos feitos em código, não fotos nem modelos fotorrealistas. |
-| Pronúncia americana (normal e lenta) | Usa as vozes en-US instaladas no aparelho (iPhone tem várias) ou as vozes do Claude. Sem voz en-US instalada, não há áudio. |
+| Pronúncia americana (normal e lenta) | **Cozinha:** voz neural gravada (Kokoro, código aberto, Apache-2.0; voz `af_heart`, e `am_michael` como segunda voz no ditado), igual em qualquer aparelho, sem chave nem custo por uso. Cobre palavras, exemplos, colocações, missões, botões de ação e o Faça e diga. O resto (outros ambientes, tutor, frases montadas na hora) usa as vozes en-US do aparelho ou as do Claude; sem voz en-US instalada, essas partes ficam sem áudio. Ajustes → Voz gravada liga e desliga. |
 | Exercícios das 4 etapas, dicas, revisão automática de erros, SRS | Funciona offline depois de carregado. |
 | Falar com avaliação automática | **Depende do aparelho.** Navegador direto (Chrome, Safari): reconhecimento de fala do navegador mede compreensibilidade, clareza (confiança do reconhecedor) e ritmo. Dentro do Claude: o ditado do Claude só existe no Chrome/desktop e mede só compreensibilidade. **No app do Claude no iPhone não há microfone para páginas**: o app pede para usar a tecla de ditado do teclado e diz que confere só as palavras, não a pronúncia. Como o app não sabe se o texto foi ditado ou digitado, essa frase vale no máximo nota 2 e fica fora da nota de Falar no Progresso (que conta só o que o app ouviu pelo microfone). |
 | Entonação | **Não é avaliada automaticamente** (não há como fazer isso de forma confiável no navegador). Há "Gravar e comparar" (só fora do Claude) para comparar de ouvido. |
@@ -54,7 +54,9 @@ js/models.js          os 13 ambientes e seus objetos (geometria procedural, sem 
 assets/tex/           fotos usadas como textura na cozinha (madeira, mármore da bancada, piso); créditos abaixo
 js/rooms.js           dados dos ambientes e missões
 js/tutor.js           tutor (Claude `sample` ou API com chave própria)
-js/speech.js          voz (TTS) e reconhecimento de fala, com as alternativas
+js/speech.js          voz gravada, voz do aparelho (TTS) e reconhecimento de fala, com as alternativas
+audio/                voz gravada: index.json (texto → clipe) e pacotes <ambiente>-<n>.json com MP3 em base64
+tools/voice/          scripts que listam os textos, gravam com a Kokoro e montam audio/
 js/sound.js           sons procedurais
 js/store.js           progresso: aparelho + nuvem do Claude
 js/game.js            XP, níveis, sequência, medalhas, desafios diários e metas semanais
@@ -77,6 +79,24 @@ fica aqui por transparência). Elas foram reduzidas e comprimidas para o celular
 
 Enquanto a foto não chega, a superfície aparece na cor média dela (nada fica preto); as miniaturas
 esperam as fotos por até 4 segundos.
+
+### Voz gravada
+
+Os textos fixos são gravados antes com a Kokoro, uma voz neural de código aberto que roda localmente.
+Nada é gerado no aparelho de quem usa. Para gravar outro ambiente, ou de novo depois de mudar uma frase:
+
+```
+python3 -m http.server 8767 &                                   # na pasta do app
+ROOMS=kitchen,bathroom PORT=8767 OUT=/tmp/texts.json THREE_DIR=<node_modules/three> node tools/voice/extract.cjs
+pip install kokoro "misaki[en]" soundfile                       # e o modelo en_core_web_sm do spaCy; ffmpeg e espeak-ng
+python tools/voice/record.py /tmp/texts.json /tmp/clips kitchen bathroom
+python tools/voice/pack.py   /tmp/texts.json /tmp/clips audio kitchen bathroom
+```
+
+`record.py` grava só o que é novo, porque cada clipe tem o nome do hash da voz e do texto.
+Uma palavra pronunciada errado se corrige em `tools/voice/fixes.json` (texto → mesmo texto com a
+pronúncia marcada, por exemplo `[close](/klˈOz/)`). O teste de unidade avisa quando um texto fixo de
+um ambiente gravado ficou sem gravação.
 
 ### Repetição espaçada
 

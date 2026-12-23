@@ -31,13 +31,99 @@ export const setRate = r => { baseRate = r; };
 let speaking = 0;
 const CLAUDE_VOICES = ['airy', 'buttery', 'glassy', 'rounded'];
 
-// speaker: index of a different voice (listening practice with "different people")
-export function speak(text, { slow = false, speaker = 0, lang = 'en-US', onend } = {}) {
-  if (!text) return Promise.resolve();
-  const rate = slow ? 0.62 : baseRate;
-  stopSpeaking();
+// ---------- recorded voice ----------
+// Fixed texts (words, examples, mission steps, action buttons) were recorded beforehand with an
+// open-source neural voice (Kokoro, Apache-2.0; tools/voice). audio/index.json maps each text,
+// exactly as the app says it, to a clip in a pack (audio/<pack>.json = {"a": [base64 MP3, ...]}).
+// Packs load when a room opens; a text with no clip, or whose pack is not ready within 1.2 s,
+// is spoken by the voice below instead.
+const REC = { on: true, idx: null, idxP: null, packs: {}, urls: new Map(), el: null, unlocked: false, seq: 0 };
+const recKey = t => String(t).replace(/\s+/g, ' ').trim();
+function recIndex() {
+  return REC.idxP ||= fetch('audio/index.json').then(r => (r.ok ? r.json() : null)).then(j => (REC.idx = j)).catch(() => null);
+}
+function recPack(name) {
+  return REC.packs[name] ||= fetch(`audio/${name}.json`).then(r => r.json()).then(j => j.a)
+    .catch(() => { delete REC.packs[name]; return null; });
+}
+export function setRecorded(on) { REC.on = !!on; if (REC.on) recIndex(); }
+export const recordedOn = () => REC.on;
+// load a room's clips (and the shared ones) in the background, one pack after another so the
+// first ones are ready soon; a clip needed now starts its own pack at once
+let queue = Promise.resolve();
+export function prefetchRoom(room) {
+  if (!REC.on) return;
+  recIndex().then(ix => {
+    if (!ix?.rooms[room]) return; // a room with no recordings loads nothing
+    for (const n of [...(ix.rooms.common || []), ...ix.rooms[room]]) queue = queue.then(() => recPack(n));
+  });
+}
+async function clipUrl(text, speaker) {
+  const ix = await recIndex(); if (!ix) return null;
+  const k = recKey(text), e = (speaker && ix.b?.[k]) || ix.t[k];
+  if (!e) return null;
+  const id = e.join(':');
+  if (REC.urls.has(id)) return REC.urls.get(id);
+  const pack = await recPack(ix.packs[e[0]]); const b64 = pack?.[e[1]];
+  if (!b64) return null;
+  const bin = atob(b64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([u8], { type: 'audio/mpeg' }));
+  REC.urls.set(id, url);
+  return url;
+}
+const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
+function audioEl() { return REC.el ||= Object.assign(new Audio(), { preload: 'auto' }); }
+// iPhone plays audio only after a tap has started it once: play a short silence on the first tap,
+// on the same element every clip uses, so clips started later from timers also play
+function silentUrl() {
+  const n = 480, b = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+  b.setUint32(24, 24000, true); b.setUint32(28, 48000, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+}
+function unlock() {
+  if (REC.unlocked || !REC.on) return;
+  REC.unlocked = true;
+  const a = audioEl(); if (!a.paused) return;
+  a.src = silentUrl(); a.play().catch(e => { if (e?.name === 'NotAllowedError') REC.unlocked = false; });
+}
+if (typeof window !== 'undefined') window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+
+function begin(onend) {
   speaking++; duck(true);
-  const done = () => { speaking = Math.max(0, speaking - 1); if (!speaking) duck(false); onend && onend(); };
+  let over = false;
+  return () => { if (over) return; over = true; speaking = Math.max(0, speaking - 1); if (!speaking) duck(false); onend && onend(); };
+}
+// speaker: index of a different voice (listening practice with "different people")
+export function speak(text, opts = {}) {
+  if (!text) return Promise.resolve();
+  stopSpeaking();
+  const lang = opts.lang || 'en-US';
+  if (!REC.on || !lang.startsWith('en')) return speakTts(text, opts);
+  const my = REC.seq;
+  return within(clipUrl(text, opts.speaker), 1200).catch(() => null).then(url => {
+    if (my !== REC.seq) return;
+    if (!url) return speakTts(text, opts);
+    const done = begin(opts.onend);
+    let failed = false;
+    const a = audioEl();
+    return new Promise(res => {
+      let t = 0;
+      const fin = () => { clearTimeout(t); a.onended = a.onerror = a.onpause = null; done(); res(); };
+      a.onended = a.onerror = a.onpause = fin;
+      a.src = url;
+      const r = opts.slow ? 0.7 : Math.max(0.7, Math.min(1.25, baseRate / 0.95));
+      a.defaultPlaybackRate = a.playbackRate = r; a.preservesPitch = a.webkitPreservesPitch = true;
+      t = setTimeout(fin, 20000);
+      a.play().catch(() => { failed = true; a.onended = a.onerror = a.onpause = null; clearTimeout(t); res(); });
+    }).then(() => { if (failed) { done(); if (my === REC.seq) return speakTts(text, { ...opts, onend: null }); } });
+  });
+}
+
+function speakTts(text, { slow = false, speaker = 0, lang = 'en-US', onend } = {}) {
+  const rate = slow ? 0.62 : baseRate;
+  const done = begin(onend);
   if ((useClaude || (!voices.length && claudeTts)) && claudeTts && lang.startsWith('en')) {
     const voice = CLAUDE_VOICES[speaker % CLAUDE_VOICES.length];
     return claudeTts.speak(text, { voice, rate: Math.max(0.7, rate), language: 'en' }).catch(() => {}).finally(done);
@@ -62,6 +148,8 @@ export function speak(text, { slow = false, speaker = 0, lang = 'en-US', onend }
   });
 }
 export function stopSpeaking() {
+  REC.seq++;
+  try { if (REC.el && !REC.el.paused) REC.el.pause(); } catch (e) {}
   try { synth && synth.cancel(); } catch (e) {}
   try { claudeTts && claudeTts.stop(); } catch (e) {}
 }

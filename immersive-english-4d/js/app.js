@@ -73,7 +73,7 @@ function applySettings() {
   const st = S().settings;
   setLang(st.mode === 'immersion' ? 'en' : 'pt');
   document.documentElement.lang = st.mode === 'immersion' ? 'en' : 'pt-BR';
-  speech.setVoice(st.voice); speech.setRate(st.rate);
+  speech.setVoice(st.voice); speech.setRate(st.rate); speech.setRecorded(st.recVoice !== false);
   speech.setClaudeTts(claudeTts, st.claudeVoice);
   sound.setSound(st.sound, st.volume);
 }
@@ -436,6 +436,7 @@ function viewReview(v) {
   const host = h('section', { class: 'practice-page' });
   if (!rv.done) v.append(h('p', { class: 'pline page' }, h('i', { class: 'dn cur' }, '4'), h('span', null, L('Passo 4 de 4 do plano de hoje: termine esta rodada.', "Step 4 of 4 of today's plan: finish this round."))));
   v.append(host);
+  new Set(q.map(w => w.room)).forEach(r => speech.prefetchRoom(r));
   reviewSession = new Practice(host, practiceCtx({
     onDone: () => { bumpPlan('review'); return nextStepAction(); },
     onExit: () => { reviewSession = null; location.hash = '#home'; },
@@ -652,6 +653,7 @@ function viewPrefs(v) {
     row(t('dailyGoal'), h('input', { type: 'number', min: 5, max: 200, step: 5, value: st.dailyGoal, inputmode: 'numeric', onchange: e => setting('dailyGoal', Math.max(5, Math.min(200, +e.target.value || 20))) })),
     row(t('newPerDay'), h('input', { type: 'number', min: 0, max: 20, value: st.newPerSession, inputmode: 'numeric', onchange: e => setting('newPerSession', Math.max(0, Math.min(20, +e.target.value || 0))) })),
     h('h2', null, L('Voz e som', 'Voice and sound')),
+    row(L('Voz gravada (natural)', 'Recorded voice (natural)'), toggle('recVoice', on => { speech.setRecorded(on); speech.speak('This is my American English voice.'); }), L('Voz neural americana gravada para palavras, exemplos e missões. O que não foi gravado usa a voz abaixo.', 'A recorded American neural voice for words, examples and missions. Anything not recorded uses the voice below.')),
     voices.length ? row(t('voice'), h('select', { onchange: e => { setting('voice', e.target.value); speech.speak('This is my American English voice.'); } },
       h('option', { value: '' }, L('Automática (melhor disponível)', 'Automatic (best available)')), voices.map(n => h('option', { value: n, selected: st.voice === n }, n)))) : h('p', { class: 'muted small' }, L('Nenhuma voz em inglês americano instalada neste aparelho.', 'No American English voice installed on this device.')),
     claudeTts ? row(L('Usar vozes do Claude', 'Use Claude voices'), toggle('claudeVoice'), L('Vozes naturais fornecidas pelo Claude', 'Natural voices provided by Claude')) : null,
@@ -719,6 +721,7 @@ async function openRoom(id) {
   renderRoomChrome();
   setSheet('explore');
   sound.setAmbience(r.ambient);
+  speech.prefetchRoom(id);
   store.change(s => { (s.explored[id] ||= []); });
   afterProgress();
   try {
