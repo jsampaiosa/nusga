@@ -18,7 +18,8 @@ const THREE_DIR = process.env.THREE_DIR, PORT = process.env.PORT || 8767, ROOMS 
     const vocab = await (await fetch('data/vocab.json')).json();
     const { ROOMS, MISSIONS } = await import('./js/rooms.js');
     const { DID } = await import('./js/didsay.js');
-    return { rooms: ROOMS.map(r => r.id), vocab, MISSIONS, DID };
+    const objW = Object.fromEntries(Object.values(await (await fetch('data/objects.json')).json()).flat());
+    return { rooms: ROOMS.map(r => r.id), vocab, MISSIONS, DID, objW };
   });
   const rooms = ROOMS.length ? ROOMS : all.rooms;
   const out = {}, outB = {};
@@ -27,7 +28,8 @@ const THREE_DIR = process.env.THREE_DIR, PORT = process.env.PORT || 8767, ROOMS 
   for (const room of rooms) {
     for (const w of all.vocab.filter(w => w.room === room)) {
       add(room, w.en); (w.ex || []).forEach(e => { add(room, e[0]); (outB[room] = outB[room] || new Set()).add(e[0].trim()); }); (w.col || []).forEach(c => add(room, c));
-      describe(w.def).forEach(x => add(room, x)); add(room, `That's the ${w.en}.`);
+      // the find-it sentences exist only for words that name an object (Practice.nameable)
+      if (w.obj && all.objW[w.obj] === w.id) describe(w.def).forEach(x => add(room, x));
     }
     for (const m of all.MISSIONS[room] || []) for (const s of m.steps || []) add(room, s.say);
     for (const it of all.DID[room] || []) { add(room, it.say); add(room, it.did[0]); }
@@ -40,7 +42,7 @@ const THREE_DIR = process.env.THREE_DIR, PORT = process.env.PORT || 8767, ROOMS 
         const w = W[o.w];
         for (const lab of a.labels) res.push(a.full ? lab : `${lab} ${o.say || 'the ' + (w ? w.en : o.w)}`);
       }
-      for (const o of E.room.objects) { const w = W[o.w]; if (w) res.push(`This is ${o.say || 'the ' + w.en}.`); }
+      for (const o of E.room.objects) { const w = W[o.w]; if (w) res.push(`This is ${o.say || 'the ' + w.en}.`, `That's the ${w.en}.`); }
       return res;
     });
     acts.forEach(x => add(room, x));

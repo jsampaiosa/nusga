@@ -3,8 +3,8 @@
 # Voice A (af_heart, American female) says every text; voice B (am_michael, American male) also says
 # the texts in "b". Speed 0.95, a little slower than normal. Each clip is a 24 kHz mono MP3 at 40 kb/s
 # named by a hash of voice + text, so a second run records only texts that are new or changed.
-# fixes.json (optional): {"text as the app says it": "same text with Kokoro phoneme markup"} for words
-# the voice says wrong, e.g. "[close](/klˈOz/)".
+# fixes.json: words the voice says wrong. "texts": a whole text -> the same text with Kokoro phoneme
+# markup, e.g. "[read](/ɹˈid/) a book"; "words": a word -> its phonemes, used in every text.
 import json, sys, os, hashlib
 
 VOICE_A, VOICE_B, SPEED = 'af_heart', 'am_michael', 0.95
@@ -12,6 +12,13 @@ VOICE_A, VOICE_B, SPEED = 'af_heart', 'am_michael', 0.95
 def clip_name(voice, text):
     key = text if voice == VOICE_A else f'{voice}|{text}'
     return hashlib.sha1(key.encode()).hexdigest()[:16] + '.mp3'
+
+def spoken(text, fixes):
+    import re
+    if text in fixes.get('texts', {}): return fixes['texts'][text]
+    for w, ph in fixes.get('words', {}).items():
+        text = re.sub(rf'(?i)\b{re.escape(w)}\b', lambda m: f'[{m.group(0)}](/{ph}/)', text)
+    return text
 
 def main():
     import subprocess, numpy as np, soundfile as sf
@@ -30,7 +37,7 @@ def main():
     print(f'{len(jobs)} clips, {len(todo)} to record', flush=True)
     for i, (voice, text) in enumerate(todo):
         mp3 = os.path.join(outdir, clip_name(voice, text)); wav = mp3[:-4] + '.wav'
-        audio = [r.audio.numpy() for r in pipe(fixes.get(text, text), voice=voice, speed=SPEED) if r.audio is not None]
+        audio = [r.audio.numpy() for r in pipe(spoken(text, fixes), voice=voice, speed=SPEED) if r.audio is not None]
         sf.write(wav, np.concatenate(audio), 24000)
         subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', wav, '-ac', '1', '-ar', '24000', '-b:a', '40k', mp3], check=True)
         os.remove(wav)
