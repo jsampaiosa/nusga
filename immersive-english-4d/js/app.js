@@ -14,6 +14,7 @@ import { Practice, diffView } from './practice.js';
 import { DID, checkDid, pickRound, pastRule } from './didsay.js';
 import { openHelp, helpOpen } from './help.js';
 import * as plan from './plan.js';
+import { thisIs } from './phrases.js';
 import { h, clear, fill, icon, toast, pct } from './ui.js';
 
 const $ = s => document.querySelector(s);
@@ -938,7 +939,7 @@ function runCommand(raw) {
   }
   if (/ what( is|s| s) (this|that|it) /.test(s)) {
     const o = selected && engine?.obj(selected);
-    if (o) { const w = wordOf(o); say(`This is ${o.say || 'the ' + w.en}.`, `Isto é: ${w.pt}`); showCard(o, w); }
+    if (o) { const w = wordOf(o); say(thisIs(o.say || 'the ' + w.en), `Isto é: ${w.pt}`); showCard(o, w); }
     else say('Tap something first, then ask me.', 'Toque em algo primeiro.');
     return;
   }

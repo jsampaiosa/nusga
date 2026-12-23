@@ -6,6 +6,7 @@ import * as srs from '../js/srs.js';
 import * as sc from '../js/scoring.js';
 import { ROOMS, MISSIONS } from '../js/rooms.js';
 import { DID, checkDid, pastRule, pickRound } from '../js/didsay.js';
+import { describe, describeForms, thisIs } from '../js/phrases.js';
 
 const vocab = JSON.parse(readFileSync(new URL('../data/vocab.json', import.meta.url)));
 const DAY = 864e5;
@@ -536,6 +537,7 @@ test('Faça e diga: every sentence, the past checked, the opposite action refuse
 test('recorded voice: every place has a clip for each fixed text, and every clip exists', () => {
   const ix = JSON.parse(readFileSync(new URL('../audio/index.json', import.meta.url)));
   const key = t => t.replace(/\s+/g, ' ').trim();
+  const objW = Object.fromEntries(Object.values(JSON.parse(readFileSync(new URL('../data/objects.json', import.meta.url)))).flat());
   const packs = {};
   const clip = ([p, i]) => { const n = ix.packs[p]; packs[n] ||= JSON.parse(readFileSync(new URL(`../audio/${n}.json`, import.meta.url))).a; return packs[n][i]; };
   for (const e of [...Object.values(ix.t), ...Object.values(ix.b)]) { const c = clip(e); assert.ok(c && /^(SUQz|\/\/)/.test(c), 'MP3 clip ' + e); }
@@ -545,9 +547,27 @@ test('recorded voice: every place has a clip for each fixed text, and every clip
     for (const w of vocab.filter(w => w.room === room)) need.push(w.en, ...w.ex.map(e => e[0]), ...w.col);
     for (const m of MISSIONS[room] || []) for (const s of m.steps) need.push(s.say);
     for (const it of DID[room] || []) need.push(it.say, it.did[0]);
+    for (const w of vocab.filter(w => w.room === room && w.obj && objW[w.obj] === w.id)) need.push(...describeForms(w.def));
     const miss = need.filter(t => !ix.t[key(t)]);
     assert.deepEqual(miss, [], `${room}: texts without a recording (run tools/voice again)`);
     for (const w of vocab.filter(w => w.room === room)) for (const [en] of w.ex) assert.ok(ix.b[key(en)], `${room}: second voice for "${en}"`);
   }
   for (const t of ['Mission complete! Great job.', 'What did you just do?']) assert.ok(ix.t[t], t);
+  // "What is this?" recordings follow the singular/plural rule the app uses
+  for (const t of Object.keys(ix.t)) { const m = t.match(/^(?:This is|These are) (.+)\.$/); if (m && /^(the|your|a|an|my|our) /.test(m[1])) assert.equal(t, thisIs(m[1])); }
+});
+
+test('phrases: find-it sentences read as English, and plural names take "These are"', () => {
+  assert.equal(describe('something sweet you eat at the end of a meal.'), 'Find something sweet you eat at the end of a meal.');
+  assert.equal(describe('what babies wear before they use the toilet'), 'Find what babies wear before they use the toilet.');
+  assert.equal(describe('with lines of different colors'), 'Find something with lines of different colors.');
+  assert.equal(describe('to fill something with air'), null);
+  assert.equal(describe('not in the store right now'), null);
+  assert.equal(describe('a soft thing you sleep on', 1), 'Show me a soft thing you sleep on.');
+  for (const w of vocab) for (const f of describeForms(w.def)) assert.ok(!/^Find the (something|to|not|what|when|how|with|all|wait)\b/.test(f), f);
+  assert.equal(thisIs('the eggs'), 'These are the eggs.');
+  assert.equal(thisIs('the scissors'), 'These are the scissors.');
+  assert.equal(thisIs('the dice'), 'These are the dice.');
+  assert.equal(thisIs('your headphones'), 'These are your headphones.');
+  for (const n of ['the glass', 'the grass', 'the dental floss', 'the mattress', 'the fish', 'the towel']) assert.equal(thisIs(n), `This is ${n}.`);
 });

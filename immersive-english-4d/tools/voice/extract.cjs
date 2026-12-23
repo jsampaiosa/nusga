@@ -24,12 +24,12 @@ const THREE_DIR = process.env.THREE_DIR, PORT = process.env.PORT || 8767, ROOMS 
   const rooms = ROOMS.length ? ROOMS : all.rooms;
   const out = {}, outB = {};
   const add = (room, t) => { if (!t) return; t = String(t).trim(); if (!t) return; (out[room] = out[room] || new Set()).add(t); };
-  const describe = d => { d = d.replace(/\.$/, ''); if (/^(a|an|the)\b/i.test(d)) return [`Show me ${d}.`, `Find ${d}.`]; if (/^(you|it)\b/i.test(d)) return [`Find this: ${d}.`]; if (/^one of\b/i.test(d)) return [`Find ${d}.`]; return [`Find the ${d}.`]; };
+  const { describeForms, thisIs } = await import(path.resolve(__dirname, '../../js/phrases.js'));
   for (const room of rooms) {
     for (const w of all.vocab.filter(w => w.room === room)) {
       add(room, w.en); (w.ex || []).forEach(e => { add(room, e[0]); (outB[room] = outB[room] || new Set()).add(e[0].trim()); }); (w.col || []).forEach(c => add(room, c));
       // the find-it sentences exist only for words that name an object (Practice.nameable)
-      if (w.obj && all.objW[w.obj] === w.id) describe(w.def).forEach(x => add(room, x));
+      if (w.obj && all.objW[w.obj] === w.id) describeForms(w.def).forEach(x => add(room, x));
     }
     for (const m of all.MISSIONS[room] || []) for (const s of m.steps || []) add(room, s.say);
     for (const it of all.DID[room] || []) { add(room, it.say); add(room, it.did[0]); }
@@ -42,9 +42,10 @@ const THREE_DIR = process.env.THREE_DIR, PORT = process.env.PORT || 8767, ROOMS 
         const w = W[o.w];
         for (const lab of a.labels) res.push(a.full ? lab : `${lab} ${o.say || 'the ' + (w ? w.en : o.w)}`);
       }
-      for (const o of E.room.objects) { const w = W[o.w]; if (w) res.push(`This is ${o.say || 'the ' + w.en}.`, `That's the ${w.en}.`); }
+      for (const o of E.room.objects) { const w = W[o.w]; if (w) res.push(['thisIs', o.say || 'the ' + w.en], `That's the ${w.en}.`); }
       return res;
     });
+    acts.forEach((x, i) => { if (Array.isArray(x)) acts[i] = thisIs(x[1]); });
     acts.forEach(x => add(room, x));
   }
   const common = ['Mission complete! Great job.', 'What did you just do?', 'This is my American English voice.', 'How fast should I talk?', 'Tap something first, then ask me.'];

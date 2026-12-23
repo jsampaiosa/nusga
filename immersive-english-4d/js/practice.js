@@ -11,6 +11,7 @@ import { checkWord, checkSentence, scoreSpeech, pronunciationTips, cloze, normal
 import { nextStage, nextContext, gradeAttempt, STAGES } from './srs.js';
 import { speak, stopSpeaking, listen, stopListening, sttMode, canRecord, recordClip } from './speech.js';
 import * as sound from './sound.js';
+import { describe } from './phrases.js';
 
 // "dryer sheet" -> "d _ _ _ _     _ _ _ _ _": first letter, one dash per letter, and a clear gap between words
 // (the hint box keeps spaces as typed, so the gap does not collapse)
@@ -206,7 +207,7 @@ export class Practice {
     const w = it.w, inRoom = this.inRoom(w), r = this.recs[w.id];
     switch (it.stage) {
       case 'rec': return this.nameable(w) ? this.recName(it, inRoom) : this.recCloze(it);
-      case 'comp': return this.nameable(w) && ((r?.reps || 0) + this.i) % 2 === 0 ? (inRoom ? this.compTap(it) : this.compPics(it)) : this.compCloze(it);
+      case 'comp': return this.nameable(w) && this.describe(w) && ((r?.reps || 0) + this.i) % 2 === 0 ? (inRoom ? this.compTap(it) : this.compPics(it)) : this.compCloze(it);
       case 'prod': return this.prod(it);
       default: return this.speakEx(it);
     }
@@ -399,13 +400,7 @@ export class Practice {
   }
 
   // ---------- understand ----------
-  describe(w) {
-    const d = w.def.replace(/\.$/, '');
-    if (/^(a|an|the)\b/i.test(d)) return `${this.i % 2 ? 'Show me' : 'Find'} ${d}.`;
-    if (/^(you|it)\b/i.test(d)) return `Find this: ${d}.`;
-    if (/^one of\b/i.test(d)) return `Find ${d}.`;
-    return `Find the ${d}.`;
-  }
+  describe(w) { return describe(w.def, this.i); }
   compTap(it) {
     const w = it.w; let hints = 0, tries = 0;
     const phrase = this.describe(w);
