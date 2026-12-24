@@ -2320,61 +2320,280 @@ function bathroom(K, R) {
 }
 
 // ================================================================ LIVING ROOM
+// A living room laid out after a reference picture: a brown leather sofa along the right wall, a turquoise patchwork
+// leather rug with two leather ottomans (the square one is the coffee table), a glossy black TV wall with a white
+// floating console, a glass staircase behind it, a walnut slat column with the switches, a clear bubble chair hung
+// in front of a stacked-stone wall, white porcelain floor tiles and a lit ceiling cove, with the kitchen and dining
+// table open at the back behind zebra blinds. What the picture does not show (the fireplace in the stone wall, the
+// bookshelf, the coat rack, the armchair, the pets) is in the part of the room behind the camera, in the same style.
+// Every object, word and action of the earlier living room is still here.
 function living(K, R) {
-  const { THREE } = K;
-  R.lights('evening', [5, 3, 1]);
-  R.shell({ w: 5.4, d: 5.2, h: 2.7, yaw: 0.55, door: 1.5, floor: K.m('#a67a52', { map: K.tex.wood('#a77b52', '#946a43'), r: 0.6 }),
-    wall: K.m('#e6dccd', { map: K.tex.noise('#e6dccd', [3, 2], 0.025), r: 0.9 }),
-    windows: [{ side: 'right', c: 1.1, y: 0.85, w: 1.3, h: 1.4, view: 'dusk', id: 'l_window' }] });
+  const { THREE } = K, PI = Math.PI, rnd = K.rnd;
+  const H = 2.8, W = 6.4, D = 8.6, LX = -W / 2, RX = W / 2, BZ = -D / 2, FZ = D / 2;
+  const TZ = -1.5;                 // front face of the black TV wall
+  const SX = 2.62, SZ = 1.8;      // middle of the sofa, its back to the right wall
+  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  const byId = id => R.objects.find(o => o.id === id);
+  const { glowTex, down, glow, led } = glowKit(K);
+  // nested meshes moved up into one group, keeping where they are, so the group can be merged into a few meshes
+  const flatten = (g, skip = []) => {
+    g.updateMatrixWorld(true); const ms = [];
+    g.traverse(o => { if (o.isMesh && o.parent !== g && !skip.includes(o.parent)) ms.push(o); });
+    for (const me of ms) g.attach(me);
+    for (const c of [...g.children]) if (!c.isMesh && !c.isLight && !skip.includes(c) && !c.children.length) g.remove(c);
+    return g;
+  };
+
+  // ---------------------------------------------------------------- textures
+  // white polished porcelain, one 1.4 m tile per texture, faint grey veins, thin grout on two edges
+  const floorTex = K.canvasTex('l-porcelain', 512, 512, (g, w, h) => {
+    g.fillStyle = '#efeeeb'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2600; i++) { g.fillStyle = rnd() > 0.5 ? 'rgba(0,0,0,0.018)' : 'rgba(255,255,255,0.05)'; g.fillRect(rnd() * w, rnd() * h, 2, 2); }
+    for (let i = 0; i < 14; i++) {
+      g.strokeStyle = `rgba(150,146,140,${0.05 + rnd() * 0.07})`; g.lineWidth = 0.5 + rnd() * 1.1; g.beginPath();
+      let x = 20 + rnd() * (w - 40), y = 20 + rnd() * (h - 40); g.moveTo(x, y);
+      for (let k = 0; k < 6; k++) { x = Math.max(6, Math.min(w - 6, x + (rnd() - 0.3) * 60)); y = Math.max(6, Math.min(h - 6, y + (rnd() - 0.5) * 36)); g.lineTo(x, y); }
+      g.stroke();
+    }
+    g.fillStyle = '#d3d0ca'; g.fillRect(0, 0, w, 1.5); g.fillRect(0, 0, 1.5, h);
+  });
+  // leather: mottled, a few creases, fine grain
+  const leatherDraw = (g, w, h, base, seams) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 80; i++) {
+      const x = rnd() * w, y = rnd() * h, rr = 10 + rnd() * 36, dk = rnd() > 0.45;
+      for (const [ox, oy] of [[0, 0], [w, 0], [-w, 0], [0, h], [0, -h]]) {
+        const gr = g.createRadialGradient(x + ox, y + oy, 1, x + ox, y + oy, rr);
+        gr.addColorStop(0, dk ? 'rgba(25,10,3,0.17)' : 'rgba(255,215,170,0.10)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = gr; g.fillRect(x + ox - rr, y + oy - rr, rr * 2, rr * 2);
+      }
+    }
+    for (let i = 0; i < 30; i++) {
+      const x = 10 + rnd() * (w - 20), y = 10 + rnd() * (h - 20);
+      g.strokeStyle = 'rgba(20,8,2,0.2)'; g.lineWidth = 0.7; g.beginPath(); g.moveTo(x, y);
+      g.quadraticCurveTo(x + (rnd() - 0.5) * 20, y + (rnd() - 0.5) * 20, x + (rnd() - 0.5) * 30, y + (rnd() - 0.5) * 30); g.stroke();
+    }
+    for (let i = 0; i < 2400; i++) { g.fillStyle = rnd() > 0.5 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.04)'; g.fillRect(rnd() * w, rnd() * h, 1, 1); }
+    if (seams) {   // stitched panels (the ottomans)
+      for (let k = 0; k <= seams; k++) {
+        const p = (k / seams) * w;
+        g.fillStyle = 'rgba(15,6,2,0.55)'; g.fillRect(p - 1.2, 0, 2.4, h); g.fillRect(0, p - 1.2, w, 2.4);
+        g.fillStyle = 'rgba(230,200,160,0.35)';
+        for (let s = 3; s < w; s += 7) { g.fillRect(p + 3, s, 1, 3); g.fillRect(p - 4, s, 1, 3); g.fillRect(s, p + 3, 3, 1); g.fillRect(s, p - 4, 3, 1); }
+      }
+    }
+  };
+  const leatherTex = K.canvasTex('l-leather', 256, 256, (g, w, h) => leatherDraw(g, w, h, '#74421f'), [1, 1]);
+  const leather = K.m('#ffffff', { map: leatherTex, r: 0.42 });
+  const ottoTex = K.canvasTex('l-otto', 256, 256, (g, w, h) => leatherDraw(g, w, h, '#4d2a16', 2), [1, 1]);
+  const ottoM = K.m('#ffffff', { map: ottoTex, r: 0.45 });
+  // a modern low-pile rug: charcoal, soft abstract shapes in greys and muted teal, bound edge
+  const rugTex = K.canvasTex('l-rug3', 512, 452, (g, w, h) => {
+    g.fillStyle = '#4b4d4f'; g.fillRect(0, 0, w, h);
+    const blob = (cx, cy, rx, ry, rot, col) => { g.save(); g.translate(cx, cy); g.rotate(rot); g.fillStyle = col; g.beginPath(); for (let i = 0; i <= 40; i++) { const a = i / 40 * Math.PI * 2, k = 1 + 0.18 * Math.sin(a * 3 + rx) + 0.1 * Math.cos(a * 5 + ry); const x = Math.cos(a) * rx * k, y = Math.sin(a) * ry * k; i ? g.lineTo(x, y) : g.moveTo(x, y); } g.fill(); g.restore(); };
+    blob(120, 110, 150, 90, 0.4, '#5d6062'); blob(390, 330, 170, 100, -0.3, '#5d6062');
+    blob(330, 120, 110, 60, 0.9, '#3b6f73'); blob(150, 340, 120, 70, -0.6, '#6f7476');
+    blob(260, 240, 70, 40, 0.2, '#2f5e63'); blob(440, 90, 60, 45, 0.5, '#7c8183');
+    g.strokeStyle = 'rgba(220,220,215,0.35)'; g.lineWidth = 2;
+    for (let i = 0; i < 5; i++) { g.beginPath(); for (let x = -10; x <= w + 10; x += 8) { const y = 70 + i * 80 + 22 * Math.sin(x / 70 + i); x < 0 ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke(); }
+    for (let i = 0; i < 14000; i++) { g.fillStyle = rnd() > 0.5 ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.05)'; g.fillRect(rnd() * w, rnd() * h, 1.2, 1.2); }
+    g.strokeStyle = '#2b2c2d'; g.lineWidth = 8; g.strokeRect(4, 4, w - 8, h - 8);
+  });
+  // walnut planks laid horizontally (the column)
+  const slatTex = K.canvasTex('l-slat', 128, 512, (g, w, h) => {
+    const n = 26, s = h / n;
+    for (let i = 0; i < n; i++) {
+      const c = 66 + rnd() * 26; g.fillStyle = `rgb(${Math.round(c)},${Math.round(c * 0.6)},${Math.round(c * 0.36)})`; g.fillRect(0, i * s, w, s);
+      for (let k = 0; k < 18; k++) { g.fillStyle = `rgba(${rnd() > 0.5 ? '30,14,4' : '190,130,80'},${0.08 + rnd() * 0.1})`; g.fillRect(rnd() * w, i * s + rnd() * s, 20 + rnd() * 70, 0.8); }
+      g.fillStyle = '#140b06'; g.fillRect(0, i * s, w, 1.6);
+    }
+  });
+  // stacked ledgestone: thin rows of grey-beige stones, dark joints (rows of 16 px so it tiles)
+  const stoneTex = K.canvasTex('l-stone', 512, 512, (g, w, h) => {
+    g.fillStyle = '#3a3734'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 16) {
+      let x = -rnd() * 60;
+      while (x < w) {
+        const rw = 36 + rnd() * 110, c = 120 + rnd() * 70, t = rnd() * 10, dy = rnd() * 2;
+        for (const ox of [0, -w]) { g.fillStyle = `rgb(${Math.round(c + t)},${Math.round(c + t * 0.5)},${Math.round(c - 4)})`; g.fillRect(x + ox + 1.5, y + 1 + dy, rw - 3, 13 - dy); g.fillStyle = 'rgba(255,255,255,0.09)'; g.fillRect(x + ox + 1.5, y + 1 + dy, rw - 3, 2); }
+        x += rw;
+      }
+    }
+  }, [3, 2]);
+  const houndTex = K.canvasTex('l-hound', 64, 64, (g, w, h) => {
+    g.fillStyle = '#f1efe9'; g.fillRect(0, 0, w, h); g.fillStyle = '#1f1f1f';
+    const P = ['11110001', '11110010', '11110100', '11111000', '00001111', '00010111', '00100111', '01000111'];
+    const c = w / 16;
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (P[y % 8][x % 8] === '1') g.fillRect(x * c, y * c, c, c);
+  }, [3, 3]);
+  // black and white zigzag knit (the throw)
+  const zigTex = K.canvasTex('l-zig', 128, 128, (g, w, h) => {
+    g.fillStyle = '#f3f1ec'; g.fillRect(0, 0, w, h); g.strokeStyle = '#1d1d1d'; g.lineWidth = 6;
+    for (let y = -16; y < h + 16; y += 16) { g.beginPath(); for (let x = 0; x <= w; x += 16) g.lineTo(x, y + ((x / 16) % 2 ? 8 : 0)); g.stroke(); }
+    for (let i = 0; i < 900; i++) { g.fillStyle = 'rgba(0,0,0,0.05)'; g.fillRect(rnd() * w, rnd() * h, 1, 1); }
+  }, [2, 2]);
+
+  // ---------------------------------------------------------------- shell, light
+  R.lights('evening', [-4, 3, 2]);
+  R.shell({ w: W, d: D, h: H, yaw: -0.32, door: -0.9,
+    floor: K.m('#ffffff', { map: floorTex, r: 0.12 }),
+    wall: K.m('#ffffff', { map: K.tex.noise('#f0eeea', [3, 2], 0.01), r: 0.9 }),
+    ceil: K.m('#ffffff', { map: K.tex.noise('#f5f4f1', [3, 2], 0.008), r: 0.95 }),
+    base: '#ecebe7',
+    windows: [{ side: 'back', c: 0.05, y: 0.32, w: 1.7, h: 2.05, view: 'dusk', id: 'l_window' }] });
   R.ambient = ['clock'];
+  R.hemi.color.set('#ffe6c8'); R.hemi.groundColor.set('#6e5a48'); R.hemi.intensity = 0.55; R.sun.color.set('#ffd8b0'); R.sun.intensity = 0.3;
   const r = R.root;
-  // carpet
-  const cp = K.G(r, -0.6, 0.004, 0.2); K.B(cp, 2.8, 0.012, 2.2, K.m('#ffffff', { map: K.tex.rug('#b9573f', '#f0d9a8', '#3e5c76'), r: 1 }), 0, 0, 0);
-  R.add('l_carpet', 'carpet', cp);
-  // couch facing the TV wall (right)
-  const cm = K.m('#3f5f7a', { r: 0.95 });
-  const couch = K.G(r, -2.15, 0, 0.2, Math.PI / 2);
-  K.RB(couch, 2.1, 0.42, 0.88, 0.06, cm, 0, 0.08, 0);
-  K.RB(couch, 2.1, 0.5, 0.22, 0.08, cm, 0, 0.45, -0.33);
-  K.RB(couch, 0.2, 0.62, 0.88, 0.08, cm, -1.0, 0.08, 0); K.RB(couch, 0.2, 0.62, 0.88, 0.08, cm, 1.0, 0.08, 0);
-  for (const sx of [-0.45, 0.45]) K.RB(couch, 0.86, 0.14, 0.62, 0.06, K.m('#4a6d8a', { r: 0.95 }), sx, 0.48, 0.08);
-  for (const [a, b] of [[-0.95, 0.38], [0.95, 0.38], [-0.95, -0.38], [0.95, -0.38]]) K.C(couch, 0.025, 0.02, 0.08, K.m('#2a2a2a'), a, 0, b);
-  K.merge(couch);
-  R.add('l_couch', 'couch', couch, { sit: A.once('Sit on the couch', (o, eng) => { if (eng) { eng.tween(eng.camProxy, { x: -1.85, z: 0.2, y: 1.1 }, 1000); eng.lookAtPoint(new THREE.Vector3(2.5, 1.0, 0.2), 1000); } }, { s: 'whoosh' }) }, { say: 'the couch' });
-  const cush = K.G(couch);
-  K.RB(cush, 0.42, 0.4, 0.13, 0.06, K.m('#e2a84b', { r: 1 }), -0.65, 0.58, -0.18).rotation.x = -0.25;
-  K.RB(cush, 0.42, 0.4, 0.13, 0.06, K.m('#c9614a', { r: 1 }), 0.65, 0.58, -0.18).rotation.x = -0.25;
-  R.add('l_cushion', 'cushion', cush, {}, { say: 'the throw pillows' });
-  // coffee table with remote, book
-  const ct = K.G(r, -0.75, 0, 0.2);
-  K.RB(ct, 0.7, 0.05, 1.2, 0.02, K.m('#5b3a26', { map: K.tex.wood('#6a4530', '#5c3a26', [1, 1]), r: 0.45 }), 0, 0.4, 0);
-  for (const [a, b] of [[-0.3, -0.55], [0.3, -0.55], [-0.3, 0.55], [0.3, 0.55]]) K.B(ct, 0.05, 0.4, 0.05, K.m('#3d271a'), a, 0, b);
+  const blackM = K.m('#1a1a1c', { r: 0.4, mt: 0.3 });
+  const blackGloss = K.m('#0c0c0e', { r: 0.07, mt: 0.25 });
+  const whiteGloss = K.m('#f6f6f3', { r: 0.16 });
+  const steelM = K.m('#c9ccd0', { mt: 0.9, r: 0.25 });
+  const walnut = K.m('#8a5a3a', { map: K.photo('assets/tex/oak.jpg', [1, 1], '#917962'), r: 0.5 });
+  const glassM = K.m('#dfeef2', { o: 0.16, r: 0.04 });
+  const stoneStep = K.m('#c8c5bf', { map: K.tex.noise('#c8c5bf', [2, 1], 0.04), r: 0.45 });
+
+  // ---------------------------------------------------------------- rug, ottomans (one is the coffee table)
+  const cp = K.G(r, -0.15, 0.002, 1.05);
+  K.B(cp, 3.4, 0.014, 3.0, K.m('#ffffff', { map: rugTex, r: 1 }), 0, 0, 0);
+  R.add('l_carpet', 'carpet', cp, {}, { say: 'the carpet' });
+  // big ottoman in front, with the knit throw over one corner
+  const ot = K.G(r, 0.6, 0, 2.0, 0.08);
+  K.RB(ot, 1.05, 0.38, 0.78, 0.07, ottoM, 0, 0.05, 0);
+  for (const [a, b] of [[-0.46, -0.32], [0.46, -0.32], [-0.46, 0.32], [0.46, 0.32]]) K.C(ot, 0.025, 0.02, 0.05, K.m('#2a1a10'), a, 0, b);
+  K.merge(ot);
+  R.add('l_ottoman', 'ottoman', ot, {}, { say: 'the ottoman' });
+  const thr = K.G(ot, 0.16, 0.43, 0.05, -0.5); const thrM = K.m('#ffffff', { map: zigTex, r: 1 });
+  K.RB(thr, 0.62, 0.035, 0.5, 0.015, thrM, 0, 0, 0);
+  const fold = K.RB(thr, 0.62, 0.36, 0.03, 0.012, thrM, 0, -0.33, 0.25); fold.rotation.x = 0.12;
+  K.RB(thr, 0.5, 0.05, 0.16, 0.02, thrM, 0.04, 0.03, -0.12);
+  K.merge(thr);
+  R.add('l_throw', 'throw-blanket', thr, { take: A.take(thr, V3(0.1, 0.95, 0.65), { labels: ['Grab the throw blanket', 'Fold it back up'], full: true, hide: true }) }, { say: 'the throw blanket' });
+  // the square one, nearer the sofa: leather all round, a walnut top to put things on
+  const ct = K.G(r, 1.15, 0, 0.6);
+  K.RB(ct, 0.86, 0.36, 0.86, 0.06, ottoM, 0, 0.04, 0);
+  K.RB(ct, 0.84, 0.035, 0.84, 0.012, walnut, 0, 0.4, 0);
+  for (const [a, b] of [[-0.38, -0.38], [0.38, -0.38], [-0.38, 0.38], [0.38, 0.38]]) K.C(ct, 0.025, 0.02, 0.04, K.m('#2a1a10'), a, 0, b);
   K.merge(ct);
   R.add('l_table', 'coffee-table', ct, {}, { say: 'the coffee table' });
-  const rem = K.G(ct, 0.1, 0.45, -0.25, 0.4);
+  const CT = 0.435;   // top of the coffee table
+  const rem = K.G(ct, 0.22, CT, -0.22, 0.4);
   K.RB(rem, 0.05, 0.02, 0.17, 0.01, K.m('#1f2023', { r: 0.4 }), 0, 0, 0); K.C(rem, 0.008, 0.008, 0.004, K.m('#d33'), 0, 0.02, -0.06);
   for (let i = 0; i < 6; i++) K.C(rem, 0.006, 0.006, 0.004, K.m('#8a8f96'), -0.012 + (i % 2) * 0.024, 0.02, -0.02 + Math.floor(i / 2) * 0.025);
   K.merge(rem, [], { vc: true });
-  R.add('l_remote', 'remote-control', rem, { take: A.take(rem, new THREE.Vector3(-0.05, 0.9, 0.55), { labels: ['Pick up the remote', 'Put the remote down'], full: true, rot: { x: -0.6, y: 0, z: 0 } }) }, { say: 'the remote' });
-  const book = K.G(ct, -0.12, 0.45, 0.25, 0.3);
+  R.add('l_remote', 'remote-control', rem, { take: A.take(rem, V3(0.55, 0.62, 0.15), { labels: ['Pick up the remote', 'Put the remote down'], full: true, rot: { x: -0.6, y: 0, z: 0 } }) }, { say: 'the remote' });
+  const book = K.G(ct, -0.2, CT, 0.2, 0.3);
   K.B(book, 0.17, 0.035, 0.24, K.m('#2f6db5', { r: 0.6 }), 0, 0, 0); K.B(book, 0.16, 0.03, 0.23, K.m('#f5f0e4', { r: 0.9 }), 0.006, 0.002, 0);
-  R.add('l_book', 'book', book, { take: A.take(book, new THREE.Vector3(0.1, 0.95, 0.7), { labels: ['Pick up the book', 'Put the book down'], full: true, rot: { x: -1.0, y: 0, z: 0 } }) }, { say: 'the book' });
-  // TV on a stand (right wall) + speaker
-  const tvs = K.G(r, 2.35, 0, 0.0, -Math.PI / 2);
-  K.B(tvs, 1.6, 0.45, 0.42, K.m('#2d2f33', { r: 0.4 }), 0, 0, 0);
-  const tv = K.G(tvs, 0, 0.45, -0.02);
-  K.B(tv, 0.35, 0.02, 0.18, K.m('#1b1b1d'), 0, 0, 0); K.B(tv, 0.05, 0.12, 0.04, K.m('#1b1b1d'), 0, 0.02, 0);
-  K.RB(tv, 1.36, 0.8, 0.05, 0.01, K.m('#111214', { r: 0.25, mt: 0.3 }), 0, 0.12, 0);
+  R.add('l_book', 'book', book, { take: A.take(book, V3(0.3, 0.95, 0.3), { labels: ['Pick up the book', 'Put the book down'], full: true, rot: { x: -1.0, y: 0, z: 0 } }) }, { say: 'the book' });
+  const mag = K.G(ct, -0.18, CT, -0.2, -0.25);
+  const magT = K.canvasTex('magazine', 96, 128, (g, w, h) => { g.fillStyle = '#e94f37'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = 'bold 22px sans-serif'; g.fillText('HOME', 8, 26); g.fillStyle = '#f6d6ad'; g.beginPath(); g.arc(w * 0.55, h * 0.62, 26, 0, Math.PI * 2); g.fill(); g.fillStyle = '#393e41'; g.fillRect(8, h - 22, w - 16, 5); g.fillRect(8, h - 12, w - 36, 5); });
+  K.B(mag, 0.2, 0.008, 0.27, K.m('#f5f0e4', { r: 0.8 }), 0, 0, 0); K.P(mag, 0.2, 0.27, K.m('#ffffff', { map: magT, r: 0.5 }), 0, 0.0085, 0, 0, -Math.PI / 2);
+  R.add('l_magazine', 'magazine', mag, { take: A.take(mag, V3(-0.1, 0.95, 0.4), { labels: ['Pick up the magazine', 'Put the magazine down'], full: true, rot: { x: -1.0, y: 0, z: 0 } }) }, { say: 'the magazine' });
+  const pop = K.G(ct, 0.05, CT, 0.02);
+  K.C(pop, 0.1, 0.07, 0.08, K.m('#e0463a', { map: K.tex.stripes('#e0463a', '#ffffff'), r: 0.6 }), 0, 0, 0);
+  for (let i = 0; i < 14; i++) { const a = i * 2.4, rr = 0.025 + (i % 4) * 0.018; K.S(pop, 0.02, K.m('#fff4d6', { r: 1 }), Math.cos(a) * rr, 0.08 + (i % 3) * 0.012, Math.sin(a) * rr); }
+  K.merge(pop);
+  R.add('l_popcorn', 'popcorn', pop, { eat: A.once('Eat some popcorn', (o, eng) => bob(eng, pop, 0.03, 1), { s: 'pop' }) }, { say: 'the popcorn' });
+  const cst = K.G(ct, 0.3, CT, 0.08);
+  K.C(cst, 0.045, 0.045, 0.006, K.m('#c99a62', { r: 0.95 }), 0, 0, 0); K.C(cst, 0.032, 0.028, 0.1, K.m('#dff4ff', { o: 0.4, r: 0.05 }), 0, 0.006, 0); K.C(cst, 0.029, 0.026, 0.06, K.m('#f2a541', { o: 0.85 }), 0, 0.009, 0);
+  R.add('l_coaster', 'coaster', cst, {}, { say: 'the coaster' });
+  const bgT = K.canvasTex('boardgame', 128, 128, (g, w, h) => {
+    g.fillStyle = '#f6efe0'; g.fillRect(0, 0, w, h); const cols = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f'];
+    for (let i = 0; i < 28; i++) { const x = 14 + (i < 7 ? i * 16 : i < 14 ? 100 : i < 21 ? 100 - (i - 14) * 16 : 14), y = 14 + (i < 7 ? 0 : i < 14 ? (i - 7) * 16 : i < 21 ? 100 : 100 - (i - 21) * 16); g.fillStyle = cols[i % 4]; g.fillRect(x - 6, y - 6, 13, 13); }
+    g.fillStyle = '#2c3e50'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.fillText('START', w / 2, h / 2 + 5);
+  });
+  const bg = K.G(ct, 0.17, CT, 0.24, 0.1);
+  K.B(bg, 0.3, 0.012, 0.3, K.m('#ffffff', { map: bgT, r: 0.7 }), 0, 0, 0);
+  K.C(bg, 0.012, 0.015, 0.03, K.m('#e74c3c'), -0.05, 0.012, 0.02); K.C(bg, 0.012, 0.015, 0.03, K.m('#3498db'), 0.06, 0.012, -0.04); K.RB(bg, 0.025, 0.025, 0.025, 0.005, K.m('#fbfbfb'), 0.0, 0.012, 0.08);
+  const bgLid = K.G(bg, -0.15, 0.012, 0); K.B(bgLid, 0.3, 0.03, 0.3, K.m('#2f6db5', { r: 0.5 }), 0.15, 0, 0);
+  K.merge(bg, [], { vc: true });
+  R.add('l_boardgame', 'board-game', bg, { open: A.hinge(bgLid, 'z', 2.9, { labels: ['Open the board game', 'Put the lid back on'], s: 'whoosh', sc: 'drawer' }) }, { say: 'the board game', focus: bgLid });
+
+  // ---------------------------------------------------------------- the brown leather sofa (local +x = toward the front of the room, +z = its front)
+  const SL = 2.9, SD = 1.06;
+  const couch = K.G(r, SX, 0, SZ, -PI / 2);
+  K.B(couch, SL - 0.16, 0.07, SD - 0.16, K.m('#24170f', { r: 0.7 }), 0, 0, 0.02);
+  K.RB(couch, SL - 0.36, 0.27, SD - 0.06, 0.05, leather, 0, 0.07, 0.02);
+  K.RB(couch, SL - 0.36, 0.56, 0.28, 0.1, leather, 0, 0.3, -SD / 2 + 0.15);
+  const seatW = (SL - 0.42) / 3;
+  for (let i = 0; i < 3; i++) {
+    const x = (i - 1) * seatW;
+    K.RB(couch, seatW - 0.012, 0.17, 0.8, 0.075, leather, x, 0.33, 0.1);
+    const bk = K.RB(couch, seatW - 0.02, 0.5, 0.26, 0.12, leather, x, 0.46, -SD / 2 + 0.36); bk.rotation.x = -0.13;
+  }
+  for (const s of [-1, 1]) {
+    K.RB(couch, 0.26, 0.5, SD, 0.1, leather, s * (SL / 2 - 0.13), 0.07, 0);
+    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, SD, 24), leather); roll.rotation.x = PI / 2; roll.position.set(s * (SL / 2 - 0.14), 0.6, 0); roll.scale.set(1, 1, 0.82); roll.castShadow = true; couch.add(roll);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 12, 0, PI * 2, 0, PI / 2), leather); cap.rotation.x = PI / 2; cap.position.set(s * (SL / 2 - 0.14), 0.6, SD / 2); cap.scale.set(1, 0.35, 0.82); couch.add(cap);
+  }
+  for (const [a, b] of [[-SL / 2 + 0.12, 0.38], [SL / 2 - 0.12, 0.38], [-SL / 2 + 0.12, -0.38], [SL / 2 - 0.12, -0.38]]) K.C(couch, 0.025, 0.02, 0.07, K.m('#1d140d'), a, 0, b);
+  K.merge(couch);
+  R.add('l_couch', 'couch', couch, { sit: A.once('Sit on the couch', (o, eng) => { if (eng) { eng.tween(eng.camProxy, { x: 2.35, z: SZ + 0.1, y: 1.1 }, 1000); eng.lookAtPoint(V3(-1.6, 1.05, TZ), 1000); } }, { s: 'whoosh' }) }, { say: 'the couch' });
+  // throw pillows: houndstooth, linen, houndstooth
+  const cush = K.G(couch);
+  const houndM = K.m('#ffffff', { map: houndTex, r: 1 }), linenM = K.m('#ffffff', { map: K.tex.noise('#c4b294', [2, 2], 0.06), r: 1 });
+  for (const [x, m, ry] of [[1.02, houndM, -0.25], [0.62, linenM, 0.1], [-0.95, houndM, 0.2], [-0.55, linenM, -0.1]]) {
+    const p = K.RB(cush, 0.44, 0.42, 0.15, 0.07, m, x, 0.5, -0.06); p.rotation.set(-0.28, ry, 0);
+  }
+  R.add('l_cushion', 'cushion', cush, {}, { say: 'the throw pillows' });
+  // a grey cat asleep on the middle seat
+  const cat = K.G(couch, -0.25, 0.5, 0.18, 0.5); const catM = K.m('#8a8f96', { r: 1 }), catL = K.m('#d9dcdf', { r: 1 });
+  K.S(cat, 0.12, catM, 0, 0.065, 0, 1.35, 0.6, 1); K.S(cat, 0.07, catM, 0.15, 0.09, 0.05); K.S(cat, 0.035, catL, 0.2, 0.075, 0.08, 1, 0.8, 0.8);
+  for (const s of [-1, 1]) { const ear = K.B(cat, 0.035, 0.035, 0.012, catM, 0.15 + s * 0.03, 0.14, 0.04); ear.rotation.set(0, -0.5, Math.PI / 4); }
+  K.T(cat, 0.12, 0.022, catM, -0.02, 0.03, 0.02, Math.PI * 1.1, Math.PI / 2, 0);
+  K.merge(cat, [], { vc: true });
+  R.add('l_cat', 'cat', cat, { pet: A.once('Pet the cat', (o, eng) => bob(eng, cat, 0.03, 2), { s: 'meow' }) }, { say: 'the cat' });
+  // small black side table at the far end of the sofa
+  const et = K.G(r, 2.55, 0, -0.05);
+  K.B(et, 0.46, 0.025, 0.46, blackM, 0, 0.52, 0); K.B(et, 0.42, 0.02, 0.42, blackM, 0, 0.16, 0);
+  for (const [a, b] of [[-0.21, -0.21], [0.21, -0.21], [-0.21, 0.21], [0.21, 0.21]]) K.B(et, 0.022, 0.52, 0.022, blackM, a, 0, b);
+  K.C(et, 0.035, 0.03, 0.1, K.m('#dff4ff', { o: 0.4, r: 0.05 }), 0.1, 0.545, 0.05);
+  K.B(et, 0.16, 0.04, 0.22, K.m('#c7b79c', { r: 0.8 }), -0.08, 0.545, -0.04);
+  K.merge(et);
+  R.add('l_endtable', 'end-table', et, {}, { say: 'the end table' });
+  // tall black tripod floor lamp behind it, white drum shade
+  const fl = K.G(r, 2.85, 0, -0.72);
+  for (let i = 0; i < 3; i++) { const a = (i / 3) * PI * 2 + 0.3, leg = K.C(fl, 0.012, 0.014, 1.42, blackM, 0, 0, 0); leg.position.set(Math.cos(a) * 0.17, 0.7, Math.sin(a) * 0.17); leg.rotation.set(Math.sin(a) * 0.14, 0, -Math.cos(a) * 0.14); }
+  K.C(fl, 0.03, 0.03, 0.06, blackM, 0, 1.38, 0);
+  const flShade = K.m('#f6f1e6', { e: '#ffd8a0', ei: 0, side: true, r: 0.9 }); K.C(fl, 0.2, 0.22, 0.3, flShade, 0, 1.42, 0, 28, true);
+  const flL = lampPoint(K, fl, 0, 1.5, 0, '#ffc98a', 5);
+  const flGlow = glow(r, 1.6, 1.4, glowTex('l-lampwall', (u, v) => Math.exp(-((u - 0.5) ** 2) * 9 - ((v - 0.45) ** 2) * 10) * 0.7), '#ffc58a', 0.5, RX - 0.01, 1.55, -0.72, 0, -PI / 2);
+  flGlow.visible = false;
+  R.add('l_lamp', 'floor-lamp', fl, { on: A.power(v => { flL.intensity = v ? 3.5 : 0; flShade.emissiveIntensity = v ? 0.9 : 0; flGlow.visible = v; }) }, { say: 'the floor lamp' });
+
+  // ---------------------------------------------------------------- black TV wall, floating white console, TV
+  const tvw = K.G(r);
+  const TWX = -0.1;   // right end of the TV wall
+  const TWH = 2.36;
+  K.B(tvw, TWX - LX, TWH, 0.3, blackGloss, (LX + TWX) / 2, 0, TZ - 0.15);
+  const band = K.B(tvw, TWX - LX, H - TWH, 0.02, K.m('#f3ede2', { basic: true, tm: false }), (LX + TWX) / 2, TWH, TZ - 0.15); band.material.color.setRGB(1.05, 0.98, 0.88);
+  K.B(tvw, TWX - LX, 0.012, 0.024, K.m('#9a9a9a', { mt: 0.8, r: 0.3 }), (LX + TWX) / 2, TWH + 0.25, TZ - 0.135);
+  for (let i = 1; i < 6; i++) K.B(tvw, 0.012, H - TWH, 0.024, K.m('#9a9a9a', { mt: 0.8, r: 0.3 }), LX + i * (TWX - LX) / 6, TWH, TZ - 0.135);
+  K.B(tvw, 0.78, 1.7, 0.012, K.m('#151517', { r: 0.05, mt: 0.3 }), LX + 0.55, 0.62, TZ + 0.006);   // black glass cabinet doors, left
+  K.B(tvw, 0.006, 1.7, 0.014, K.m('#2a2a2d', { r: 0.2 }), LX + 0.55, 0.62, TZ + 0.012);
+  K.B(tvw, 0.5, 2.1, 0.012, K.m('#18191c', { r: 0.04, mt: 0.35 }), TWX - 0.3, 0.45, TZ + 0.006);  // dark glass, right
+  K.merge(tvw);
+  R.outlet(TWX - 0.75, 0.28, TZ + 0.002, 0, { id: 'l_outlet' });
+  const tvs = K.G(r, -1.65, 0.16, TZ + 0.215);
+  K.RB(tvs, 2.3, 0.3, 0.42, 0.01, whiteGloss, 0, 0, 0);
+  const nicheM = K.m('#121212', { r: 0.7 });
+  for (const nx of [-0.62, 0.62]) K.P(tvs, 0.62, 0.17, nicheM, nx, 0.155, 0.2115);
+  K.B(tvs, 0.12, 0.006, 0.006, steelM, 0, 0.2, 0.213);
+  const tvsGlow = glow(r, 2.6, 0.5, glowTex('l-under', (u, v) => Math.exp(-v * 4) * 0.8), '#ffe2c0', 0.25, -1.65, 0.004, TZ + 0.35, -PI / 2);
+  K.merge(tvs);
+  R.add('l_tvstand', 'tv-stand', tvs, {}, { say: 'the TV stand' });
+  const tv = K.G(r, -1.65, 0.7, TZ + 0.01);
+  K.RB(tv, 1.46, 0.84, 0.045, 0.008, K.m('#111214', { r: 0.25, mt: 0.3 }), 0, 0, 0.025);
   const tvScr = screenTex(K, 'tv', 256, 150, (g, w, h, ch, vol, on) => {
-    if (!on) { g.fillStyle = '#060708'; g.fillRect(0, 0, w, h); return; }
-    const pal = [['#2d7dd2', '#97cc04', '#f45d01'], ['#ff595e', '#ffca3a', '#8ac926'], ['#1982c4', '#6a4c93', '#f8f9fa'], ['#264653', '#2a9d8f', '#e9c46a']][ch % 4];
-    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, pal[0]); gr.addColorStop(1, pal[1]); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    if (!on) { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#24272c'); gr.addColorStop(0.45, '#121417'); gr.addColorStop(1, '#0b0c0e'); g.fillStyle = gr; g.fillRect(0, 0, w, h); return; }
+    const pal = [['#3a1f6e', '#c2187a', '#ffe14d'], ['#2d7dd2', '#97cc04', '#f45d01'], ['#1982c4', '#6a4c93', '#f8f9fa'], ['#264653', '#2a9d8f', '#e9c46a']][ch % 4];
+    const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, pal[0]); gr.addColorStop(1, pal[1]); g.fillStyle = gr; g.fillRect(0, 0, w, h);
     g.fillStyle = pal[2]; g.beginPath(); g.arc(w * 0.68, h * 0.42, 26, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(24, h * 0.3, 90, 6); g.fillRect(24, h * 0.42, 70, 6);
     g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, h - 26, w, 26); g.fillStyle = '#fff'; g.font = 'bold 15px sans-serif'; g.fillText('CH ' + (ch + 2), 10, h - 9);
     g.fillRect(w - 110, h - 16, vol * 9, 6);
   });
   const tvMat = K.m('#ffffff', { basic: true, map: tvScr.tex, tm: false });
-  const screen = K.P(tv, 1.3, 0.74, tvMat, 0, 0.52, 0.026);
+  const screen = K.P(tv, 1.42, 0.8, tvMat, 0, 0.42, 0.049);
   K.merge(tv, [screen]);
   let ch = 0, vol = 6;
   const tvo = R.add('l_tv', 'tv', tv, {
@@ -2385,182 +2604,17 @@ function living(K, R) {
   }, { say: 'the TV', focus: screen });
   tvScr.draw(0, vol, false);
   R.tick((dt, t) => { if (tvo.st.on) { if (Math.floor(t * 2) % 6 === 0 && (t * 2) % 1 < dt * 2) tvScr.draw(ch, vol, true); } });
-  const spk = K.G(tvs, 0.68, 0.45, 0.02);
-  K.RB(spk, 0.14, 0.32, 0.14, 0.03, K.m('#2a2c30', { r: 0.6 }), 0, 0, 0);
-  const spkLed = K.C(spk, 0.012, 0.012, 0.004, K.m('#111', { e: '#44aaff', ei: 0 }), 0, 0.27, 0.07); spkLed.rotation.x = Math.PI / 2;
-  K.C(spk, 0.045, 0.045, 0.006, K.m('#111'), 0, 0.12, 0.07).rotation.x = Math.PI / 2;
+  // on the console: speaker (right), router (left), game controller
+  const spk = K.G(tvs, 0.95, 0.3, 0.02);
+  K.RB(spk, 0.13, 0.3, 0.14, 0.03, K.m('#2a2c30', { r: 0.6 }), 0, 0, 0);
+  const spkLed = K.C(spk, 0.012, 0.012, 0.004, K.m('#111', { e: '#44aaff', ei: 0 }), 0, 0.26, 0.07); spkLed.rotation.x = Math.PI / 2;
+  K.C(spk, 0.045, 0.045, 0.006, K.m('#111'), 0, 0.11, 0.07).rotation.x = Math.PI / 2;
   R.add('l_speaker', 'speaker', spk, {
     on: A.power(v => { spkLed.material.emissiveIntensity = v ? 2 : 0; }, { loop: 'music' }),
     up: A.once('Turn up the volume', (o, eng) => { if (eng) bob(eng, spk, 0.02, 2); }, { s: 'click', needs: o => o.st.on, needsMsg: 'off' }),
     down: A.once('Turn down the volume', (o, eng) => { if (eng) bob(eng, spk, 0.01, 1); }, { s: 'click', needs: o => o.st.on, needsMsg: 'off' }),
   }, { say: 'the speaker' });
-  // blinds on the window (right wall)
-  const bl = K.G(r, 2.62, 0, 1.1, -Math.PI / 2);
-  const slats = K.G(bl, 0, 2.25, 0); const slM = K.m('#f3efe6', { r: 0.6 });
-  for (let i = 0; i < 18; i++) { const s = K.B(slats, 1.36, 0.008, 0.05, slM, 0, -i * 0.078, 0); s.rotation.x = 0.4; }
-  K.merge(slats);
-  K.B(bl, 1.4, 0.05, 0.07, slM, 0, 2.26, 0);
-  slats.scale.y = 0.12;
-  R.add('l_blinds', 'blinds', bl, { open: { type: 'toggle', labels: ['Open', 'Close'], apply(v, o, eng, opts) { snd(eng, opts, 'whoosh'); tw(eng, slats.scale, { y: v ? 0.12 : 1 }, 800, opts); } } }, { say: 'the blinds' });
-  R.objects.find(o => o.id === 'l_blinds').st.open = true;
-  // fireplace + mantel (back wall)
-  const fp = K.G(r, -0.5, 0, -2.45);
-  const brick = K.m('#a9573f', { map: K.tex.tiles('#a9573f', '#d9c8b4', 6, [3, 2]), r: 0.9 });
-  K.B(fp, 1.5, 1.1, 0.3, brick, 0, 0, 0.1);
-  K.B(fp, 0.8, 0.6, 0.12, K.m('#141210', { r: 0.9 }), 0, 0.12, 0.21);
-  const logs = K.G(fp, 0, 0.14, 0.18); for (let i = 0; i < 3; i++) K.C(logs, 0.04, 0.04, 0.55, K.m('#5a3a22'), 0, i * 0.03, (i - 1) * 0.05).rotation.z = Math.PI / 2 + (i - 1) * 0.15;
-  K.merge(logs);
-  const fire = K.G(fp, 0, 0.18, 0.2); const flameM = K.m('#ffb347', { e: '#ff7a1a', ei: 2.2, o: 0.85 }); const flameM2 = K.m('#ffe28a', { e: '#ffd24a', ei: 2.5, o: 0.8 });
-  for (let i = 0; i < 6; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.06 + (i % 2) * 0.03, 0.25 + (i % 3) * 0.06, 8), i % 2 ? flameM : flameM2); f.position.set(-0.2 + i * 0.08, 0.12, (i % 2) * 0.04); fire.add(f); }
-  fire.visible = false;
-  const fireL = new THREE.PointLight('#ff8a3a', 0, 6, 1.6); fireL.position.set(0, 0.4, 0.7); fp.add(fireL);
-  R.add('l_fireplace', 'fireplace', fp, { on: A.power(v => { fire.visible = v; fireL.intensity = v ? 5 : 0; }, { labels: ['Light the fireplace', 'Put out the fire'], full: true, loop: 'fire', s: 'whoosh' }) }, { say: 'the fireplace' });
-  R.tick((dt, t) => { if (fire.visible) { fire.children.forEach((f, i) => { f.scale.y = 0.8 + Math.sin(t * 9 + i * 1.7) * 0.25; f.position.x = -0.2 + i * 0.08 + Math.sin(t * 5 + i) * 0.01; }); fireL.intensity = 4.4 + Math.sin(t * 13) * 0.6 + Math.sin(t * 7.3) * 0.5; } });
-  const mantel = K.G(fp, 0, 1.1, 0.12); K.B(mantel, 1.75, 0.07, 0.36, K.m('#efe7da', { r: 0.4 }), 0, 0, 0);
-  for (const [px, c] of [[-0.6, '#d9a441'], [0.55, '#6b9ac4']]) { K.B(mantel, 0.16, 0.22, 0.02, K.m('#2c2a28'), px, 0.07, -0.05); K.B(mantel, 0.12, 0.17, 0.005, K.m(c), px, 0.095, -0.037); }
-  R.add('l_mantel', 'mantel', mantel, {}, { say: 'the mantel' });
-  const vase = K.G(mantel, 0.05, 0.07, 0);
-  K.C(vase, 0.05, 0.07, 0.22, K.m('#2b7a78', { r: 0.2 }), 0, 0, 0, 20); K.C(vase, 0.035, 0.05, 0.04, K.m('#2b7a78', { r: 0.2 }), 0, 0.22, 0);
-  for (let i = 0; i < 5; i++) { const a = i * 1.25; K.C(vase, 0.004, 0.004, 0.25, K.m('#3f7a35'), Math.cos(a) * 0.02, 0.24, Math.sin(a) * 0.02); K.S(vase, 0.035, K.m(['#ff6f91', '#ffc75f', '#f9f871', '#ff9671', '#d65db1'][i], { r: 0.8 }), Math.cos(a) * 0.04, 0.5, Math.sin(a) * 0.04); }
-  K.merge(vase, [], { vc: true }); K.merge(mantel, [], { vc: true });
-  R.add('l_vase', 'vase', vase, {}, { say: 'the vase' });
-  // bookshelf (back wall right of fireplace)
-  const bs = cabinetBox(K, r, 1.35, 0, -2.3, 1.1, 2.0, 0.38, '#7a5236', { shelves: 5 });
-  for (let i = 0; i < 5; i++) books(K, bs, 0, i * 0.4 + 0.02, 0.02, 14, 0.95);
-  R.add('l_bookshelf', 'bookshelf', bs, {}, { say: 'the bookshelf' });
-  // wall clock (back wall, left)
-  const clk = K.G(r, -1.85, 1.95, -2.47);
-  K.C(clk, 0.22, 0.22, 0.05, K.m('#2b2b2b', { r: 0.4 }), 0, 0, 0).rotation.x = Math.PI / 2; clk.children[0].position.set(0, 0, 0.025);
-  K.C(clk, 0.2, 0.2, 0.01, K.m('#fbf8f2', { r: 0.6 }), 0, 0, 0).rotation.x = Math.PI / 2; clk.children[1].position.set(0, 0, 0.052);
-  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; K.B(clk, 0.01, 0.03, 0.005, K.m('#222'), Math.sin(a) * 0.17, Math.cos(a) * 0.17 - 0.015, 0.058); }
-  const hh = K.G(clk, 0, 0, 0.062), mh = K.G(clk, 0, 0, 0.066), sh = K.G(clk, 0, 0, 0.07);
-  K.B(hh, 0.016, 0.1, 0.004, K.m('#111'), 0, 0, 0); K.B(mh, 0.01, 0.15, 0.004, K.m('#111'), 0, 0, 0); K.B(sh, 0.004, 0.16, 0.004, K.m('#c33'), 0, 0, 0);
-  K.merge(clk, [], { vc: true });
-  R.add('l_clock', 'clock', clk, {}, { say: 'the clock' });
-  R.tick(() => { const d = new Date(); const s = d.getSeconds() + d.getMilliseconds() / 1000, m = d.getMinutes() + s / 60, h = (d.getHours() % 12) + m / 60; sh.rotation.z = -(s / 60) * Math.PI * 2; mh.rotation.z = -(m / 60) * Math.PI * 2; hh.rotation.z = -(h / 12) * Math.PI * 2; });
-  // picture above the couch (left wall)
-  const pic = K.G(r, -2.66, 1.65, 0.2, Math.PI / 2);
-  K.B(pic, 1.0, 0.7, 0.04, K.m('#d4b06a', { r: 0.4, mt: 0.4 }), 0, 0, 0);
-  const art = K.canvasTex('art', 256, 180, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#f7c59f'); gr.addColorStop(1, '#2a9d8f'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = '#e76f51'; g.beginPath(); g.arc(180, 60, 28, 0, 7); g.fill(); g.fillStyle = '#264653'; g.beginPath(); g.moveTo(0, h); g.lineTo(90, 70); g.lineTo(170, h); g.fill(); g.fillStyle = '#3d6b5e'; g.beginPath(); g.moveTo(90, h); g.lineTo(190, 95); g.lineTo(w, h); g.fill(); });
-  K.P(pic, 0.9, 0.6, K.m('#ffffff', { map: art, r: 0.8 }), 0, 0.35, 0.021);
-  R.add('l_picture', 'picture', pic, {}, { say: 'the picture' });
-  // armchair (front-left corner, angled) + floor lamp + end table
-  const ac = K.G(r, -1.55, 0, 1.75, Math.PI * 0.8); const acM = K.m('#b5653f', { r: 0.95 });
-  K.RB(ac, 0.85, 0.42, 0.8, 0.06, acM, 0, 0.08, 0); K.RB(ac, 0.85, 0.5, 0.2, 0.08, acM, 0, 0.45, -0.3);
-  K.RB(ac, 0.16, 0.55, 0.8, 0.07, acM, -0.42, 0.08, 0); K.RB(ac, 0.16, 0.55, 0.8, 0.07, acM, 0.42, 0.08, 0);
-  K.merge(ac);
-  R.add('l_armchair', 'armchair', ac, { sit: A.once('Sit in the armchair', (o, eng) => { if (eng) { eng.tween(eng.camProxy, { x: -1.5, z: 1.6, y: 1.1 }, 1000); eng.lookAtPoint(new THREE.Vector3(-0.5, 0.8, -2.2), 1000); } }, { s: 'whoosh' }) }, { say: 'the armchair' });
-  const fl = K.G(r, -2.4, 0, -1.2);
-  K.C(fl, 0.15, 0.17, 0.03, K.m('#2b2b2b', { mt: 0.6, r: 0.4 }), 0, 0, 0); K.C(fl, 0.012, 0.012, 1.5, K.m('#2b2b2b', { mt: 0.6 }), 0, 0.03, 0);
-  const flShade = K.m('#f5ead4', { e: '#ffcf87', ei: 0, side: true, r: 0.9 }); K.C(fl, 0.14, 0.22, 0.28, flShade, 0, 1.45, 0, 20, true);
-  const flL = lampPoint(K, fl, 0, 1.5, 0, '#ffc98a', 5);
-  R.add('l_lamp', 'floor-lamp', fl, { on: A.power(v => { flL.intensity = v ? 3.5 : 0; flShade.emissiveIntensity = v ? 0.9 : 0; }) }, { say: 'the floor lamp' });
-  const et = K.G(r, -2.25, 0, 1.55); K.C(et, 0.25, 0.25, 0.03, K.m('#6a4530', { r: 0.45 }), 0, 0.55, 0); K.C(et, 0.03, 0.04, 0.55, K.m('#3d271a'), 0, 0, 0); K.C(et, 0.15, 0.17, 0.02, K.m('#3d271a'), 0, 0, 0);
-  K.C(et, 0.035, 0.03, 0.1, K.m('#dff4ff', { o: 0.4, r: 0.05 }), 0.08, 0.58, 0.02);
-  K.merge(et);
-  R.add('l_endtable', 'end-table', et, {}, { say: 'the end table' });
-  plant(K, r, 2.3, 0, -2.2, 2.0, '#e8e2d4');
-  R.add('l_plant', 'plant', r.children[r.children.length - 1], {}, { say: 'the plant' });
-  // ---- more detail -------------------------------------------------------
-  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
-  R.outlet(2.695, 0.28, -1.0, -Math.PI / 2, { id: 'l_outlet' });
-  R.add('l_tvstand', 'tv-stand', tvs, {}, { say: 'the TV stand' });
-  // throw blanket and a sleeping cat on the couch (couch local: +z = front, toward the TV)
-  const thr = K.G(couch, 0.42, 0.62, 0.1); const thrM = K.m('#ffffff', { map: K.tex.stripes('#d9c7a8', '#a5574a', [2, 2]), r: 1 });
-  K.RB(thr, 0.44, 0.06, 0.36, 0.025, thrM, 0, 0, 0); K.RB(thr, 0.44, 0.03, 0.2, 0.015, thrM, 0, 0.06, -0.06);
-  K.merge(thr);
-  R.add('l_throw', 'throw-blanket', thr, { take: A.take(thr, V3(0.42, 0.9, 0.7), { labels: ['Grab the throw blanket', 'Fold it back up'], full: true, hide: true }) }, { say: 'the throw blanket' });
-  const cat = K.G(couch, -0.38, 0.62, 0.12, 0.5); const catM = K.m('#8a8f96', { r: 1 }), catL = K.m('#d9dcdf', { r: 1 });
-  K.S(cat, 0.12, catM, 0, 0.065, 0, 1.35, 0.6, 1); K.S(cat, 0.07, catM, 0.15, 0.09, 0.05); K.S(cat, 0.035, catL, 0.2, 0.075, 0.08, 1, 0.8, 0.8);
-  for (const s of [-1, 1]) { const ear = K.B(cat, 0.035, 0.035, 0.012, catM, 0.15 + s * 0.03, 0.14, 0.04); ear.rotation.set(0, -0.5, Math.PI / 4); }
-  K.T(cat, 0.12, 0.022, catM, -0.02, 0.03, 0.02, Math.PI * 1.1, Math.PI / 2, 0);
-  K.merge(cat, [], { vc: true });
-  R.add('l_cat', 'cat', cat, { pet: A.once('Pet the cat', (o, eng) => bob(eng, cat, 0.03, 2), { s: 'meow' }) }, { say: 'the cat' });
-  // coffee table: magazine, popcorn, coaster, board game (ct local: x = world x, z = world z)
-  const mag = K.G(ct, -0.13, 0.45, -0.36, -0.25);
-  const magT = K.canvasTex('magazine', 96, 128, (g, w, h) => { g.fillStyle = '#e94f37'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = 'bold 22px sans-serif'; g.fillText('HOME', 8, 26); g.fillStyle = '#f6d6ad'; g.beginPath(); g.arc(w * 0.55, h * 0.62, 26, 0, Math.PI * 2); g.fill(); g.fillStyle = '#393e41'; g.fillRect(8, h - 22, w - 16, 5); g.fillRect(8, h - 12, w - 36, 5); });
-  K.B(mag, 0.2, 0.008, 0.27, K.m('#f5f0e4', { r: 0.8 }), 0, 0, 0); K.P(mag, 0.2, 0.27, K.m('#ffffff', { map: magT, r: 0.5 }), 0, 0.0085, 0, 0, -Math.PI / 2);
-  R.add('l_magazine', 'magazine', mag, { take: A.take(mag, V3(-0.13, 0.95, 0.45), { labels: ['Pick up the magazine', 'Put the magazine down'], full: true, rot: { x: -1.0, y: 0, z: 0 } }) }, { say: 'the magazine' });
-  const pop = K.G(ct, -0.13, 0.45, -0.04);
-  K.C(pop, 0.1, 0.07, 0.08, K.m('#e0463a', { map: K.tex.stripes('#e0463a', '#ffffff'), r: 0.6 }), 0, 0, 0);
-  for (let i = 0; i < 14; i++) { const a = i * 2.4, rr = 0.025 + (i % 4) * 0.018; K.S(pop, 0.02, K.m('#fff4d6', { r: 1 }), Math.cos(a) * rr, 0.08 + (i % 3) * 0.012, Math.sin(a) * rr); }
-  K.merge(pop);
-  R.add('l_popcorn', 'popcorn', pop, { eat: A.once('Eat some popcorn', (o, eng) => bob(eng, pop, 0.03, 1), { s: 'pop' }) }, { say: 'the popcorn' });
-  const cst = K.G(ct, 0.2, 0.45, 0.04);
-  K.C(cst, 0.045, 0.045, 0.006, K.m('#c99a62', { r: 0.95 }), 0, 0, 0); K.C(cst, 0.032, 0.028, 0.1, K.m('#dff4ff', { o: 0.4, r: 0.05 }), 0, 0.006, 0); K.C(cst, 0.029, 0.026, 0.06, K.m('#f2a541', { o: 0.85 }), 0, 0.009, 0);
-  R.add('l_coaster', 'coaster', cst, {}, { say: 'the coaster' });
-  const bgT = K.canvasTex('boardgame', 128, 128, (g, w, h) => {
-    g.fillStyle = '#f6efe0'; g.fillRect(0, 0, w, h); const cols = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f'];
-    for (let i = 0; i < 28; i++) { const t = i / 28, x = 14 + (i < 7 ? i * 16 : i < 14 ? 100 : i < 21 ? 100 - (i - 14) * 16 : 14), y = 14 + (i < 7 ? 0 : i < 14 ? (i - 7) * 16 : i < 21 ? 100 : 100 - (i - 21) * 16); g.fillStyle = cols[i % 4]; g.fillRect(x - 6, y - 6, 13, 13); }
-    g.fillStyle = '#2c3e50'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.fillText('START', w / 2, h / 2 + 5);
-  });
-  const bg = K.G(ct, 0.15, 0.45, 0.42, 0.1);
-  K.B(bg, 0.3, 0.012, 0.3, K.m('#ffffff', { map: bgT, r: 0.7 }), 0, 0, 0);
-  K.C(bg, 0.012, 0.015, 0.03, K.m('#e74c3c'), -0.05, 0.012, 0.02); K.C(bg, 0.012, 0.015, 0.03, K.m('#3498db'), 0.06, 0.012, -0.04); K.RB(bg, 0.025, 0.025, 0.025, 0.005, K.m('#fbfbfb'), 0.0, 0.012, 0.08);
-  const bgLid = K.G(bg, -0.15, 0.012, 0); K.B(bgLid, 0.3, 0.03, 0.3, K.m('#2f6db5', { r: 0.5 }), 0.15, 0, 0);
-  K.merge(bg, [], { vc: true });
-  R.add('l_boardgame', 'board-game', bg, { open: A.hinge(bgLid, 'z', 2.9, { labels: ['Open the board game', 'Put the lid back on'], s: 'whoosh', sc: 'drawer' }) }, { say: 'the board game', focus: bgLid });
-  // puzzle and building blocks on the carpet
-  const pzT = K.canvasTex('puzzle', 128, 128, (g, w, h) => {
-    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#8ecae6'); gr.addColorStop(1, '#219ebc'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#ffb703'; g.beginPath(); g.arc(90, 34, 16, 0, Math.PI * 2); g.fill(); g.fillStyle = '#2a9d8f'; g.fillRect(0, 88, w, 40);
-    g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2; for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(i * 32, 0); g.lineTo(i * 32, h); g.stroke(); g.beginPath(); g.moveTo(0, i * 32); g.lineTo(w, i * 32); g.stroke(); }
-    g.fillStyle = '#c9b48f'; g.fillRect(64, 64, 64, 32); g.fillRect(96, 96, 32, 32);
-  });
-  const pz = K.G(r, 0.25, 0.012, 0.95, 0.2);
-  K.B(pz, 0.42, 0.008, 0.42, K.m('#ffffff', { map: pzT, r: 0.8 }), 0, 0, 0);
-  for (const [px, pz_, pr] of [[0.3, 0.05, 0.4], [0.28, -0.15, 1.1], [0.36, 0.2, 2.0]]) { const pc = K.B(pz, 0.1, 0.01, 0.1, K.m('#4aa3c9', { r: 0.8 }), px, 0, pz_); pc.rotation.y = pr; }
-  K.merge(pz);
-  R.add('l_puzzle', 'puzzle', pz, { piece: A.once('Put in a piece', (o, eng) => bob(eng, pz, 0.02, 1), { s: 'tick' }) }, { say: 'the puzzle' });
-  const blk = K.G(r, 0.35, 0.012, -0.45); const bCols = ['#e74c3c', '#f1c40f', '#3498db', '#2ecc71', '#9b59b6'];
-  const blocks = bCols.map((c, i) => { const b = K.G(blk, 0, i * 0.08, 0, i * 0.3); K.B(b, 0.08, 0.08, 0.08, K.m(c, { r: 0.5 }), 0, 0, 0); return { b, home: { x: 0, y: i * 0.08, z: 0 }, fall: { x: 0.12 + i * 0.07, y: 0, z: (i % 2 ? 0.1 : -0.08) + i * 0.02 } }; });
-  R.add('l_blocks', 'building-blocks', blk, { down: { type: 'toggle', labels: ['Knock down the tower', 'Build the tower again'], full: true, apply(v, o, eng, opts) {
-    snd(eng, opts, v ? 'kick' : 'pop');
-    blocks.forEach(({ b, home, fall }, i) => { const t = v ? fall : home; tw(eng, b.position, t, 350 + i * 60, opts); tw(eng, b.rotation, { x: v ? (i % 2 ? 1.57 : 0) : 0, z: v ? (i % 2 ? 0 : 1.57) : 0 }, 350 + i * 60, opts); });
-  } } }, { say: 'the building blocks' });
-  // candle on the mantel
-  const cdl = K.G(mantel, -0.3, 0.07, 0.02);
-  K.C(cdl, 0.055, 0.055, 0.012, K.m('#c9a76b', { mt: 0.7, r: 0.3 }), 0, 0, 0); K.C(cdl, 0.03, 0.03, 0.13, K.m('#f7eed8', { r: 0.7 }), 0, 0.012, 0);
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.045, 8), K.m('#ffd27a', { e: '#ffb347', ei: 2.4 })); flame.position.set(0, 0.17, 0); flame.visible = false; cdl.add(flame);
-  R.add('l_candle', 'candle', cdl, { on: A.power(v => { flame.visible = v; }, { labels: ['Light the candle', 'Blow out the candle'], full: true, s: 'whoosh' }) }, { say: 'the candle' });
-  R.tick((dt, t) => { if (flame.visible) flame.scale.set(1 + Math.sin(t * 17) * 0.1, 1 + Math.sin(t * 11) * 0.18, 1); });
-  // firewood basket by the fireplace
-  const fw = K.G(r, 0.55, 0, -2.25);
-  K.C(fw, 0.2, 0.17, 0.26, K.m('#b08a55', { map: K.tex.stripes('#b08a55', '#9a7646', [6, 1]), r: 0.95 }), 0, 0, 0);
-  for (let i = 0; i < 5; i++) { const lg = K.C(fw, 0.04, 0.04, 0.42, K.m(i % 2 ? '#6b4a2e' : '#5a3a22', { r: 0.95 }), 0, 0, 0); lg.rotation.z = Math.PI / 2; lg.position.set(0, 0.29 + Math.floor(i / 3) * 0.07, -0.08 + (i % 3) * 0.08 + Math.floor(i / 3) * 0.04); }
-  K.merge(fw);
-  R.add('l_firewood', 'firewood', fw, { log: A.once('Put a log on the fire', (o, eng) => { if (eng) { bob(eng, fw, 0.03, 1); setTimeout(() => eng.act('l_fireplace', 'on', true), 350); } }, { s: 'drawer' }) }, { say: 'the firewood' });
-  // ottoman in front of the armchair
-  const ot = K.G(r, -1.05, 0, 1.22);
-  K.C(ot, 0.28, 0.28, 0.36, K.m('#8a6a4a', { r: 0.95 }), 0, 0.04, 0); K.C(ot, 0.27, 0.27, 0.04, K.m('#7a5c3e', { r: 0.95 }), 0, 0.4, 0);
-  for (let i = 0; i < 4; i++) K.C(ot, 0.02, 0.02, 0.04, K.m('#2a2a2a'), Math.cos(i * 1.57 + 0.78) * 0.2, 0, Math.sin(i * 1.57 + 0.78) * 0.2);
-  K.merge(ot);
-  R.add('l_ottoman', 'ottoman', ot, {}, { say: 'the ottoman' });
-  // dog sleeping in its dog bed
-  const db = K.G(r, 0.2, 0, 2.02);
-  K.C(db, 0.38, 0.4, 0.08, K.m('#7c5c8a', { r: 1 }), 0, 0, 0); const rim = K.T(db, 0.33, 0.07, K.m('#8f6c9e', { r: 1 }), 0, 0.12, 0, Math.PI * 2, Math.PI / 2, 0);
-  K.merge(db);
-  R.add('l_dogbed', 'dog-bed', db, {}, { say: 'the dog bed' });
-  const dog = K.G(db, 0, 0.1, 0, 0.6); const dogM = K.m('#d9a05b', { r: 0.95 }), dogD = K.m('#a8743a', { r: 0.95 });
-  K.S(dog, 0.14, dogM, 0, 0.1, 0, 1.6, 0.75, 0.9); K.S(dog, 0.085, dogM, 0.22, 0.14, 0.04); K.S(dog, 0.045, dogM, 0.3, 0.12, 0.06, 1.2, 0.8, 0.9);
-  K.S(dog, 0.014, K.m('#1d1d1f'), 0.35, 0.13, 0.07); K.S(dog, 0.008, K.m('#1d1d1f'), 0.27, 0.17, 0.1); K.S(dog, 0.008, K.m('#1d1d1f'), 0.29, 0.17, 0.02);
-  for (const s of [-1, 1]) { const ear = K.RB(dog, 0.05, 0.1, 0.02, 0.01, dogD, 0.2, 0.12, 0.04 + s * 0.075); ear.rotation.x = s * 0.3; }
-  for (const [lx, lz] of [[0.14, 0.1], [0.16, -0.05]]) K.RB(dog, 0.14, 0.05, 0.05, 0.02, dogM, lx + 0.06, 0.02, lz);
-  K.merge(dog, [], { vc: true });
-  const tail = K.G(dog, -0.2, 0.12, 0); const tl = K.C(tail, 0.018, 0.012, 0.16, dogM, 0, 0, 0); tl.rotation.z = 1.2;
-  let wag = 0;
-  R.add('l_dog', 'dog', dog, { pet: A.once('Pet the dog', (o, eng) => { wag = 2.2; if (eng) bob(eng, dog, 0.03, 1); }, { s: 'bark' }) }, { say: 'the dog' });
-  R.tick((dt, t) => { if (wag > 0) { wag -= dt; tail.rotation.y = Math.sin(t * 22) * 0.6; } else tail.rotation.y = 0; dog.scale.y = 1 + Math.sin(t * 2) * 0.02; });
-  // guitar leaning on the right wall
-  const gt = K.G(r, 2.5, 0, -1.5, -Math.PI / 2); const gtt = K.G(gt); gtt.rotation.x = -0.17;
-  const gM = K.m('#c46a2c', { r: 0.4 }), gN = K.m('#3a2416', { r: 0.5 });
-  K.S(gtt, 0.2, gM, 0, 0.24, 0, 1, 1, 0.3); K.S(gtt, 0.155, gM, 0, 0.5, 0, 1, 1, 0.3); K.C(gtt, 0.055, 0.055, 0.005, K.m('#1d1d1f'), 0, 0, 0).position.set(0, 0.45, 0.061);
-  gtt.children[gtt.children.length - 1].rotation.x = Math.PI / 2;
-  K.B(gtt, 0.05, 0.5, 0.03, gN, 0, 0.62, 0); K.B(gtt, 0.07, 0.13, 0.025, gN, 0, 1.12, 0); K.B(gtt, 0.1, 0.02, 0.02, gN, 0, 0.25, 0.06);
-  K.merge(gtt);
-  R.add('l_guitar', 'guitar', gt, { play: A.once('Play the guitar', (o, eng) => { if (eng) wiggle(eng, gtt, 'z', 0.03, 3, 90); }, { s: 'strum' }) }, { say: 'the guitar' });
-  // router and game controller on the TV stand (tvs local: +z = front)
-  const rt = K.G(tvs, -0.64, 0.45, -0.02);
+  const rt = K.G(tvs, -0.95, 0.3, -0.04);
   K.RB(rt, 0.2, 0.04, 0.13, 0.012, K.m('#f4f4f1', { r: 0.4 }), 0, 0, 0);
   for (const s of [-1, 1]) { const an = K.C(rt, 0.006, 0.006, 0.16, K.m('#2a2a2a'), 0, 0, 0); an.position.set(s * 0.08, 0.1, -0.055); an.rotation.z = s * 0.2; }
   const rLed = K.m('#111', { e: '#38d27a', ei: 1.6 }); for (let i = 0; i < 4; i++) K.B(rt, 0.012, 0.006, 0.004, rLed, -0.045 + i * 0.03, 0.02, 0.066);
@@ -2568,14 +2622,182 @@ function living(K, R) {
   let rOff = 0;
   R.add('l_router', 'router', rt, { restart: A.once('Restart the router', () => { rOff = 2.5; }, { s: 'beep' }) }, { say: 'the router' });
   R.tick((dt, t) => { if (rOff > 0) { rOff -= dt; rLed.emissiveIntensity = rOff > 1.2 ? 0 : (Math.sin(t * 20) > 0 ? 1.6 : 0); } else rLed.emissiveIntensity = Math.sin(t * 6) > -0.7 ? 1.6 : 0.4; });
-  const gc = K.G(tvs, -0.33, 0.45, 0.1, 0.4); const gcM = K.m('#2b2d31', { r: 0.45 });
+  const gc = K.G(tvs, -0.5, 0.3, 0.08, 0.4); const gcM = K.m('#2b2d31', { r: 0.45 });
   K.RB(gc, 0.13, 0.03, 0.065, 0.015, gcM, 0, 0, 0); K.S(gc, 0.032, gcM, -0.055, 0.015, 0.02, 1, 0.6, 1.2); K.S(gc, 0.032, gcM, 0.055, 0.015, 0.02, 1, 0.6, 1.2);
   for (const [bx, bc] of [[0.035, '#e74c3c'], [0.05, '#2ecc71'], [0.045, '#3498db']]) K.C(gc, 0.006, 0.006, 0.006, K.m(bc), bx, 0.03, -0.005 + (bc === '#2ecc71' ? -0.012 : 0));
   K.C(gc, 0.009, 0.009, 0.008, K.m('#555'), -0.03, 0.03, 0);
   K.merge(gc, [], { vc: true });
-  R.add('l_controller', 'controller', gc, { take: A.take(gc, V3(-0.33, 0.95, 0.6), { labels: ['Pick up the controller', 'Put the controller down'], full: true, rot: { x: -0.7, y: 0, z: 0 } }) }, { say: 'the controller' });
-  // coat rack by the door: coat and umbrella
-  const cr = K.G(r, 2.33, 0, 2.27); const crM = K.m('#4a3424', { r: 0.6 });
+  R.add('l_controller', 'controller', gc, { take: A.take(gc, V3(-0.5, 0.75, 0.6), { labels: ['Pick up the controller', 'Put the controller down'], full: true, rot: { x: -0.7, y: 0, z: 0 } }) }, { say: 'the controller' });
+
+  // ---------------------------------------------------------------- glass staircase behind the TV wall
+  const st = K.G(r);
+  const STZ = TZ - 0.32 - 0.5, RISE = 0.18, RUN = 0.27;
+  for (let i = 0; i < 15; i++) K.B(st, RUN + 0.03, 0.055, 1.0, stoneStep, 0.76 - i * RUN, (i + 1) * RISE - 0.055, STZ);
+  const slope = Math.atan2(RISE, RUN);
+  const gl = K.B(st, 1.25, 0.95, 0.012, glassM, 0.38, 0, TZ - 0.33); gl.rotation.z = -slope; gl.position.y = 0.42 + 0.02;
+  gl.castShadow = false;
+  K.B(st, 0.03, 0.9, 1.0, stoneStep, 0.91, 0, STZ);
+  K.merge(st, [gl]);
+  // zebra blinds on the back window (rolled up = open)
+  const zebraTex = K.canvasTex('l-zebra', 64, 256, (g, w, h) => { for (let y = 0; y < h; y += 32) { g.fillStyle = '#f3f1ec'; g.fillRect(0, y, w, 18); g.fillStyle = 'rgba(240,238,232,0.55)'; g.fillRect(0, y + 18, w, 14); } }, [1, 4]);
+  const bl = K.G(r, 0.05, 0, BZ + 0.09);
+  const zebM = K.m('#ffffff', { map: zebraTex, r: 0.9, o: 0.96 });
+  const shade = K.G(bl, 0, 2.38, 0); const zb = new THREE.Mesh(new THREE.BoxGeometry(1.78, 2.02, 0.006), zebM); zb.position.y = -1.01; zb.castShadow = true; shade.add(zb);
+  K.B(bl, 1.86, 0.09, 0.09, K.m('#f3f1ec', { r: 0.5 }), 0, 2.36, 0.01);
+  R.add('l_blinds', 'blinds', bl, { open: { type: 'toggle', labels: ['Open', 'Close'], apply(v, o, eng, opts) { snd(eng, opts, 'whoosh'); tw(eng, shade.scale, { y: v ? 0.1 : 1 }, 800, opts); } } }, { say: 'the blinds' });
+  shade.scale.y = 1;   // down, as in the picture
+
+  // ---------------------------------------------------------------- open kitchen and dining at the back
+  const kit = K.G(r);
+  const KX0 = 1.05;   // the kitchen runs from here to the right wall
+  K.B(kit, RX - KX0, 0.1, 0.58, K.m('#2a2a2a'), (KX0 + RX) / 2, 0, BZ + 0.3);
+  K.B(kit, RX - KX0, 0.8, 0.6, K.m('#e9e8e4', { r: 0.35 }), (KX0 + RX) / 2, 0.1, BZ + 0.3);
+  K.B(kit, RX - KX0 + 0.02, 0.04, 0.64, K.m('#d7d4ce', { r: 0.25 }), (KX0 + RX) / 2, 0.9, BZ + 0.32);
+  for (let i = 0; i < 4; i++) K.B(kit, 0.5, 0.005, 0.005, steelM, KX0 + 0.3 + i * 0.52, 0.8, BZ + 0.602);
+  K.B(kit, RX - KX0, 0.7, 0.36, K.m('#f2f1ed', { r: 0.3 }), (KX0 + RX) / 2 + 0.55, 1.75, BZ + 0.18);
+  K.B(kit, 0.62, 2.45, 0.62, K.m('#e9e8e4', { r: 0.35 }), RX - 0.31, 0, BZ + 0.95);
+  K.B(kit, 0.56, 0.5, 0.01, K.m('#111', { r: 0.2, mt: 0.4 }), RX - 0.31, 1.0, BZ + 0.64 + 0.62 - 0.31);
+  led(kit, RX - KX0 - 0.7, 0.006, 0.01, (KX0 + RX) / 2 + 0.2, 1.395, BZ + 0.34);
+  K.merge(kit);
+  // round wall clock on the kitchen wall
+  const clk = K.G(r, 1.62, 1.72, BZ + 0.02);
+  K.C(clk, 0.2, 0.2, 0.04, K.m('#f7f7f5', { r: 0.4 }), 0, 0, 0).rotation.x = Math.PI / 2; clk.children[0].position.set(0, 0, 0.02);
+  K.T(clk, 0.2, 0.012, K.m('#8b8f94', { mt: 0.8, r: 0.3 }), 0, 0, 0.04);
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; K.B(clk, 0.008, 0.026, 0.005, K.m('#222'), Math.sin(a) * 0.16, Math.cos(a) * 0.16 - 0.013, 0.042); }
+  const hh = K.G(clk, 0, 0, 0.046), mh = K.G(clk, 0, 0, 0.05), sh = K.G(clk, 0, 0, 0.054);
+  K.B(hh, 0.014, 0.09, 0.004, K.m('#111'), 0, 0, 0); K.B(mh, 0.009, 0.14, 0.004, K.m('#111'), 0, 0, 0); K.B(sh, 0.004, 0.15, 0.004, K.m('#c33'), 0, 0, 0);
+  K.merge(clk, [], { vc: true });
+  R.add('l_clock', 'clock', clk, {}, { say: 'the clock' });
+  R.tick(() => { const d = new Date(); const s = d.getSeconds() + d.getMilliseconds() / 1000, m = d.getMinutes() + s / 60, hr = (d.getHours() % 12) + m / 60; sh.rotation.z = -(s / 60) * Math.PI * 2; mh.rotation.z = -(m / 60) * Math.PI * 2; hh.rotation.z = -(hr / 12) * Math.PI * 2; });
+  // glass dining table, white tulip chairs, the plant in the middle; black bar stools at the counter
+  const DX = 1.4, DZ = -2.5;
+  const dn = K.G(r, DX, 0, DZ);
+  K.B(dn, 1.9, 0.02, 0.95, K.m('#cfe3e6', { o: 0.35, r: 0.04 }), 0, 0.74, 0);
+  for (const [a, b] of [[-0.8, -0.35], [0.8, -0.35], [-0.8, 0.35], [0.8, 0.35]]) K.B(dn, 0.03, 0.74, 0.03, steelM, a, 0, b);
+  const tulipM = K.m('#f7f7f5', { r: 0.25 });
+  for (const [cx, cz, ry] of [[-0.55, 0.68, PI], [0.55, 0.68, PI], [-0.55, -0.68, 0], [0.55, -0.68, 0], [-1.2, 0, PI / 2], [1.2, 0, -PI / 2]]) {
+    const c = K.G(dn, cx, 0, cz, ry);
+    K.C(c, 0.2, 0.22, 0.012, tulipM, 0, 0, 0); K.C(c, 0.025, 0.04, 0.42, tulipM, 0, 0, 0);
+    const cup = new THREE.Mesh(new THREE.SphereGeometry(0.26, 24, 12, 0, PI * 2, PI * 0.45, PI * 0.42), tulipM); cup.position.set(0, 0.62, 0.02); cup.rotation.x = 0.62; cup.scale.set(1, 1.15, 0.95); c.add(cup);
+    K.C(c, 0.22, 0.22, 0.05, K.m('#efe9de', { r: 0.9 }), 0, 0.43, 0);
+    flatten(c);
+  }
+  flatten(dn); K.merge(dn);
+  const pl = plant(K, dn, 0, 0.76, 0, 0.75, '#f4f4f2');
+  R.add('l_plant', 'plant', pl, {}, { say: 'the plant' });
+  for (const sx of [2.3, 2.85]) {
+    const s = K.G(r, sx, 0, BZ + 1.02);
+    K.C(s, 0.17, 0.2, 0.02, blackM, 0, 0, 0); K.C(s, 0.02, 0.02, 0.62, steelM, 0, 0, 0);
+    K.C(s, 0.2, 0.18, 0.08, K.m('#1f1f21', { r: 0.5 }), 0, 0.62, 0); K.B(s, 0.34, 0.24, 0.05, K.m('#1f1f21', { r: 0.5 }), 0, 0.7, -0.17);
+    K.merge(s);
+  }
+  // white door at the back of the right wall (to the rest of the house)
+  K.B(r, 0.04, 2.1, 0.86, K.m('#f4f2ee', { r: 0.4 }), RX - 0.02, 0, -2.75);
+  K.B(r, 0.05, 2.16, 0.98, K.m('#ece9e3', { r: 0.4 }), RX - 0.015, 0, -2.75);
+  K.C(r, 0.012, 0.012, 0.12, steelM, RX - 0.07, 1.0, -3.05).rotation.x = PI / 2;
+  // white mini-split air conditioner high on the right wall
+  const acu = K.G(r, RX - 0.1, 2.3, -0.15, -PI / 2);
+  K.RB(acu, 0.86, 0.27, 0.19, 0.05, K.m('#f7f7f4', { r: 0.4 }), 0, 0, 0); K.B(acu, 0.74, 0.012, 0.06, K.m('#e6e6e1', { r: 0.4 }), 0, 0.03, 0.07);
+  K.merge(acu);
+
+  // ---------------------------------------------------------------- walnut slat column (light switch, thermostat), lantern with the candle, bubble chair
+  const colX = -2.0, colZ = 2.62;
+  const colm = K.G(r, colX, 0, colZ);
+  K.B(colm, 0.46, H, 0.4, K.m('#ffffff', { map: slatTex, r: 0.55 }), 0, 0, 0);
+  K.merge(colm);
+  R.lightSwitch(colX + 0.236, 1.15, colZ - 0.07, PI / 2);
+  let temp = 70;
+  const thT = screenTex(K, 'thermo', 96, 64, (g, w, h, t) => { g.fillStyle = '#0f2733'; g.fillRect(0, 0, w, h); g.fillStyle = '#7fe0ff'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t + '°', w / 2, h / 2 - 4); g.font = '11px sans-serif'; g.fillText('HEAT', w / 2, h - 9); });
+  const th = K.G(r, colX + 0.232, 1.09, colZ + 0.1, PI / 2);
+  K.RB(th, 0.11, 0.11, 0.022, 0.02, K.m('#f7f7f4', { r: 0.4 }), 0, 0, 0); K.P(th, 0.08, 0.055, K.m('#ffffff', { basic: true, map: thT.tex, tm: false }), 0, 0.06, 0.0115);
+  thT.draw(temp);
+  R.add('l_thermostat', 'thermostat', th, {
+    up: A.once('Turn up the heat', () => { temp = Math.min(78, temp + 2); thT.draw(temp); }, { s: 'beep' }),
+    down: A.once('Turn down the heat', () => { temp = Math.max(62, temp - 2); thT.draw(temp); }, { s: 'click' }),
+  }, { say: 'the thermostat' });
+  // a stainless lantern on the floor by the column, the candle inside
+  const lan = K.G(r, -2.55, 0, 3.02, 0.4);
+  K.B(lan, 0.24, 0.025, 0.24, steelM, 0, 0, 0); K.B(lan, 0.26, 0.03, 0.26, steelM, 0, 0.42, 0);
+  for (const [a, b] of [[-0.11, -0.11], [0.11, -0.11], [-0.11, 0.11], [0.11, 0.11]]) K.B(lan, 0.018, 0.42, 0.018, steelM, a, 0, b);
+  K.C(lan, 0.09, 0.13, 0.08, steelM, 0, 0.45, 0); K.T(lan, 0.06, 0.008, steelM, 0, 0.6, 0, PI, 0, 0);
+  const wax = K.C(lan, 0.045, 0.045, 0.15, K.m('#f7eed8', { r: 0.7 }), 0, 0.025, 0);
+  const lanGlass = K.G(lan); for (const [w, d, x, z] of [[0.22, 0.004, 0, 0.11], [0.22, 0.004, 0, -0.11], [0.004, 0.22, 0.11, 0], [0.004, 0.22, -0.11, 0]]) K.B(lanGlass, w, 0.4, d, glassM, x, 0.025, z);
+  lanGlass.children.forEach(m => { m.castShadow = false; });
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.013, 0.05, 8), K.m('#ffd27a', { e: '#ffb347', ei: 2.4 })); flame.position.set(0, 0.2, 0); flame.visible = false; lan.add(flame);
+  const lanL = lampPoint(K, lan, 0, 0.3, 0, '#ffb066', 2.2);
+  K.merge(lan, [wax, lanGlass, flame]);
+  R.add('l_candle', 'candle', lan, { on: A.power(v => { flame.visible = v; lanL.intensity = v ? 0.8 : 0; }, { labels: ['Light the candle', 'Blow out the candle'], full: true, s: 'whoosh' }) }, { say: 'the candle', focus: wax });
+  R.tick((dt, t) => { if (flame.visible) flame.scale.set(1 + Math.sin(t * 17) * 0.1, 1 + Math.sin(t * 11) * 0.18, 1); });
+  // clear bubble chair hung from the ceiling, a grey sheepskin inside (decoration)
+  const bcc = K.G(r, -2.6, 0, 1.55);
+  const BR = 0.55, BY = 0.98, bdir = V3(0.72, 0.2, 0.66).normalize();
+  const bub = new THREE.Mesh(new THREE.SphereGeometry(BR, 40, 26, 0, PI * 2, 0, PI * 0.72), K.m('#eaf3f6', { o: 0.2, r: 0.04, side: true }));
+  bub.quaternion.setFromUnitVectors(V3(0, -1, 0), bdir); bub.position.y = BY; bub.castShadow = false; bcc.add(bub);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(BR * Math.sin(PI * 0.72), 0.02, 8, 48), K.m('#dfe9ec', { o: 0.55, r: 0.05 }));
+  rim.quaternion.setFromUnitVectors(V3(0, 0, 1), bdir); rim.position.copy(bdir).multiplyScalar(-BR * Math.cos(PI * 0.72)).add(V3(0, BY, 0)); rim.castShadow = false; bcc.add(rim);
+  const sheep = K.m('#ffffff', { map: K.tex.noise('#b9b6b1', [3, 3], 0.05), r: 1 });
+  K.S(bcc, 0.4, sheep, -0.05, BY - 0.33, -0.04, 1, 0.3, 1); K.S(bcc, 0.36, sheep, -0.22, BY - 0.02, -0.2, 1, 0.78, 0.42);
+  K.C(bcc, 0.006, 0.006, H - BY - BR, steelM, 0, BY + BR, 0); K.C(bcc, 0.05, 0.05, 0.02, steelM, 0, H - 0.02, 0); K.C(bcc, 0.04, 0.05, 0.03, steelM, 0, BY + BR - 0.02, 0);
+  K.merge(bcc, [bub, rim]);
+
+  // ---------------------------------------------------------------- stacked-stone wall: linear fireplace, walnut mantel, firewood niche, warm wall light
+  const stoneZ0 = TZ, stoneZ1 = 2.2;
+  K.P(r, stoneZ1 - stoneZ0, H, K.m('#ffffff', { map: stoneTex, r: 0.85 }), LX + 0.003, H / 2, (stoneZ0 + stoneZ1) / 2, PI / 2);
+  const FPZ = 0.15;
+  const fp = K.G(r, LX, 0, FPZ, PI / 2);   // local +z = into the room
+  K.B(fp, 1.3, 0.5, 0.02, K.m('#0b0b0b', { r: 0.9 }), 0, 0.33, 0.01);
+  K.B(fp, 1.46, 0.07, 0.22, blackM, 0, 0.83, 0.11); K.B(fp, 1.46, 0.07, 0.22, blackM, 0, 0.26, 0.11);
+  for (const s of [-1, 1]) K.B(fp, 0.08, 0.64, 0.22, blackM, s * 0.69, 0.26, 0.11);
+  K.B(fp, 1.3, 0.025, 0.18, K.m('#2c2c2c', { r: 0.8 }), 0, 0.33, 0.11);
+  for (const [lx, lr] of [[-0.25, 0.1], [0.2, -0.12]]) { const lg = K.C(fp, 0.04, 0.045, 0.5, K.m('#4a3a2c', { r: 0.95 }), 0, 0, 0); lg.rotation.z = PI / 2; lg.rotation.y = lr; lg.position.set(lx, 0.395, 0.1); }
+  const fpGlass = K.P(fp, 1.3, 0.5, K.m('#cfe3ea', { o: 0.1, r: 0.03 }), 0, 0.58, 0.215); fpGlass.castShadow = false;
+  const fire = K.G(fp, 0, 0.36, 0.1); const flameM = K.m('#ffb347', { e: '#ff7a1a', ei: 2.2, o: 0.85 }); const flameM2 = K.m('#ffe28a', { e: '#ffd24a', ei: 2.5, o: 0.8 });
+  for (let i = 0; i < 10; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.045 + (i % 2) * 0.025, 0.2 + (i % 3) * 0.06, 8), i % 2 ? flameM : flameM2); f.position.set(-0.54 + i * 0.12, 0.1, (i % 2) * 0.03 - 0.015); fire.add(f); }
+  fire.visible = false;
+  const fireL = new THREE.PointLight('#ff8a3a', 0, 6, 1.6); fireL.position.set(0, 0.55, 0.7); fp.add(fireL);
+  const fireGlow = glow(fp, 1.9, 1.2, glowTex('l-fireglow', (u, v) => Math.exp(-((u - 0.5) ** 2) * 8 - ((v - 0.62) ** 2) * 9) * 0.8), '#ff9a4a', 0.6, 0, 0.75, 0.004);
+  fireGlow.visible = false;
+  K.merge(fp, [fpGlass, fire]);
+  R.add('l_fireplace', 'fireplace', fp, { on: A.power(v => { fire.visible = v; fireL.intensity = v ? 5 : 0; fireGlow.visible = v; }, { labels: ['Light the fireplace', 'Put out the fire'], full: true, loop: 'fire', s: 'whoosh' }) }, { say: 'the fireplace' });
+  R.tick((dt, t) => { if (fire.visible) { fire.children.forEach((f, i) => { f.scale.y = 0.8 + Math.sin(t * 9 + i * 1.7) * 0.25; f.position.x = -0.54 + i * 0.12 + Math.sin(t * 5 + i) * 0.01; }); fireL.intensity = 4.4 + Math.sin(t * 13) * 0.6 + Math.sin(t * 7.3) * 0.5; } });
+  const mantel = K.G(fp, 0, 1.18, 0.13); K.B(mantel, 1.9, 0.09, 0.26, walnut, 0, 0, 0);
+  for (const [px, c] of [[-0.62, '#d9a441'], [0.6, '#6b9ac4']]) { const fr = K.B(mantel, 0.16, 0.22, 0.02, K.m('#2c2a28'), px, 0.09, -0.06); fr.rotation.x = -0.08; K.B(mantel, 0.12, 0.17, 0.005, K.m(c), px, 0.115, -0.047); }
+  R.add('l_mantel', 'mantel', mantel, {}, { say: 'the mantel' });
+  const vase = K.G(mantel, 0.1, 0.09, 0);
+  K.C(vase, 0.05, 0.07, 0.22, K.m('#f1efea', { r: 0.25 }), 0, 0, 0, 20); K.C(vase, 0.035, 0.05, 0.04, K.m('#f1efea', { r: 0.25 }), 0, 0.22, 0);
+  for (let i = 0; i < 5; i++) { const a = i * 1.25; K.C(vase, 0.004, 0.004, 0.25, K.m('#3f7a35'), Math.cos(a) * 0.02, 0.24, Math.sin(a) * 0.02); K.S(vase, 0.035, K.m(['#ff6f91', '#ffc75f', '#f9f871', '#ff9671', '#d65db1'][i], { r: 0.8 }), Math.cos(a) * 0.04, 0.5, Math.sin(a) * 0.04); }
+  K.merge(vase, [], { vc: true }); K.merge(mantel, [], { vc: true });
+  R.add('l_vase', 'vase', vase, {}, { say: 'the vase' });
+  // warm wall light above the mantel, washing the stone
+  const scn = K.G(r, LX + 0.04, 2.0, FPZ, PI / 2); K.C(scn, 0.07, 0.07, 0.05, K.m('#8a6a44', { mt: 0.8, r: 0.3 }), 0, 0, 0).rotation.x = PI / 2; K.merge(scn);
+  glow(r, 1.5, 1.9, glowTex('l-sconce', (u, v) => { const d = Math.hypot((u - 0.5) * 1.3, (v - 0.35) * 1.0); return Math.exp(-d * d * 9) * 0.85; }), '#ffb066', 0.75, LX + 0.006, 1.7, FPZ, 0, PI / 2);
+  // firewood stacked in a niche in the stone, between the fireplace and the TV wall
+  const fw = K.G(r, LX, 0, -1.02, PI / 2);
+  K.B(fw, 0.46, 0.92, 0.04, K.m('#1c1a18', { r: 0.9 }), 0, 0.12, 0.02);
+  for (const [w, h, x, y] of [[0.5, 0.04, 0, 0.08], [0.5, 0.04, 0, 1.04], [0.04, 1.0, -0.23, 0.08], [0.04, 1.0, 0.23, 0.08]]) K.B(fw, w, h, 0.3, blackM, x, y, 0.15);
+  for (let row = 0; row < 7; row++) for (let c = 0; c < 3; c++) { const lg = K.C(fw, 0.055, 0.055, 0.26, K.m(['#6b4a2e', '#5a3a22', '#7a5636'][(row + c) % 3], { r: 0.95 }), 0, 0, 0); lg.rotation.x = PI / 2; lg.position.set(-0.13 + c * 0.13 + (row % 2) * 0.03, 0.18 + row * 0.12, 0.16); }
+  K.merge(fw);
+  R.add('l_firewood', 'firewood', fw, { log: A.once('Put a log on the fire', (o, eng) => { if (eng) { bob(eng, fw, 0.03, 1); setTimeout(() => eng.act('l_fireplace', 'on', true), 350); } }, { s: 'drawer' }) }, { say: 'the firewood' });
+
+  // ---------------------------------------------------------------- right wall: the picture over the sofa
+  const pic = K.G(r, RX - 0.025, 1.72, SZ, -PI / 2);
+  K.B(pic, 1.1, 0.76, 0.035, K.m('#1c1c1c', { r: 0.4 }), 0, 0, 0);
+  const art = K.canvasTex('art', 256, 180, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#f7c59f'); gr.addColorStop(1, '#2a9d8f'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = '#e76f51'; g.beginPath(); g.arc(180, 60, 28, 0, 7); g.fill(); g.fillStyle = '#264653'; g.beginPath(); g.moveTo(0, h); g.lineTo(90, 70); g.lineTo(170, h); g.fill(); g.fillStyle = '#3d6b5e'; g.beginPath(); g.moveTo(90, h); g.lineTo(190, 95); g.lineTo(w, h); g.fill(); });
+  K.P(pic, 1.0, 0.66, K.m('#ffffff', { map: art, r: 0.8 }), 0, 0.38, 0.0185);
+  R.add('l_picture', 'picture', pic, {}, { say: 'the picture' });
+
+  // ---------------------------------------------------------------- the front of the room (behind the picture's camera): armchair, bookshelf, coat rack, guitar, dog
+  const ac = K.G(r, 2.68, 0, 3.86, -2.3);
+  K.B(ac, 0.8, 0.07, 0.74, K.m('#24170f', { r: 0.7 }), 0, 0, 0);
+  K.RB(ac, 0.62, 0.3, 0.8, 0.05, leather, 0, 0.07, 0.02); K.RB(ac, 0.6, 0.16, 0.62, 0.07, leather, 0, 0.36, 0.1);
+  const acb = K.RB(ac, 0.62, 0.5, 0.24, 0.1, leather, 0, 0.36, -0.3); acb.rotation.x = -0.12;
+  for (const s of [-1, 1]) { K.RB(ac, 0.2, 0.44, 0.84, 0.08, leather, s * 0.4, 0.07, 0); const rl = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.84, 20), leather); rl.rotation.x = PI / 2; rl.position.set(s * 0.4, 0.52, 0); rl.scale.set(1, 1, 0.9); ac.add(rl); }
+  K.merge(ac);
+  R.add('l_armchair', 'armchair', ac, { sit: A.once('Sit in the armchair', (o, eng) => { if (eng) { eng.tween(eng.camProxy, { x: 2.6, z: 3.75, y: 1.1 }, 1000); eng.lookAtPoint(V3(-1.65, 1.05, TZ), 1000); } }, { s: 'whoosh' }) }, { say: 'the armchair' });
+  const bsh = cabinetBox(K, r, 1.35, 0, FZ - 0.2, 1.1, 2.0, 0.36, '#6e4a30', { shelves: 5, ry: PI });
+  for (let i = 0; i < 5; i++) books(K, bsh, 0, i * 0.4 + 0.02, 0.02, 14, 0.95);
+  R.add('l_bookshelf', 'bookshelf', bsh, {}, { say: 'the bookshelf' });
+  const cr = K.G(r, -1.85, 0, FZ - 0.35); const crM = K.m('#3a2a1f', { r: 0.6 });
   K.C(cr, 0.025, 0.03, 1.75, crM, 0, 0, 0); K.S(cr, 0.04, crM, 0, 1.77, 0);
   for (let i = 0; i < 2; i++) { const ft = K.B(cr, 0.55, 0.03, 0.05, crM, 0, 0, 0); ft.rotation.y = i * Math.PI / 2; }
   for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; const hkk = K.C(cr, 0.012, 0.012, 0.16, crM, 0, 0, 0); hkk.position.set(Math.cos(a) * 0.07, 1.62, Math.sin(a) * 0.07); hkk.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9); }
@@ -2588,29 +2810,99 @@ function living(K, R) {
   K.B(coat, 0.3, 0.05, 0.13, K.m('#5b683e', { r: 0.95 }), 0, -0.58, 0);
   for (let i = 0; i < 3; i++) K.C(coat, 0.012, 0.012, 0.006, K.m('#2a2a2a'), 0.0, -0.3 - i * 0.18, 0.062).rotation.x = Math.PI / 2;
   K.merge(coat);
-  R.add('l_coat', 'coat', coat, { take: A.take(coat, V3(-0.6, 1.6, -0.9), { labels: ['Put on your coat', 'Hang up your coat'], full: true, hide: true }) }, { say: 'the coat' });
+  R.add('l_coat', 'coat', coat, { take: A.take(coat, V3(0.6, 1.6, -0.9), { labels: ['Put on your coat', 'Hang up your coat'], full: true, hide: true }) }, { say: 'the coat' });
   const umb = K.G(cr, 0.12, 1.6, 0.06); const umbM = K.m('#2f6db5', { r: 0.6 });
   K.T(umb, 0.035, 0.008, K.m('#3a2416'), 0, 0, 0, Math.PI, 0, 0); K.C(umb, 0.007, 0.007, 0.15, K.m('#3a2416'), 0.035, -0.15, 0);
   K.C(umb, 0.012, 0.06, 0.55, umbM, 0.035, -0.72, 0).rotation.x = Math.PI; umb.children[umb.children.length - 1].position.set(0.035, -0.45, 0);
   K.C(umb, 0.004, 0.004, 0.1, K.m('#c9ced3', { mt: 0.8 }), 0.035, -0.82, 0);
-  R.add('l_umbrella', 'umbrella', umb, { take: A.take(umb, V3(0.4, 1.2, -1.0), { labels: ['Take the umbrella', 'Hang the umbrella back up'], full: true, hide: true }) }, { say: 'the umbrella' });
-  // smoke detector on the ceiling, thermostat on the wall
-  const sd = K.G(r, 0.9, 2.7, -0.9);
+  R.add('l_umbrella', 'umbrella', umb, { take: A.take(umb, V3(0.6, 1.2, -1.0), { labels: ['Take the umbrella', 'Hang the umbrella back up'], full: true, hide: true }) }, { say: 'the umbrella' });
+  const gt = K.G(r, LX + 0.13, 0, FZ - 0.6, PI / 2); const gtt = K.G(gt); gtt.rotation.x = -0.17;
+  const gM = K.m('#c46a2c', { r: 0.4 }), gN = K.m('#3a2416', { r: 0.5 });
+  K.S(gtt, 0.2, gM, 0, 0.24, 0, 1, 1, 0.3); K.S(gtt, 0.155, gM, 0, 0.5, 0, 1, 1, 0.3); K.C(gtt, 0.055, 0.055, 0.005, K.m('#1d1d1f'), 0, 0, 0).position.set(0, 0.45, 0.061);
+  gtt.children[gtt.children.length - 1].rotation.x = Math.PI / 2;
+  K.B(gtt, 0.05, 0.5, 0.03, gN, 0, 0.62, 0); K.B(gtt, 0.07, 0.13, 0.025, gN, 0, 1.12, 0); K.B(gtt, 0.1, 0.02, 0.02, gN, 0, 0.25, 0.06);
+  K.merge(gtt);
+  R.add('l_guitar', 'guitar', gt, { play: A.once('Play the guitar', (o, eng) => { if (eng) wiggle(eng, gtt, 'z', 0.03, 3, 90); }, { s: 'strum' }) }, { say: 'the guitar' });
+  const db = K.G(r, 0.4, 0, FZ - 0.55);
+  K.C(db, 0.38, 0.4, 0.08, K.m('#8a8580', { r: 1 }), 0, 0, 0); K.T(db, 0.33, 0.07, K.m('#9a958f', { r: 1 }), 0, 0.12, 0, Math.PI * 2, Math.PI / 2, 0);
+  K.merge(db);
+  R.add('l_dogbed', 'dog-bed', db, {}, { say: 'the dog bed' });
+  const dog = K.G(db, 0, 0.1, 0, 0.6); const dogM = K.m('#d9a05b', { r: 0.95 }), dogD = K.m('#a8743a', { r: 0.95 });
+  K.S(dog, 0.14, dogM, 0, 0.1, 0, 1.6, 0.75, 0.9); K.S(dog, 0.085, dogM, 0.22, 0.14, 0.04); K.S(dog, 0.045, dogM, 0.3, 0.12, 0.06, 1.2, 0.8, 0.9);
+  K.S(dog, 0.014, K.m('#1d1d1f'), 0.35, 0.13, 0.07); K.S(dog, 0.008, K.m('#1d1d1f'), 0.27, 0.17, 0.1); K.S(dog, 0.008, K.m('#1d1d1f'), 0.29, 0.17, 0.02);
+  for (const s of [-1, 1]) { const ear = K.RB(dog, 0.05, 0.1, 0.02, 0.01, dogD, 0.2, 0.12, 0.04 + s * 0.075); ear.rotation.x = s * 0.3; }
+  for (const [lx, lz] of [[0.14, 0.1], [0.16, -0.05]]) K.RB(dog, 0.14, 0.05, 0.05, 0.02, dogM, lx + 0.06, 0.02, lz);
+  K.merge(dog, [], { vc: true });
+  const tail = K.G(dog, -0.2, 0.12, 0); const tl = K.C(tail, 0.018, 0.012, 0.16, dogM, 0, 0, 0); tl.rotation.z = 1.2;
+  let wag = 0;
+  R.add('l_dog', 'dog', dog, { pet: A.once('Pet the dog', (o, eng) => { wag = 2.2; if (eng) bob(eng, dog, 0.03, 1); }, { s: 'bark' }) }, { say: 'the dog' });
+  R.tick((dt, t) => { if (wag > 0) { wag -= dt; tail.rotation.y = Math.sin(t * 22) * 0.6; } else tail.rotation.y = 0; dog.scale.y = 1 + Math.sin(t * 2) * 0.02; });
+
+  // ---------------------------------------------------------------- toys on the rug: puzzle, building blocks
+  const pzT = K.canvasTex('puzzle', 128, 128, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#8ecae6'); gr.addColorStop(1, '#219ebc'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#ffb703'; g.beginPath(); g.arc(90, 34, 16, 0, Math.PI * 2); g.fill(); g.fillStyle = '#2a9d8f'; g.fillRect(0, 88, w, 40);
+    g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2; for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(i * 32, 0); g.lineTo(i * 32, h); g.stroke(); g.beginPath(); g.moveTo(0, i * 32); g.lineTo(w, i * 32); g.stroke(); }
+    g.fillStyle = '#c9b48f'; g.fillRect(64, 64, 64, 32); g.fillRect(96, 96, 32, 32);
+  });
+  const pz = K.G(r, -1.25, 0.014, 0.45, 0.2);
+  K.B(pz, 0.42, 0.008, 0.42, K.m('#ffffff', { map: pzT, r: 0.8 }), 0, 0, 0);
+  for (const [px, pz_, pr] of [[0.3, 0.05, 0.4], [0.28, -0.15, 1.1], [0.36, 0.2, 2.0]]) { const pc = K.B(pz, 0.1, 0.01, 0.1, K.m('#f0b33c', { r: 0.8 }), px, 0, pz_); pc.rotation.y = pr; }
+  K.merge(pz);
+  R.add('l_puzzle', 'puzzle', pz, { piece: A.once('Put in a piece', (o, eng) => bob(eng, pz, 0.02, 1), { s: 'tick' }) }, { say: 'the puzzle' });
+  const blk = K.G(r, -1.6, 0.014, 1.6); const bCols = ['#e74c3c', '#f1c40f', '#3498db', '#2ecc71', '#9b59b6'];
+  const blocks = bCols.map((c, i) => { const b = K.G(blk, 0, i * 0.08, 0, i * 0.3); K.B(b, 0.08, 0.08, 0.08, K.m(c, { r: 0.5 }), 0, 0, 0); return { b, home: { x: 0, y: i * 0.08, z: 0 }, fall: { x: 0.12 + i * 0.07, y: 0, z: (i % 2 ? 0.1 : -0.08) + i * 0.02 } }; });
+  R.add('l_blocks', 'building-blocks', blk, { down: { type: 'toggle', labels: ['Knock down the tower', 'Build the tower again'], full: true, apply(v, o, eng, opts) {
+    snd(eng, opts, v ? 'kick' : 'pop');
+    blocks.forEach(({ b, home, fall }, i) => { const t = v ? fall : home; tw(eng, b.position, t, 350 + i * 60, opts); tw(eng, b.rotation, { x: v ? (i % 2 ? 1.57 : 0) : 0, z: v ? (i % 2 ? 0 : 1.57) : 0 }, 350 + i * 60, opts); });
+  } } }, { say: 'the building blocks' });
+
+  // ---------------------------------------------------------------- ceiling: lit cove over the sitting area, recessed spots, round cove and pendant over the table (the light)
+  const coveM = K.m('#f5f4f1', { r: 0.9 });
+  const CX0 = -2.45, CX1 = 1.95, CZ0 = -1.2, CZ1 = 3.05, BW = 0.34;
+  const cove = K.G(r);
+  for (const [w, d, x, z] of [[BW, CZ1 - CZ0 + 2 * BW, CX0 - BW / 2, (CZ0 + CZ1) / 2], [BW, CZ1 - CZ0 + 2 * BW, CX1 + BW / 2, (CZ0 + CZ1) / 2], [CX1 - CX0, BW, (CX0 + CX1) / 2, CZ0 - BW / 2], [CX1 - CX0, BW, (CX0 + CX1) / 2, CZ1 + BW / 2]]) K.B(cove, w, 0.1, d, coveM, x, H - 0.1, z);
+  for (const [w, d, x, z] of [[0.012, CZ1 - CZ0, CX0 + 0.004, (CZ0 + CZ1) / 2], [0.012, CZ1 - CZ0, CX1 - 0.004, (CZ0 + CZ1) / 2], [CX1 - CX0, 0.012, (CX0 + CX1) / 2, CZ0 + 0.004], [CX1 - CX0, 0.012, (CX0 + CX1) / 2, CZ1 - 0.004]]) led(cove, w, 0.008, d, x, H - 0.098, z);
+  K.merge(cove);
+  const coveGlow = glow(r, CX1 - CX0, CZ1 - CZ0, glowTex('l-covewash', (u, v) => 0.7 * Math.max(Math.exp(-u * 9), Math.exp(-(1 - u) * 9), Math.exp(-v * 9), Math.exp(-(1 - v) * 9))), '#ffc68f', 0.55, (CX0 + CX1) / 2, H - 0.003, (CZ0 + CZ1) / 2, PI / 2);
+  const lightsG = K.G(r);
+  const lensM = K.m('#fff4e0', { basic: true, tm: false });
+  let mainSpot = null;
+  for (const [x, z] of [[-0.25, 0.9], [-1.7, -0.3], [1.2, -0.3], [-1.7, 2.2], [1.2, 2.2], [2.7, 0.3], [2.7, 2.3], [-0.6, -3.3], [2.3, -3.6], [0.3, -3.6], [-2.3, 3.75], [1.2, 3.75], [-2.8, 0.15]]) {
+    const sp = K.G(lightsG, x, H, z);
+    const rg = K.C(sp, 0.055, 0.055, 0.006, K.m('#dcd9d3', { r: 0.4 }), 0, -0.006, 0, 24); rg.castShadow = false;
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.038, 24), lensM); lens.rotation.x = PI / 2; lens.position.y = -0.008; sp.add(lens);
+    if (!mainSpot) mainSpot = rg;
+  }
+  // round recessed cove over the dining table, glowing amber, a white dome pendant below it
+  const rc = K.G(r, DX, H, DZ);
+  K.T(rc, 0.66, 0.05, coveM, 0, -0.05, 0, PI * 2, PI / 2, 0);
+  const ringLedM = K.m('#ffd9a8', { basic: true, tm: false }).clone(); ringLedM.color.setRGB(2.2, 1.5, 0.85);
+  const rcLed = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.008, 6, 80), ringLedM); rcLed.rotation.x = PI / 2; rcLed.position.y = -0.03; rc.add(rcLed);
+  const rcGlow = glow(r, 1.6, 1.6, glowTex('l-roundcove', (u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2; return d < 0.78 ? 0.55 - d * 0.12 : 0.46 * Math.exp(-(d - 0.78) / 0.07); }), '#ffa25a', 0.6, DX, H - 0.002, DZ, PI / 2);
+  const pend = K.G(lightsG, DX, H, DZ);
+  K.C(pend, 0.003, 0.003, H - 1.68 - 0.24, K.m('#d9d9d9'), 0, -(H - 1.68 - 0.24) - 0.0, 0);
+  pend.children[0].position.y = -(H - 1.68 - 0.24) / 2;
+  const domeM = K.m('#f7f7f5', { r: 0.3, side: true });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.26, 32, 14, 0, PI * 2, 0, PI / 2), domeM); dome.position.y = -(H - 1.68); pend.add(dome);
+  const bulbM = K.m('#fff0d8', { basic: true, tm: false }).clone();
+  const bulb = new THREE.Mesh(new THREE.CircleGeometry(0.2, 28), bulbM); bulb.rotation.x = PI / 2; bulb.position.y = -(H - 1.68) + 0.01; pend.add(bulb);
+  K.merge(lightsG, [pend]);
+  const mainL = new THREE.PointLight('#ffd2a0', 0, 10, 1.5); mainL.position.set(-0.3, H - 0.5, 0.9); r.add(mainL);
+  const dinL = new THREE.PointLight('#ffc890', 0, 6, 1.6); dinL.position.set(DX, 1.4, DZ); r.add(dinL);
+  const hemi = R.hemi, hemiBase = hemi.intensity;
+  R.add('l_light', 'ceiling-light', lightsG, { on: A.power(v => {
+    mainL.intensity = v ? 11 : 0; dinL.intensity = v ? 4 : 0; coveGlow.visible = rcGlow.visible = v; hemi.intensity = hemiBase * (v ? 1.25 : 1);
+    if (v) { lensM.color.setRGB(2.6, 2.3, 1.9); bulbM.color.setRGB(2.2, 1.9, 1.5); ringLedM.color.setRGB(2.2, 1.5, 0.85); } else { lensM.color.set('#55524d'); bulbM.color.set('#8a8783'); ringLedM.color.set('#5a554f'); }
+    const sw = byId('l_switch'); if (sw) { sw.st.on = v; sw.flip && sw.flip(v); }
+  }) }, { say: 'the light', labelY: H - 0.35, whole: pend });
+
+  // smoke detector on the ceiling
+  const sd = K.G(r, 0.5, H, 0.4);
   K.C(sd, 0.075, 0.075, 0.035, K.m('#fbfbf8', { r: 0.5 }), 0, -0.035, 0); K.C(sd, 0.05, 0.05, 0.008, K.m('#eceae4', { r: 0.5 }), 0, -0.043, 0);
   const sdLed = K.m('#300', { e: '#ff2d2d', ei: 0 }); K.S(sd, 0.006, sdLed, 0.04, -0.04, 0.02);
   R.add('l_smoke', 'smoke-detector', sd, { test: A.once('Test the smoke detector', (o, eng) => { sdLed.emissiveIntensity = 2.5; setTimeout(() => { sdLed.emissiveIntensity = 0; }, 1500); }, { s: 'beep' }) }, { say: 'the smoke detector', labelY: 2.45 });
-  let temp = 70;
-  const thT = screenTex(K, 'thermo', 96, 64, (g, w, h, t) => { g.fillStyle = '#0f2733'; g.fillRect(0, 0, w, h); g.fillStyle = '#7fe0ff'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t + '°', w / 2, h / 2 - 4); g.font = '11px sans-serif'; g.fillText('HEAT', w / 2, h - 9); });
-  const th = K.G(r, 0.3, 1.42, 2.588, Math.PI);
-  K.RB(th, 0.11, 0.11, 0.022, 0.02, K.m('#f7f7f4', { r: 0.4 }), 0, 0, 0); K.P(th, 0.08, 0.055, K.m('#ffffff', { basic: true, map: thT.tex, tm: false }), 0, 0.06, 0.0115);
-  thT.draw(temp);
-  R.add('l_thermostat', 'thermostat', th, {
-    up: A.once('Turn up the heat', () => { temp = Math.min(78, temp + 2); thT.draw(temp); }, { s: 'beep' }),
-    down: A.once('Turn down the heat', () => { temp = Math.max(62, temp - 2); thT.draw(temp); }, { s: 'click' }),
-  }, { say: 'the thermostat' });
   R.cfg.p = 'l';
-  R.ceilingLight(-0.5, 0.2, { i: 13 });
-  R.lightSwitch(0.85, 1.15, 2.54);
   R.startStates = { l_light: { on: true } };
 }
 
