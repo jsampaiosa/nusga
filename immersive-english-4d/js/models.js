@@ -414,7 +414,7 @@ class Room {
     K.B(g, 0.06, hh, 0.14, fm, -ww / 2 - 0.02, y, 0); K.B(g, 0.06, hh, 0.14, fm, ww / 2 + 0.02, y, 0); K.B(g, 0.04, hh, 0.08, fm, 0, y, 0);
     const glass = K.P(g, ww, hh, K.m('#cfe8ff', { o: 0.12, r: 0.05 }), 0, y + hh / 2, -0.02); glass.castShadow = false;
     const view = { rain: ['#5d6b7a', '#9aa8b4', 'rain'], day: ['#8fc6ff', '#e3f1ff', 'trees'], dusk: ['#2a2d55', '#c4728a', 'dusk'], city: ['#9cc8f2', '#e8f3ff', 'city'], garden: ['#8fc6ff', '#dff0ff', 'trees'] }[c.view || 'day'];
-    const bd = K.P(g, ww * 4, hh * 3, K.m('#ffffff', { basic: true, map: K.tex.sky(view[0], view[1], view[2]) }), 0, y + hh / 2, -2.2);
+    const bd = K.P(g, ww * 4, hh * 3, K.m('#ffffff', { basic: true, map: c.map || K.tex.sky(view[0], view[1], view[2]) }), 0, y + hh / 2, -2.2);
     bd.receiveShadow = false;
     if (c.view === 'rain') {
       const { THREE } = K; const n = 220, pos = new Float32Array(n * 3);
@@ -497,8 +497,8 @@ function bottle(K, p, x, y, z, color, h = 0.22, r = 0.045, cap = '#ffffff') {
   K.C(g, r * 0.5, r * 0.5, h * 0.1, K.m(cap, { r: 0.4 }), 0, h * 0.9, 0);
   return g;
 }
-function books(K, p, x, y, z, n, len = 0.6, ry = 0) {
-  const g = K.G(p, x, y, z, ry); const cols = ['#b5432f', '#2f6db5', '#e0b13c', '#3d8b5a', '#6b4aa0', '#d86f3a', '#2b2b2b'];
+function books(K, p, x, y, z, n, len = 0.6, ry = 0, cols = ['#b5432f', '#2f6db5', '#e0b13c', '#3d8b5a', '#6b4aa0', '#d86f3a', '#2b2b2b']) {
+  const g = K.G(p, x, y, z, ry);
   let cx = -len / 2;
   for (let i = 0; i < n; i++) { const bw = 0.03 + K.rnd() * 0.03, bh = 0.2 + K.rnd() * 0.08; K.B(g, bw, bh, 0.18, K.m(cols[i % cols.length], { r: 0.6 }), cx + bw / 2, 0, 0); cx += bw + 0.004; if (cx > len / 2) break; }
   return K.merge(g, [], { vc: true });
@@ -541,91 +541,430 @@ function doorLeaf(K, parent, w, h, color, hingeX, z, side = 1, handle = '#c0c4c8
   return { pivot, leaf };
 }
 
-// ================================================================ BEDROOM
-function bedroom(K, R) {
+// ---------------------------------------------------------------- soft LED light
+// Light painted onto walls, floors and ceilings as additive cards (brightness textures) and bright LED strips:
+// the warm glow of the modern rooms without extra lights or a bloom pass. One kit per room build.
+function glowKit(K) {
   const { THREE } = K;
+  // soft light, stored as brightness (added on top of what is behind: walls, floor)
+  const glowTexs = {};
+  const glowTex = (kind, f) => {
+    if (glowTexs[kind]) return glowTexs[kind];
+    const n = 128, c = document.createElement('canvas'); c.width = c.height = n;
+    const g = c.getContext('2d'), img = g.createImageData(n, n);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const a = Math.max(0, Math.min(1, f((x + 0.5) / n, (y + 0.5) / n))), i = (y * n + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.round(a * 255); img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    return (glowTexs[kind] = new THREE.CanvasTexture(c));
+  };
+  // brightest along the top edge, fading down; soft at the sides
+  const down = (k, side = 0.1) => (u, v) => { const e = Math.max(Math.abs(u - 0.5) - (0.5 - side), 0) / side; return Math.exp(-v * k) * Math.exp(-4 * e * e); };
+  const glow = (p, w, h, tex, color, k, x, y, z, rx = 0, ry = 0) => {
+    const base = new THREE.Color(color).multiplyScalar(k);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, color: base.clone(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+    const me = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    me.position.set(x, y, z); me.rotation.set(rx, ry, 0); me.raycast = () => {}; me.renderOrder = 2; p.add(me);
+    // with the cinema effect the light is added before the tone curve; drawn straight to the screen (other qualities,
+    // or when the app drops the effect to keep 40 fps) it is added after it and looks twice as strong, so halve it there
+    me.onBeforeRender = rr => { mat.color.copy(base).multiplyScalar(rr.getRenderTarget() ? 1 : 0.5); };
+    return me;
+  };
+  const led = (p, w, h, d, x, y, z) => { const me = K.B(p, w, h, d, K.m('#ffd7a0', { basic: true, tm: false }), x, y, z); me.castShadow = false; me.material.color.setRGB(2.2, 1.55, 0.95); return me; };
+  return { glowTex, down, glow, led };
+}
+
+// ================================================================ BEDROOM
+// A modern bedroom laid out after a reference picture: the bed in the middle of a greige wall between two
+// nightstands with gold lamps, oak slat panels washed by LED light, three framed abstract prints, a floating shelf
+// with a trailing plant, a glossy grey four-door closet in an oak frame with gold pulls beside the bed, a grey
+// dresser under a backlit mirror (a real reflection on high quality), a black ring pendant, a shag rug and a
+// tufted bench. Every object, word and action of the earlier bedroom is still here.
+function bedroom(K, R) {
+  const { THREE } = K, PI = Math.PI, rnd = K.rnd;
+  const H = 2.7, BZ = -2.5, BX = -0.4, RW = 3.3;   // ceiling, back wall, middle of the bed, right wall
+  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  const byId = id => R.objects.find(o => o.id === id);
+  const isOpen = id => () => byId(id).st.open;
+  const { glowTex, down, glow, led } = glowKit(K);
+  // nested meshes moved up into one group, keeping where they are, so the group can be merged into a few meshes
+  const flatten = (g, skip = []) => {
+    g.updateMatrixWorld(true); const ms = [];
+    g.traverse(o => { if (o.isMesh && o.parent !== g && !skip.includes(o.parent)) ms.push(o); });
+    for (const me of ms) g.attach(me);
+    for (const c of [...g.children]) if (!c.isMesh && !c.isLight && !skip.includes(c) && !c.children.length) g.remove(c);
+    return g;
+  };
   R.lights('evening', [-4, 3, -1]);
-  R.shell({ w: 5, d: 5, h: 2.7, yaw: -0.3, door: -1.4, floor: K.m('#b8895c', { map: K.tex.wood('#b48558', '#a37449'), r: 0.6 }),
-    wall: K.m('#d9d1ec', { map: K.tex.noise('#d9d1ec', [3, 2], 0.025), r: 0.9 }),
-    windows: [{ side: 'left', c: -0.95, y: 0.9, w: 1.2, h: 1.3, view: 'rain', id: 'b_window' }] });
+  R.shell({ w: 6.6, d: 5, h: H, yaw: -0.4, door: -1.3, ceil: K.m('#ffffff', { map: K.tex.noise('#ddd3c6', [3, 2], 0.01), r: 0.95 }),
+    floor: K.m('#ffffff', { map: K.photo('assets/tex/woodfloor.jpg', [1, 1], '#9e7147'), r: 0.45 }),
+    wall: K.m('#ffffff', { map: K.tex.noise('#ebe4da', [3, 2], 0.012), r: 0.9 }),
+    base: '#e9e2d8',
+    windows: [{ side: 'left', c: -0.6, y: 0.9, w: 1.2, h: 1.3, view: 'rain', id: 'b_window', map: K.canvasTex('b-view', 1024, 832, (g, w, h) => {
+      const rr = (() => { let a = 99; return () => { a = (a * 16807) % 2147483647; return a / 2147483647; }; })();
+      const HZ = h * 0.56;   // the horizon, a little below eye level through the window
+      let gr = g.createLinearGradient(0, 0, 0, HZ);
+      gr.addColorStop(0, '#1a2140'); gr.addColorStop(0.45, '#3b4673'); gr.addColorStop(0.78, '#a7728a'); gr.addColorStop(0.92, '#e9a27a'); gr.addColorStop(1, '#f6c98e');
+      g.fillStyle = gr; g.fillRect(0, 0, w, HZ);
+      // a soft glow where the sun went down
+      gr = g.createRadialGradient(w * 0.58, HZ, 4, w * 0.58, HZ, w * 0.38); gr.addColorStop(0, 'rgba(255,214,150,0.85)'); gr.addColorStop(1, 'rgba(255,170,120,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, w, HZ);
+      // rain clouds, darker above, lit pink from below near the horizon
+      for (let i = 0; i < 70; i++) {
+        const cy = rr() * HZ * 0.7, cx = rr() * w, rw = 60 + rr() * 160, t = cy / (HZ * 0.7);
+        g.fillStyle = `rgba(${Math.round(40 + t * 120)},${Math.round(44 + t * 70)},${Math.round(80 + t * 50)},${0.18 + rr() * 0.2})`;
+        g.beginPath(); g.ellipse(cx, cy, rw, rw * 0.28, 0, 0, Math.PI * 2); g.fill();
+      }
+      // three ranges of hills, far to near
+      const ridge = (base, amp, col, seed) => {
+        g.fillStyle = col; g.beginPath(); g.moveTo(0, h);
+        for (let x = 0; x <= w; x += 8) g.lineTo(x, base - amp * (0.55 + 0.45 * Math.sin(x / w * 6.3 + seed) * Math.sin(x / w * 2.1 + seed * 2) + 0.12 * Math.sin(x / 23 + seed)));
+        g.lineTo(w, h); g.closePath(); g.fill();
+      };
+      ridge(HZ, 120, '#6a6488', 1.2); ridge(HZ + 6, 80, '#4a4a6c', 3.1); ridge(HZ + 14, 46, '#2f3250', 5.0);
+      // the lake: the sky's glow mirrored, broken by ripples
+      gr = g.createLinearGradient(0, HZ + 14, 0, h * 0.82); gr.addColorStop(0, '#d79a7c'); gr.addColorStop(0.35, '#6c5a78'); gr.addColorStop(1, '#232842');
+      g.fillStyle = gr; g.fillRect(0, HZ + 14, w, h * 0.82 - HZ - 14);
+      for (let i = 0; i < 260; i++) { const y = HZ + 16 + rr() * (h * 0.82 - HZ - 16), x = rr() * w; g.fillStyle = `rgba(255,${200 + Math.round(rr() * 40)},170,${0.08 + rr() * 0.22})`; g.fillRect(x, y, 10 + rr() * 50, 1.5); }
+      // lights of houses along the far shore, and their streaks on the water
+      for (let i = 0; i < 46; i++) {
+        const x = rr() * w, y = HZ + 10 + rr() * 6;
+        g.fillStyle = rr() > 0.3 ? '#ffd98a' : '#fff3d0'; g.fillRect(x, y, 2.5, 2.5);
+        g.fillStyle = 'rgba(255,210,140,0.35)'; g.fillRect(x, y + 6, 2, 10 + rr() * 26);
+      }
+      // the near shore: dark meadow and pine trees
+      g.fillStyle = '#141a2b'; g.beginPath(); g.moveTo(0, h);
+      for (let x = 0; x <= w; x += 16) g.lineTo(x, h * 0.82 + 14 * Math.sin(x / 70) + 6 * Math.sin(x / 19)); g.lineTo(w, h); g.fill();
+      const pine = (x, base, ht) => { g.fillStyle = '#0f1422'; g.beginPath(); g.moveTo(x, base - ht); for (let k = 0; k <= 6; k++) { const yy = base - ht + (k / 6) * ht, ww2 = ht * 0.06 + (k / 6) * ht * 0.22; g.lineTo(x + ww2, yy); g.lineTo(x + ww2 * 0.55, yy); } g.lineTo(x - ht * 0.15, base); for (let k = 6; k >= 0; k--) { const yy = base - ht + (k / 6) * ht, ww2 = ht * 0.06 + (k / 6) * ht * 0.22; g.lineTo(x - ww2 * 0.55, yy); g.lineTo(x - ww2, yy); } g.closePath(); g.fill(); };
+      for (const [x, ht] of [[40, 250], [110, 190], [170, 300], [235, 160], [860, 220], [920, 320], [990, 240], [300, 110], [760, 130]]) pine(x, h * 0.86, ht);
+      // a little house with a lit window by the water
+      g.fillStyle = '#161b2c'; g.fillRect(560, h * 0.8 - 34, 66, 34); g.beginPath(); g.moveTo(552, h * 0.8 - 34); g.lineTo(593, h * 0.8 - 62); g.lineTo(634, h * 0.8 - 34); g.fill();
+      g.fillStyle = '#ffcf7a'; g.fillRect(574, h * 0.8 - 24, 12, 10); g.fillRect(600, h * 0.8 - 24, 12, 10);
+    }) }] });
   R.ambient = ['rain'];
+  let mirrorDirty = () => {};   // the mirrored closet catches the room again when a light changes
+  // a warm evening light, as in the picture (the default evening light is a cold blue)
+  R.hemi.color.set('#ffe0bf'); R.hemi.groundColor.set('#6e5038'); R.hemi.intensity = 0.5; R.sun.color.set('#ffd2a8'); R.sun.intensity = 0.25;
   const r = R.root;
-  // bed
-  const bed = K.G(r, 0, 0, -2.5);
-  const frameM = K.m('#6d4a33', { r: 0.6 });
-  const frame = K.G(bed); K.RB(frame, 1.72, 0.32, 2.12, 0.03, frameM, 0, 0.05, 1.06);
-  for (const [a, b] of [[-0.8, 0.1], [0.8, 0.1], [-0.8, 2.08], [0.8, 2.08]]) K.B(frame, 0.08, 0.08, 0.08, frameM, a, 0, b);
+
+  // ---------------------------------------------------------------- materials and fabric textures
+  const oak = rep => K.m('#f3e2cf', { map: K.photo('assets/tex/oak.jpg', rep, '#917962'), r: 0.5 });
+  const oakS = oak([1, 1]), oakTall = oak([1, 2]), oakLong = oak([2, 1]);
+  const goldM = K.m('#d4ae6a', { mt: 0.9, r: 0.22 });
+  const greyFront = K.m('#7f7c78', { r: 0.4 });
+  const glossGrey = K.m('#8e8a86', { r: 0.06, mt: 0.3 });
+  const plinthM = K.m('#2b2723', { r: 0.7 });
+  const blackM = K.m('#1d1c1b', { r: 0.4, mt: 0.3 });
+  const velvet = (c, key) => K.m('#ffffff', { map: K.canvasTex(key, 128, 128, (g, w, h) => {
+    g.fillStyle = c; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1600; i++) { g.fillStyle = rnd() > 0.5 ? 'rgba(0,0,0,0.035)' : 'rgba(255,255,255,0.04)'; g.fillRect(rnd() * w, rnd() * h, 1.5, 1.5); }
+  }, [2, 2]), r: 0.95 });
+  const uphol = velvet('#9e8b76', 'b-uphol'), benchM = velvet('#c9b8a3', 'b-bench');
+  // quilted comforter: puffy diamonds stitched in a 45° grid (the period divides the texture, so it tiles)
+  const quiltTex = K.canvasTex('b-quilt', 256, 256, (g, w, h) => {
+    g.fillStyle = '#b39d84'; g.fillRect(0, 0, w, h);
+    const P = w / 4;
+    for (let i = -1; i <= 4; i++) for (let j = -1; j <= 4; j++) for (const [ox, oy] of [[0, 0], [P / 2, P / 2]]) {
+      const cx = i * P + ox, cy = j * P + oy;
+      const gr = g.createRadialGradient(cx - P * 0.08, cy - P * 0.1, 2, cx, cy, P * 0.5);
+      gr.addColorStop(0, '#d6c4ad'); gr.addColorStop(0.75, '#bca78d'); gr.addColorStop(1, '#977f66');
+      g.fillStyle = gr; g.beginPath(); g.moveTo(cx, cy - P / 2); g.lineTo(cx + P / 2, cy); g.lineTo(cx, cy + P / 2); g.lineTo(cx - P / 2, cy); g.closePath(); g.fill();
+    }
+    g.strokeStyle = 'rgba(120,104,86,0.55)'; g.lineWidth = 1;
+    for (let k = -w; k <= 2 * w; k += P / 2) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + h, h); g.stroke(); g.beginPath(); g.moveTo(k, 0); g.lineTo(k - h, h); g.stroke(); }
+  }, [3, 2.4]);
+  const quiltM = K.m('#ffffff', { map: quiltTex, r: 0.95 });
+  // navy cable knit (throw on the bed and on the bench)
+  const knitTex = K.canvasTex('b-knit', 128, 128, (g, w, h) => {
+    g.fillStyle = '#1f2a48'; g.fillRect(0, 0, w, h);
+    g.lineWidth = 2.2; g.lineCap = 'round';
+    for (let c = 0; c < 8; c++) for (let rr = 0; rr < 16; rr++) {
+      const x = c * 16 + 8, y = rr * 8;
+      g.strokeStyle = (c % 3 === 1) ? 'rgba(150,165,205,0.55)' : 'rgba(110,125,170,0.4)';
+      g.beginPath(); g.moveTo(x - 6, y); g.lineTo(x, y + 6); g.lineTo(x + 6, y); g.stroke();
+    }
+    g.fillStyle = 'rgba(0,0,0,0.25)'; for (let c = 0; c < 8; c++) g.fillRect(c * 16, 0, 1.5, h);
+  }, [4, 2]);
+  const knitM = K.m('#ffffff', { map: knitTex, r: 1 });
+  const navyVel = velvet('#26314f', 'b-navy');
+  const whiteLinen = K.m('#f6f3ee', { r: 0.95 });
+  const checkTex = K.canvasTex('b-check', 64, 64, (g, w, h) => {
+    g.fillStyle = '#efe7da'; g.fillRect(0, 0, w, h); g.fillStyle = '#2a2622';
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) if ((i + j) % 2 === 0) { g.fillRect(i * 8 + 1, j * 8 + 1, 5, 5); g.fillRect(i * 8 + 5, j * 8 + 4, 2, 2); }
+  }, [2, 1.4]);
+  const checkM = K.m('#ffffff', { map: checkTex, r: 0.95 });
+  const shagTex = K.canvasTex('b-shag', 256, 256, (g, w, h) => {
+    g.fillStyle = '#e9dfcf'; g.fillRect(0, 0, w, h);
+    g.lineCap = 'round';
+    for (let i = 0; i < 5200; i++) {
+      const x = rnd() * w, y = rnd() * h, a = rnd() * PI * 2, l = 2 + rnd() * 5;
+      g.strokeStyle = rnd() > 0.55 ? 'rgba(255,252,244,0.55)' : 'rgba(150,128,100,0.22)'; g.lineWidth = 1 + rnd() * 1.4;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+    }
+  }, [3, 2.4]);
+
+  // ---------------------------------------------------------------- the wall behind the bed: greige, oak slats, LED
+  const accent = K.P(r, 2 * RW, H, K.m('#ffffff', { map: K.tex.noise('#968775', [4, 2], 0.02), r: 0.92 }), 0, H / 2, BZ + 0.0015);
+  byId('b_wall').g.add(accent);   // still the wall: tapping it names the wall
+  const slats = K.G(r), slatBack = K.m('#3b332b', { r: 0.8 });
+  for (const sx of [-1, 1]) {
+    const x0 = sx < 0 ? -2.07 : 1.56, ex = sx < 0 ? -1.82 : 1.31;
+    K.B(slats, 0.46, H, 0.012, slatBack, x0, 0, BZ + 0.008);
+    for (let i = 0; i < 7; i++) K.B(slats, 0.04, H - 0.002, 0.028, oakTall, x0 - 0.195 + i * 0.065, 0, BZ + 0.026);
+    led(slats, 0.008, H - 0.1, 0.006, ex, 0.05, BZ + 0.006);
+    glow(r, 0.36, H, glowTex('slat', (u, v) => Math.exp(-Math.abs(u - 0.5) * 9) * Math.min(1, v * 5, (1 - v) * 5)), '#ffb35c', 1.1, ex, H / 2, BZ + 0.004);
+  }
+  K.merge(slats);
+  { const x0 = -RW + 0.02, x1 = 1.79, w = x1 - x0, cx = (x0 + x1) / 2;   // from the left wall to the closet
+    led(r, w, 0.012, 0.008, cx, 1.535, BZ + 0.05);
+    K.B(r, w, 0.018, 0.05, K.m('#d9c8b0', { r: 0.6 }), cx, 1.545, BZ + 0.025);
+    glow(r, w, 0.9, glowTex('b-hline', (u, v) => Math.exp(-Math.abs(v - 0.5) * 9) * Math.min(1, u * 12, (1 - u) * 12)), '#ffae55', 1.3, cx, 1.54, BZ + 0.0045); }
+
+  // ---------------------------------------------------------------- bed: upholstered frame, channel-tufted headboard
+  const bed = K.G(r, BX, 0, BZ);
+  const frame = K.G(bed);
+  K.B(frame, 1.7, 0.07, 1.9, plinthM, 0, 0, 1.14);
+  K.RB(frame, 1.84, 0.3, 2.02, 0.05, uphol, 0, 0.06, 1.14);
   K.merge(frame);
   R.add('b_bed', 'bed', frame, {}, { say: 'the bed', whole: bed });
-  const hb = K.G(bed); K.RB(hb, 1.82, 1.15, 0.09, 0.03, K.m('#7a5a8c', { r: 0.9 }), 0, 0.1, 0.05);
-  R.add('b_headboard', 'headboard', hb, {}, { ctx: bed, front: new K.THREE.Vector3(0.45, 1.15, 1) });
-  const mat = K.G(bed); K.RB(mat, 1.62, 0.22, 2.0, 0.06, K.m('#f3f1ea', { r: 0.9 }), 0, 0.37, 1.07);
+  const hb = K.G(bed);
+  K.RB(hb, 2.14, 1.3, 0.07, 0.03, uphol, 0, 0.22, 0.04);
+  for (let i = 0; i < 9; i++) K.RB(hb, 0.225, 1.22, 0.09, 0.04, uphol, -0.9 + i * 0.225, 0.26, 0.11);
+  K.merge(hb);
+  R.add('b_headboard', 'headboard', hb, {}, { ctx: bed, front: new THREE.Vector3(0.45, 1.15, 1) });
+  // the LED strip behind the headboard lights the wall around it
+  const halo = (W, Hh, w, h, fall) => (u, v) => { const dx = Math.max(Math.abs(u - 0.5) * W - w / 2, 0), dy = Math.max(Math.abs(v - 0.5) * Hh - h / 2, 0); return Math.exp(-Math.hypot(dx, dy) / fall); };
+  glow(r, 2.84, 1.9, glowTex('b-hb', halo(2.84, 1.9, 2.14, 1.3, 0.16)), '#ffae55', 1.7, BX, 0.87, BZ + 0.004);
+  const mat = K.G(bed); K.RB(mat, 1.66, 0.22, 1.94, 0.06, K.m('#f4f1ea', { r: 0.9 }), 0, 0.36, 1.15);
   R.add('b_mattress', 'mattress', mat, {}, { ctx: bed });
-  const sheetsG = K.G(bed); const sheetM = K.m('#bcd6f0', { r: 0.95 }).clone(); const sheet = K.B(sheetsG, 1.64, 0.02, 2.02, sheetM, 0, 0.59, 1.07);
-  const sheetCols = ['#bcd6f0', '#f2c6c2', '#cfe8c8', '#f3e1b5'];
+  const sheetsG = K.G(bed); const sheetM = K.m('#f2eee6', { r: 0.95 }).clone(); K.RB(sheetsG, 1.68, 0.025, 1.96, 0.01, sheetM, 0, 0.575, 1.15);
+  const sheetCols = ['#f2eee6', '#c8d4e2', '#dccbbb', '#bcc6b2'];
   R.add('b_sheets', 'sheets', sheetsG, { change: A.once('Change the sheets', (o, eng) => { o.ci = ((o.ci || 0) + 1) % sheetCols.length; sheetM.color.set(sheetCols[o.ci]); if (eng) { bob(eng, sheetsG, 0.08, 2); } }, { s: 'whoosh' }) }, { ctx: bed });
-  const pil = K.G(bed); const pm = K.m('#ffffff', { r: 0.95 });
-  const p1 = K.RB(pil, 0.62, 0.15, 0.4, 0.07, pm, -0.4, 0.6, 0.32), p2 = K.RB(pil, 0.62, 0.15, 0.4, 0.07, pm, 0.4, 0.6, 0.32);
+  // pillows: two white ones against the headboard, two navy velvet ones in front, a checked one in the middle
+  const pil = K.G(bed);
+  const pillow = (w, h, d, m, x, y, z, tilt) => { const p = K.G(pil, x, y, z); p.rotation.x = tilt; K.RB(p, w, h, d, Math.min(w, h, d) * 0.45, m, 0, 0, 0); return p; };
+  const p1 = pillow(0.8, 0.6, 0.17, whiteLinen, -0.42, 0.6, 0.24, -0.28), p2 = pillow(0.8, 0.6, 0.17, whiteLinen, 0.42, 0.6, 0.24, -0.28);
+  pillow(0.72, 0.5, 0.15, whiteLinen, -0.4, 0.6, 0.38, -0.34); pillow(0.72, 0.5, 0.15, whiteLinen, 0.4, 0.6, 0.38, -0.34);
+  pillow(0.6, 0.46, 0.14, navyVel, -0.34, 0.6, 0.52, -0.4); pillow(0.6, 0.46, 0.14, navyVel, 0.34, 0.6, 0.52, -0.4);
+  pillow(0.52, 0.34, 0.11, checkM, 0.0, 0.6, 0.64, -0.46);
+  flatten(pil, [p1]); K.merge(pil);
   R.add('b_pillow', 'pillow', pil, {}, { ctx: bed });
-  const com = K.G(bed, 0, 0, 0); const comM = K.m('#8f74c9', { r: 0.95 });
-  const comBody = K.RB(com, 1.7, 0.09, 1.45, 0.04, comM, 0, 0.6, 1.33);
-  const comLip = K.B(com, 1.72, 0.3, 0.06, comM, 0, 0.33, 2.07);
-  const blanket = K.G(bed); K.RB(blanket, 1.66, 0.09, 0.34, 0.04, K.m('#e5b55a', { r: 1 }), 0, 0.69, 1.82); R.add('b_blanket', 'blanket', blanket, {}, { ctx: bed });
-  // "make the bed": messy = comforter twisted and pulled aside
-  const messy = { x: 0.32, y: 0, z: 0.25, ry: 0.28 };
+  // the comforter hangs from the foot of the bed: made, it covers the bed; messy, it is pushed down to the foot
+  const FOOT = 2.17;
+  const com = K.G(bed, 0, 0, FOOT);
+  K.RB(com, 1.9, 0.07, 1.55, 0.03, quiltM, 0, 0.6, -0.775);
+  K.B(com, 1.9, 0.2, 0.045, quiltM, 0, 0.47, 0);   // short drapes: the mattress shows under the comforter
+  const drapes = [];
+  for (const sx of [-1, 1]) { const dg = K.G(com, sx * 0.955, 0.665, -0.775); K.B(dg, 0.04, 0.2, 1.55, quiltM, 0, -0.2, 0); drapes.push(dg); }
+  K.merge(com);
+  // the navy knit throw lies across the comforter and falls over the left side
+  const blanket = K.G(com);
+  K.B(blanket, 1.94, 0.028, 0.72, knitM, 0, 0.67, -0.46);
+  const throwHang = K.G(blanket, -0.985, 0.698, -0.46);
+  K.B(throwHang, 0.03, 0.4, 0.72, knitM, 0, -0.4, 0);
+  for (let i = 0; i < 20; i++) K.B(throwHang, 0.012, 0.07, 0.01, K.m('#1a2340', { r: 1 }), 0, -0.47, -0.345 + i * 0.036);
+  K.merge(throwHang, [], { vc: true }); K.merge(blanket);
+  R.add('b_blanket', 'blanket', blanket, {}, { ctx: bed });
+  const MESSY = 0.5;
   R.add('b_comforter', 'comforter', com, { make: { type: 'toggle', labels: ['Make the bed', 'Mess up the bed'], full: true,
-    apply(v, o, eng, opts) { snd(eng, opts, 'whoosh'); tw(eng, com.position, { x: v ? 0 : messy.x, z: v ? 0 : messy.z }, 600, opts); tw(eng, com.rotation, { y: v ? 0 : messy.ry }, 600, opts); tw(eng, p1.rotation, { z: v ? 0 : 0.3 }, 500, opts); } } }, { say: 'the comforter', ctx: bed });
-  com.position.set(messy.x, 0, messy.z); com.rotation.y = messy.ry; p1.rotation.z = 0.3;
-  // nightstand with drawer, lamp and alarm clock
-  const ns = K.G(r, 1.25, 0, -2.25);
-  const nsM = K.m('#8a6244', { r: 0.6 });
-  K.B(ns, 0.5, 0.55, 0.42, nsM, 0, 0, 0);
-  R.add('b_nightstand', 'nightstand', ns, {}, { say: 'the nightstand' });
-  const dr = K.G(ns, 0, 0.32, 0.215); K.B(dr, 0.44, 0.17, 0.02, K.m('#9b7152', { r: 0.5 }), 0, 0, 0); K.S(dr, 0.018, K.m('#d8c08a', { mt: 0.8, r: 0.3 }), 0, 0.085, 0.02);
+    apply(v, o, eng, opts) {
+      snd(eng, opts, 'whoosh');
+      tw(eng, com.scale, { z: v ? 1 : MESSY }, 600, opts); tw(eng, com.rotation, { y: v ? 0 : 0.06 }, 600, opts);
+      tw(eng, p1.rotation, { z: v ? 0 : 0.3 }, 500, opts);
+    } } }, { say: 'the comforter', ctx: bed });
+  byId('b_comforter').st.make = true;   // made, as in the picture (the morning mission starts with it messy)
+
+  // ---------------------------------------------------------------- nightstand: oak case, grey drawer, open shelf
+  const NSX = 1.0, NSL = -1.8;
+  const ns = K.G(r, NSX, 0, -2.25), nsR = K.G(ns);
+  K.B(nsR, 0.4, 0.05, 0.36, plinthM, 0, 0, -0.01);
+  K.B(nsR, 0.52, 0.03, 0.42, oakS, 0, 0.53, 0); K.B(nsR, 0.52, 0.025, 0.42, oakS, 0, 0.05, 0);
+  for (const sx of [-0.245, 0.245]) K.B(nsR, 0.03, 0.455, 0.42, oakS, sx, 0.075, 0);
+  K.B(nsR, 0.46, 0.455, 0.015, oakS, 0, 0.075, -0.2); K.B(nsR, 0.46, 0.015, 0.4, oakS, 0, 0.345, 0);
+  K.B(nsR, 0.455, 0.125, 0.02, greyFront, 0, 0.082, 0.2); K.B(nsR, 0.22, 0.012, 0.016, goldM, 0, 0.17, 0.217);
+  K.RB(nsR, 0.24, 0.035, 0.17, 0.006, K.m('#3d4a66', { r: 0.7 }), -0.06, 0.362, 0.0); K.RB(nsR, 0.21, 0.03, 0.15, 0.006, K.m('#c9b49a', { r: 0.7 }), -0.05, 0.397, 0.01);
+  K.merge(nsR);
+  const nsL = nsR.clone(); nsL.position.x = NSL - NSX; ns.add(nsL);
+  K.B(nsL, 0.455, 0.125, 0.02, greyFront, 0, 0.215, 0.2); K.B(nsL, 0.22, 0.012, 0.016, goldM, 0, 0.303, 0.217);
+  { // a small leafy plant in a grey pot at the front corner
+    const bush = K.G(nsL, 0.15, 0.56, 0.08); K.C(bush, 0.06, 0.05, 0.1, K.m('#a9a6a2', { r: 0.5 }), 0, 0, 0);
+    const bl = K.m('#4f8a3c', { r: 0.6 }), bl2 = K.m('#6aa84a', { r: 0.6 });
+    for (let i = 0; i < 26; i++) { const a = i * 2.4, rr = 0.02 + (i % 5) * 0.016; const lf = K.S(bush, 0.03, i % 2 ? bl : bl2, Math.cos(a) * rr, 0.12 + (i % 4) * 0.03, Math.sin(a) * rr, 1, 0.3, 0.7, 8); lf.rotation.set(rnd() - 0.5, a, rnd() * 0.6 - 0.3); }
+    K.merge(bush, [], { vc: true }); }
+  R.add('b_nightstand', 'nightstand', ns, {}, { say: 'the nightstand', focus: nsR, whole: nsR });
+  for (const x of [NSX, NSL]) glow(r, 0.8, 0.72, glowTex('b-nsfloor', halo(0.8, 0.72, 0.4, 0.34, 0.07)), '#ffae55', 1.0, x, 0.002, -2.26, -PI / 2);
+  const dr = K.G(ns, 0, 0.215, 0.2);
+  K.B(dr, 0.455, 0.125, 0.02, greyFront, 0, 0, 0); K.B(dr, 0.22, 0.012, 0.016, goldM, 0, 0.088, 0.017);
   // open-top tray, so the diary inside shows when the drawer slides out
-  K.B(dr, 0.4, 0.01, 0.36, nsM, 0, 0.02, -0.19); for (const sx of [-0.195, 0.195]) K.B(dr, 0.01, 0.12, 0.36, nsM, sx, 0.02, -0.19); K.B(dr, 0.4, 0.12, 0.01, nsM, 0, 0.02, -0.365);
+  const trM = K.m('#cdbba3', { r: 0.7 });
+  K.B(dr, 0.41, 0.01, 0.36, trM, 0, 0.012, -0.19); for (const sx of [-0.2, 0.2]) K.B(dr, 0.01, 0.1, 0.36, trM, sx, 0.012, -0.19); K.B(dr, 0.41, 0.1, 0.01, trM, 0, 0.012, -0.365);
   K.merge(dr, [], { vc: true, rm: true });
   R.add('b_drawer', 'drawer', dr, { open: A.slide(dr, 'z', 0.28) });
-  const lamp = K.G(ns, -0.08, 0.55, 0.02);
-  K.C(lamp, 0.07, 0.09, 0.04, K.m('#d9c7a8', { r: 0.4 }), 0, 0, 0); K.C(lamp, 0.012, 0.012, 0.28, K.m('#b89a6a', { mt: 0.8, r: 0.3 }), 0, 0.04, 0);
-  const shadeM = K.m('#fff3dc', { e: '#ffcf87', ei: 0, r: 0.9, side: true }); K.C(lamp, 0.09, 0.15, 0.18, shadeM, 0, 0.27, 0, 20, true);
-  const lampL = lampPoint(K, lamp, 0, 0.32, 0, '#ffc98a', 5);
-  R.add('b_lamp', 'lamp', lamp, { on: A.power(v => { lampL.intensity = v ? 3.2 : 0; shadeM.emissiveIntensity = v ? 0.9 : 0; }) }, { say: 'the bedside lamp' });
-  const clk = K.G(ns, 0.14, 0.55, 0.04, -0.3);
-  K.RB(clk, 0.16, 0.09, 0.07, 0.015, K.m('#2c2c34', { r: 0.4 }), 0, 0, 0);
-  const disp = screenTex(K, 'clock', 128, 64, (g, w, h, txt, on) => { g.fillStyle = '#0b0b0f'; g.fillRect(0, 0, w, h); g.fillStyle = on ? '#ff4d4d' : '#ff7a5c'; g.font = 'bold 40px monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, w / 2, h / 2 + 2); });
-  const dispMesh = K.P(clk, 0.13, 0.06, K.m('#ffffff', { basic: true, map: disp.tex, tm: false }), 0, 0.045, 0.0355);
-  let ringing = false, alarmTime = '';
-  const showTime = () => { const d = new Date(); disp.draw(alarmTime && !ringing ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, ringing); };
+  // the bedside lamp: polished gold column, white drum shade
+  const lamp = K.G(ns, -0.08, 0.56, -0.04), lampR = K.G(lamp);
+  K.C(lampR, 0.085, 0.09, 0.022, goldM, 0, 0, 0); K.C(lampR, 0.058, 0.058, 0.34, goldM, 0, 0.022, 0, 28); K.C(lampR, 0.01, 0.01, 0.06, goldM, 0, 0.36, 0);
+  const shadeM = K.m('#fbf6ec', { e: '#ffcf87', ei: 0, r: 0.9, side: true }); K.C(lampR, 0.165, 0.18, 0.25, shadeM, 0, 0.35, 0, 36, true);
+  K.merge(lampR);
+  const lampTwin = lampR.clone(); lampTwin.position.x = NSL - NSX + 0.1; lamp.add(lampTwin);
+  const lampL = lampPoint(K, lampR, 0, 0.45, 0, '#ffc98a', 5), lampL2 = lampPoint(K, lampTwin, 0, 0.45, 0, '#ffc98a', 5);
+  R.add('b_lamp', 'lamp', lamp, { on: A.power(v => { lampL.intensity = v ? 3.2 : 0; lampL2.intensity = v ? 2.6 : 0; shadeM.emissiveIntensity = v ? 0.9 : 0; mirrorDirty(); }) }, { say: 'the bedside lamp', focus: lampR, whole: lampR });
+  // alarm clock
+  const clk = K.G(ns, 0.14, 0.56, 0.06, -0.3);
+  K.RB(clk, 0.16, 0.09, 0.07, 0.015, K.m('#2c2a28', { r: 0.4 }), 0, 0, 0);
+  const disp = screenTex(K, 'clock', 128, 64, (g, w, h, txt, on) => { g.fillStyle = '#0b0b0f'; g.fillRect(0, 0, w, h); g.fillStyle = on ? '#ff4d4d' : '#ffb27a'; g.font = 'bold 40px monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, w / 2, h / 2 + 2); });
+  K.P(clk, 0.13, 0.06, K.m('#ffffff', { basic: true, map: disp.tex, tm: false }), 0, 0.045, 0.0355);
+  let ringing = false;
+  const showTime = () => { const d = new Date(); disp.draw(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, ringing); };
   showTime();
   let ringT = 0;
   R.add('b_clock', 'alarm-clock', clk, {
     alarm: { type: 'toggle', labels: ['Let it ring', 'Turn off the alarm'], full: true, apply(v, o, eng, opts) { ringing = v; showTime(); } },
-    set: A.once('Set the alarm', (o, eng) => { alarmTime = '07:00'; disp.draw('07:00', false); setTimeout(showTime, 1800); if (eng) bob(eng, clk, 0.02, 2); }, { s: 'beep' }),
+    set: A.once('Set the alarm', (o, eng) => { disp.draw('07:00', false); setTimeout(showTime, 1800); if (eng) bob(eng, clk, 0.02, 2); }, { s: 'beep' }),
     snooze: A.once('Hit snooze', (o, eng) => { if (eng) eng.act('b_clock', 'alarm', false); }, { s: 'click', needs: o => o.st.alarm, needsMsg: 'not-ringing' }),
   }, { say: 'the alarm clock' });
   R.tick((dt, t) => { if (ringing) { ringT += dt; clk.rotation.z = Math.sin(t * 40) * 0.06; if (ringT > 0.9) { ringT = 0; sound.one('alarm'); } } else clk.rotation.z = 0; if (Math.floor(t) % 20 === 0 && !ringing && t % 1 < dt) showTime(); });
-  // slippers
-  const sl = K.G(r, 0.72, 0.016, 0.02, -0.35); const slM = K.m('#d98ca0', { r: 1 }); // on the rug at the foot of the bed, clear of the messy comforter
-  for (const sx of [-0.07, 0.07]) { K.RB(sl, 0.1, 0.05, 0.26, 0.025, slM, sx, 0, 0); K.RB(sl, 0.1, 0.05, 0.12, 0.025, K.m('#f4d9e0', { r: 1 }), sx, 0.03, -0.06); }
-  K.merge(sl);
-  R.add('b_slippers', 'slippers', sl, { take: A.take(sl, new THREE.Vector3(0.55, 0, 0.6), { labels: ['Put on your slippers', 'Take off your slippers'], full: true, hide: true }) }, { say: 'your slippers' });
-  // rug
-  const rug = K.G(r, 0, 0.004, 0.15); K.B(rug, 2, 0.012, 1.3, K.m('#ffffff', { map: K.tex.rug('#c9b6e4', '#6d55a8', '#f4e6c8'), r: 1 }), 0, 0, 0);
+  // glasses and watch on the nightstand; the diary in its drawer
+  const gls = K.G(ns, -0.12, 0.563, 0.16, 0.25); const glsM = K.m('#2a2a2e', { r: 0.35 });
+  for (const s of [-1, 1]) K.T(gls, 0.024, 0.004, glsM, s * 0.031, 0.004, 0, PI * 2, PI / 2, 0);
+  K.B(gls, 0.016, 0.004, 0.004, glsM, 0, 0.004, 0); K.B(gls, 0.004, 0.004, 0.1, glsM, -0.056, 0.004, -0.05); K.B(gls, 0.004, 0.004, 0.1, glsM, 0.056, 0.004, -0.05);
+  K.merge(gls);
+  R.add('b_glasses', 'glasses', gls, { take: A.take(gls, V3(-0.11, 1.05, 0.9), { labels: ['Put on your glasses', 'Take off your glasses'], full: true, hide: true }) }, { say: 'the glasses' });
+  const wat = K.G(ns, 0.13, 0.563, 0.16, -0.4);
+  K.B(wat, 0.022, 0.005, 0.13, K.m('#6b4a33', { r: 0.7 }), 0, 0, 0); K.C(wat, 0.021, 0.021, 0.01, goldM, 0, 0.004, 0); K.C(wat, 0.017, 0.017, 0.002, K.m('#f7f7f2', { r: 0.3 }), 0, 0.014, 0);
+  R.add('b_watch', 'watch', wat, { take: A.take(wat, V3(0.12, 1.0, 0.9), { labels: ['Put on your watch', 'Take off your watch'], full: true, hide: true }) }, { say: 'the watch' });
+  const dia = K.G(dr, 0.02, 0.022, -0.15, 0.15);
+  K.RB(dia, 0.14, 0.03, 0.19, 0.01, K.m('#b5432f', { r: 0.6 }), 0, 0, 0); K.B(dia, 0.02, 0.032, 0.192, K.m('#e7c45a', { mt: 0.6 }), 0.05, 0, 0);
+  R.add('b_diary', 'diary', dia, { take: A.take(dia, V3(0.02, 0.55, 0.35), { labels: ['Take out your diary', 'Put your diary back'], full: true, hide: true, needs: isOpen('b_drawer'), needsMsg: 'closed' }) }, { say: 'the diary' });
+
+  // ---------------------------------------------------------------- on the bed: teddy bear and sleep mask
+  const ted = K.G(bed, -0.62, 0.59, 0.5, 0.25); const tedM = K.m('#b07a4a', { r: 1 }), tedL = K.m('#e3c29b', { r: 1 }), eyeM = K.m('#1d1d1f', { r: 0.3 });
+  K.S(ted, 0.085, tedM, 0, 0.1, 0, 1, 1.15, 0.85); K.S(ted, 0.07, tedM, 0, 0.25, 0.01);
+  K.S(ted, 0.026, tedM, -0.05, 0.31, 0); K.S(ted, 0.026, tedM, 0.05, 0.31, 0);
+  K.S(ted, 0.03, tedL, 0, 0.23, 0.06, 1, 0.8, 0.8); K.S(ted, 0.05, tedL, 0, 0.1, 0.055, 1, 1.1, 0.4);
+  K.S(ted, 0.008, eyeM, -0.025, 0.27, 0.06); K.S(ted, 0.008, eyeM, 0.025, 0.27, 0.06); K.S(ted, 0.01, eyeM, 0, 0.245, 0.085);
+  for (const s of [-1, 1]) { K.S(ted, 0.035, tedM, s * 0.09, 0.13, 0.02, 0.8, 1.4, 0.8); K.S(ted, 0.04, tedM, s * 0.05, 0.02, 0.07, 0.9, 0.8, 1.3); }
+  K.merge(ted, [], { vc: true });
+  R.add('b_teddy', 'teddy-bear', ted, { hug: A.once('Hug the teddy bear', (o, eng) => bob(eng, ted, 0.07, 2), { s: 'pop' }) }, { say: 'the teddy bear' });
+  const mask = K.G(bed, 0.7, 0.602, 0.55, -0.2);
+  K.RB(mask, 0.2, 0.022, 0.08, 0.01, K.m('#2f3a63', { r: 0.9 }), 0, 0, 0); K.B(mask, 0.3, 0.006, 0.012, K.m('#1f2747'), 0, 0.004, -0.03);
+  K.merge(mask);
+  R.add('b_mask', 'sleep-mask', mask, { take: A.take(mask, V3(0.6, 1.1, 1.3), { labels: ['Put on your sleep mask', 'Take off your sleep mask'], full: true, hide: true }) }, { say: 'the sleep mask' });
+
+  // ---------------------------------------------------------------- floor: shag rug, slippers, tufted bench, toy car
+  const rug = K.G(r, BX, 0.003, -0.55); K.RB(rug, 3.3, 0.03, 2.7, 0.012, K.m('#ffffff', { map: shagTex, r: 1 }), 0, 0, 0);
   R.add('b_rug', 'rug', rug);
-  // dresser (left wall) with 3 drawers; pajamas in the top one; mirror above
-  const ds = K.G(r, -2.25, 0, 1.0, Math.PI / 2); const dsM = K.m('#ece6dc', { r: 0.5 });
-  K.B(ds, 1.2, 0.86, 0.48, dsM, 0, 0, 0); R.add('b_dresser', 'dresser', ds, {}, { say: 'the dresser' });
+  const sl = K.G(r, 0.82, 0.034, -1.05, -0.55); const slM = K.m('#d9b9a8', { r: 1 });
+  for (const sx of [-0.07, 0.07]) { K.RB(sl, 0.1, 0.05, 0.26, 0.025, slM, sx, 0, 0); K.RB(sl, 0.1, 0.05, 0.12, 0.025, K.m('#f1e4da', { r: 1 }), sx, 0.03, -0.06); }
+  K.merge(sl);
+  R.add('b_slippers', 'slippers', sl, { take: A.take(sl, V3(0.75, 0, -0.3), { labels: ['Put on your slippers', 'Take off your slippers'], full: true, hide: true }) }, { say: 'your slippers' });
+  // the bench at the foot of the bed (furniture only), a navy throw over one end
+  const bench = K.G(r, BX, 0, -0.04);
+  for (const [lx, lz] of [[-0.62, -0.17], [0.62, -0.17], [-0.62, 0.17], [0.62, 0.17]]) K.B(bench, 0.045, 0.09, 0.045, oakS, lx, 0.03, lz);
+  K.RB(bench, 1.36, 0.27, 0.44, 0.04, benchM, 0, 0.11, 0);
+  const tuftM = K.m('#ffffff', { map: K.canvasTex('b-tuft', 512, 166, (g, w, h) => {
+    g.fillStyle = '#c3b19b'; g.fillRect(0, 0, w, h);
+    const P = w / 7, Q = h / 2;
+    for (let i = -1; i <= 8; i++) for (let j = -1; j <= 3; j++) for (const [ox, oy] of [[0, 0], [P / 2, Q / 2]]) {
+      const cx = i * P + ox, cy = j * Q + oy, gr = g.createRadialGradient(cx - 6, cy - 8, 3, cx, cy, P * 0.62);
+      gr.addColorStop(0, '#ddcdb8'); gr.addColorStop(0.7, '#c6b49d'); gr.addColorStop(1, '#a8957d');
+      g.fillStyle = gr; g.beginPath(); g.moveTo(cx, cy - Q / 2); g.lineTo(cx + P / 2, cy); g.lineTo(cx, cy + Q / 2); g.lineTo(cx - P / 2, cy); g.closePath(); g.fill();
+    }
+    g.fillStyle = '#7d6b57'; for (let i = 0; i <= 7; i++) for (let j = 0; j <= 2; j++) { g.beginPath(); g.arc(i * P + (j % 2 ? P / 2 : 0), j * Q / 2 * 2 - (j % 2 ? Q / 2 : 0), 4, 0, PI * 2); g.fill(); }
+  }), r: 0.95 });
+  K.RB(bench, 1.36, 0.09, 0.44, 0.04, tuftM, 0, 0.35, 0);
+  K.B(bench, 0.44, 0.02, 0.47, knitM, 0.42, 0.425, 0); K.B(bench, 0.44, 0.26, 0.02, knitM, 0.42, 0.17, 0.235);
+  K.merge(bench);
+  const car = K.G(r, 0.2, 0.033, 0.5, 0.4); const carM = K.m('#e0463a', { r: 0.35 }), tyreM = K.m('#222', { r: 0.8 });
+  K.RB(car, 0.2, 0.055, 0.09, 0.02, carM, 0, 0.018, 0); K.RB(car, 0.1, 0.045, 0.08, 0.015, carM, -0.015, 0.07, 0);
+  K.B(car, 0.08, 0.03, 0.082, K.m('#bfe3ff', { r: 0.1 }), -0.015, 0.078, 0);
+  for (const [wx, wz] of [[-0.06, -0.047], [0.06, -0.047], [-0.06, 0.047], [0.06, 0.047]]) { const w = K.C(car, 0.024, 0.024, 0.016, tyreM, 0, 0, 0); w.rotation.x = PI / 2; w.position.set(wx, 0.024, wz); }
+  K.merge(car, [], { vc: true });
+  const carHome = car.position.clone();
+  R.add('b_toycar', 'toy-car', car, { push: A.once('Push the toy car', (o, eng) => { if (!eng) return; const dx = Math.cos(0.4) * 0.7, dz = -Math.sin(0.4) * 0.7; eng.tween(car.position, { x: carHome.x + dx, z: carHome.z + dz }, 700, () => eng.tween(car.position, { x: carHome.x, z: carHome.z }, 900)); }, { s: 'whoosh' }) }, { say: 'the toy car' });
+
+  // ---------------------------------------------------------------- left of the bed: toy chest, floating shelf
+  const tc = K.G(r, -3.06, 0, 1.45, PI / 2); const tcFront = K.m('#8b8782', { r: 0.45 });
+  K.B(tc, 0.8, 0.04, 0.44, oakS, 0, 0.04, 0); K.B(tc, 0.8, 0.42, 0.03, oakS, 0, 0, -0.205); K.B(tc, 0.8, 0.42, 0.03, tcFront, 0, 0, 0.205); K.B(tc, 0.03, 0.42, 0.44, oakS, -0.385, 0, 0); K.B(tc, 0.03, 0.42, 0.44, oakS, 0.385, 0, 0);
+  K.B(tc, 0.26, 0.012, 0.014, goldM, 0, 0.3, 0.226);
+  const toyCols = ['#e0463a', '#3d8b5a', '#2f6db5', '#f2c14e', '#6b4aa0'];
+  for (let i = 0; i < 5; i++) K.B(tc, 0.1, 0.1, 0.1, K.m(toyCols[i], { r: 0.5 }), -0.27 + i * 0.13, 0.26 + (i % 2) * 0.04, -0.05 + (i % 3) * 0.05).rotation.y = i * 0.5;
+  K.S(tc, 0.08, K.m('#ff8fa3', { r: 0.4 }), 0.18, 0.36, 0.06);
+  K.merge(tc, [], { vc: true });
+  const tcLid = K.G(tc, 0, 0.42, -0.22); K.RB(tcLid, 0.82, 0.045, 0.46, 0.012, oakS, 0, 0, 0.225);
+  R.add('b_toychest', 'toy-chest', tc, { open: A.hinge(tcLid, 'x', -1.35, { s: 'door', sc: 'doorClose', ms: 700 }) }, { say: 'the toy chest', focus: tcLid });
+  const sh = K.G(r, -2.6, 1.75, -2.4); K.B(sh, 1.0, 0.04, 0.2, oakLong, 0, 0, 0);
+  led(sh, 0.94, 0.005, 0.01, 0, -0.004, -0.06);
+  K.merge(sh);
+  R.add('b_shelf', 'shelf', sh, {}, { say: 'the shelf' });
+  glow(r, 1.2, 0.6, glowTex('b-shelf', down(4.5, 0.12)), '#ffae55', 1.0, -2.6, 1.75 - 0.3, BZ + 0.005);
+  // shelf decor: a few books, a brass ball, a trailing plant
+  const deco = K.G(sh, 0, 0.04, 0);
+  books(K, deco, 0.36, 0, -0.01, 7, 0.2, 0, ['#f1ede6', '#2b2b2b', '#cfc6b8', '#ffffff', '#8c857c', '#e6dccd', '#3a3633']);
+  for (let i = 0; i < 4; i++) K.T(deco, 0.05, 0.004, goldM, 0.0, 0.052, 0, PI * 2, i < 2 ? PI / 2 : 0, i * PI / 4 + (i < 2 ? 0 : PI / 8));
+  const pot = K.G(deco, -0.4, 0, 0); K.C(pot, 0.055, 0.045, 0.09, K.m('#e9e4dc', { r: 0.5 }), 0, 0, 0);
+  const leafM = K.m('#4f8a3c', { r: 0.6 }), leafM2 = K.m('#6aa84a', { r: 0.6 });
+  for (let i = 0; i < 22; i++) { const a = i * 2.4, rr = 0.02 + (i % 4) * 0.022; const lf = K.S(pot, 0.03, i % 2 ? leafM : leafM2, Math.cos(a) * rr, 0.1 + (i % 3) * 0.025, Math.sin(a) * rr * 0.8, 1, 0.25, 0.8, 9); lf.rotation.set(rnd() - 0.5, a, rnd() - 0.5); }
+  for (const [vx, vz, n] of [[-0.1, 0.1, 15], [-0.05, 0.12, 21], [0.0, 0.125, 13], [0.05, 0.12, 18], [0.09, 0.1, 11], [-0.13, 0.06, 9], [0.12, 0.07, 7]]) for (let k = 0; k < n; k++) {
+    const lf = K.S(pot, 0.03, k % 2 ? leafM : leafM2, vx + Math.sin(k * 1.3 + vx * 40) * 0.035, 0.05 - k * 0.04, vz + 0.015 * Math.sin(k * 2.1), 1, 0.25, 0.8, 9);
+    lf.rotation.set(1.1 + rnd() * 0.5, k * 1.1, rnd() - 0.5);
+  }
+  K.merge(pot, [], { vc: true }); K.merge(deco, [], { vc: true, rm: true });
+  const pig = K.G(sh, -0.17, 0.04, 0.02, 0.35); const pigM = K.m('#f4a6b8', { r: 0.45 });
+  K.S(pig, 0.075, pigM, 0, 0.08, 0, 1.3, 1, 1); const sn = K.C(pig, 0.025, 0.025, 0.025, pigM, 0, 0, 0); sn.rotation.z = PI / 2; sn.position.set(0.1, 0.08, 0);
+  for (const [lx, lz] of [[-0.05, -0.035], [0.05, -0.035], [-0.05, 0.035], [0.05, 0.035]]) K.C(pig, 0.014, 0.014, 0.03, pigM, lx, 0, lz);
+  K.S(pig, 0.02, pigM, 0.05, 0.15, -0.035, 1, 1.2, 0.5); K.S(pig, 0.02, pigM, 0.05, 0.15, 0.035, 1, 1.2, 0.5);
+  K.B(pig, 0.035, 0.004, 0.008, K.m('#3a3a3a'), 0, 0.155, 0);
+  K.merge(pig, [], { vc: true });
+  R.add('b_piggy', 'piggy-bank', pig, { coin: A.once('Put a coin in the piggy bank', (o, eng) => { if (!eng) return; const c = K.C(pig, 0.016, 0.016, 0.004, K.m('#e7c45a', { mt: 0.9, r: 0.3 }), 0, 0.32, 0); c.rotation.x = PI / 2; eng.tween(c.position, { y: 0.15 }, 380, () => { c.removeFromParent(); bob(eng, pig, 0.02, 1); }); }, { s: 'coin' }) }, { say: 'the piggy bank' });
+  const sb = K.G(sh, 0.14, 0.04, 0.0, -0.2);
+  K.B(sb, 0.22, 0.025, 0.16, K.m('#fbf6ea', { r: 0.9 }), 0, 0, 0);
+  const sbCov = K.G(sb, -0.11, 0.025, 0); K.B(sbCov, 0.225, 0.006, 0.165, K.m('#2f9e8f', { r: 0.6 }), 0.1125, 0, 0); K.S(sbCov, 0.03, K.m('#f2c14e', { r: 0.5 }), 0.12, 0.006, 0, 1, 0.15, 1);
+  R.add('b_storybook', 'storybook', sb, { open: A.hinge(sbCov, 'z', 3.0, { labels: ['Open the storybook', 'Close the storybook'], s: 'whoosh', sc: 'whoosh' }) }, { say: 'the storybook' });
+  // outlet with a night-light plugged in, left of the bed
+  R.outlet(-RW + 0.01, 0.24, -1.9, PI / 2, { id: 'b_outlet' });
+  const nl = K.G(r, -RW + 0.025, 0.33, -1.9, PI / 2);
+  K.RB(nl, 0.06, 0.07, 0.025, 0.01, K.m('#f7f4ee', { r: 0.4 }), 0, -0.035, 0);
+  const nlM = K.m('#fff1c4', { e: '#ffd77a', ei: 0, r: 0.3 }); K.S(nl, 0.03, nlM, 0, 0.0, 0.016, 1, 1, 0.55);
+  R.add('b_nightlight', 'night-light', nl, { on: A.power(v => { nlM.emissiveIntensity = v ? 1.6 : 0; }) }, { say: 'the night-light' });
+
+  // ---------------------------------------------------------------- the poster over the bed: an abstract print in three frames
+  const disc = (g, x, y, rr, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, rr, 0, PI * 2); g.fill(); };
+  const arts = [
+    (g, w, h) => { disc(g, w * 0.62, h * 0.3, 46, '#bdb2a3'); disc(g, w * 0.28, h * 0.78, 58, '#1f1e1c'); disc(g, w * 0.92, h * 0.86, 34, '#8f8a84'); },
+    (g, w, h) => { disc(g, w * 0.2, h * 0.18, 52, '#cfc4b4'); g.fillStyle = '#2a2826'; g.beginPath(); g.moveTo(0, h * 0.62); g.quadraticCurveTo(w * 0.6, h * 0.38, w, h * 0.7); g.lineTo(w, h); g.lineTo(0, h); g.fill(); disc(g, w * 0.72, h * 0.5, 22, '#9b958d'); },
+    (g, w, h) => { disc(g, w * 0.85, h * 0.25, 50, '#26231f'); g.fillStyle = '#b6ab9c'; g.beginPath(); g.moveTo(0, h); g.quadraticCurveTo(w * 0.15, h * 0.35, w * 0.75, h * 0.55); g.lineTo(w * 0.5, h); g.fill(); disc(g, w * 0.3, h * 0.3, 18, '#5e5953'); },
+  ];
+  const po = K.G(r, BX, 1.66, BZ + 0.005), matM = K.m('#f7f3ec', { r: 0.8 });
+  arts.forEach((draw, i) => {
+    const x = (i - 1) * 0.64;
+    K.B(po, 0.56, 0.8, 0.025, blackM, x, 0, 0.0125);
+    K.P(po, 0.53, 0.77, matM, x, 0.4, 0.0255);
+    K.P(po, 0.45, 0.68, K.m('#ffffff', { map: K.canvasTex('b-print' + i, 112, 168, (g, w, h) => { g.fillStyle = '#e8dccb'; g.fillRect(0, 0, w, h); draw(g, w, h); }), r: 0.8 }), x, 0.4, 0.026);
+  });
+  K.merge(po);
+  R.add('b_poster', 'poster', po, {}, { say: 'the poster' });
+
+  // ---------------------------------------------------------------- dresser (left wall): grey drawers in an oak frame, backlit mirror
+  const DSZ = -0.75;
+  const ds = K.G(r, RW - 0.25, 0, DSZ, -PI / 2);
+  K.B(ds, 1.14, 0.06, 0.42, plinthM, 0, 0, -0.02);
+  K.B(ds, 1.24, 0.035, 0.5, oakLong, 0, 0.825, 0); K.B(ds, 1.24, 0.03, 0.5, oakLong, 0, 0.06, 0);
+  for (const sx of [-0.605, 0.605]) K.B(ds, 0.03, 0.735, 0.5, oakS, sx, 0.09, 0);
+  K.B(ds, 1.18, 0.735, 0.015, oakS, 0, 0.09, -0.24);
+  K.merge(ds);
+  R.add('b_dresser', 'dresser', ds, {}, { say: 'the dresser' });
+  glow(r, 0.85, 1.6, glowTex('b-dsfloor', halo(0.85, 1.6, 0.45, 1.16, 0.08)), '#ffae55', 1.0, RW - 0.26, 0.002, DSZ, -PI / 2);
   const drawers = [];
-  for (let i = 0; i < 3; i++) {
-    const dg = K.G(ds, 0, 0.08 + i * 0.26, 0.245);
-    K.B(dg, 1.12, 0.23, 0.02, K.m('#f6f2ea', { r: 0.45 }), 0, 0, 0);
+  K.B(ds, 1.17, 0.172, 0.02, greyFront, 0, 0.095, 0.24); K.B(ds, 0.34, 0.013, 0.016, goldM, 0, 0.235, 0.258);
+  for (let i = 1; i < 4; i++) {
+    const dg = K.G(ds, 0, 0.095 + i * 0.1825, 0.24);
+    K.B(dg, 1.17, 0.172, 0.02, greyFront, 0, 0, 0);
     // an open-top tray behind the front (bottom, sides, back), so what is inside shows when it slides out
-    const trM = K.m('#e4dccf', { r: 0.6 });
     K.B(dg, 1.06, 0.012, 0.4, trM, 0, 0.012, -0.21);
-    for (const sx of [-0.524, 0.524]) K.B(dg, 0.012, 0.17, 0.4, trM, sx, 0.012, -0.21);
-    K.B(dg, 1.06, 0.17, 0.012, trM, 0, 0.012, -0.404);
-    K.B(dg, 0.2, 0.025, 0.03, K.m('#b9a27a', { mt: 0.8, r: 0.3 }), 0, 0.11, 0.02);
+    for (const sx of [-0.524, 0.524]) K.B(dg, 0.012, 0.125, 0.4, trM, sx, 0.012, -0.21);
+    K.B(dg, 1.06, 0.125, 0.012, trM, 0, 0.012, -0.404);
+    K.B(dg, 0.34, 0.013, 0.016, goldM, 0, 0.14, 0.018);
     K.merge(dg, [], { vc: true, rm: true });
     drawers.push(dg);
   }
@@ -636,194 +975,235 @@ function bedroom(K, R) {
   R.add('b_drawer0', 'drawer', drawers[0], { open: A.slide(drawers[0], 'z', 0.3) });
   R.add('b_drawer1', 'drawer', drawers[1], { open: A.slide(drawers[1], 'z', 0.3) });
   R.add('b_drawer2', 'drawer', drawers[2], { open: A.slide(drawers[2], 'z', 0.32) }, { say: 'the top drawer' });
-  R.add('b_pajamas', 'pajamas', pj, { take: A.take(pj, new THREE.Vector3(-0.15, 0.95, 0.6), { labels: ['Take out your pajamas', 'Put them back'], full: true, hide: true, needs: () => R.objects.find(o => o.id === 'b_drawer2').st.open, needsMsg: 'closed' }) }, { say: 'your pajamas' });
-  const mir = K.G(r, -2.47, 1.05, 1.0, Math.PI / 2);
-  K.B(mir, 0.82, 1.02, 0.03, K.m('#c9b08a', { r: 0.4, mt: 0.5 }), 0, 0, 0);
-  K.P(mir, 0.74, 0.94, K.m('#dfe9f2', { r: 0.12, mt: 0.55 }), 0, 0.51, 0.017);
-  R.add('b_mirror', 'mirror', mir);
-  // closet (right wall), two doors, hangers inside
-  const cl = K.G(r, 2.18, 0, 0.55, -Math.PI / 2);
-  const clM = K.m('#f1ece4', { r: 0.5 });
-  K.B(cl, 1.5, 2.3, 0.02, clM, 0, 0, -0.29); K.B(cl, 0.03, 2.3, 0.6, clM, -0.75, 0, 0); K.B(cl, 0.03, 2.3, 0.6, clM, 0.75, 0, 0); K.B(cl, 1.5, 0.03, 0.6, clM, 0, 2.27, 0); K.B(cl, 1.5, 0.03, 0.6, clM, 0, 0, 0);
-  K.C(cl, 0.012, 0.012, 1.44, K.m('#b8bcc2', { mt: 0.9, r: 0.3 }), 0, 1.82, 0).rotation.z = Math.PI / 2;
-  cl.children[cl.children.length - 1].position.set(0, 1.82, 0);
-  const shirtCols = ['#e07a5f', '#3d5a80', '#f2cc8f', '#81b29a', '#ffffff'];
-  const hangers = K.G(cl);
-  for (let i = 0; i < 5; i++) {
-    const hx = -0.55 + i * 0.27; const hg = K.G(hangers, hx, 1.82, 0);
-    T(K, hg, 0.025, 0.005, K.m('#c9a76b', { r: 0.4 }), 0, 0.02, 0, Math.PI * 1.4, 0, Math.PI / 2);
-    K.B(hg, 0.012, 0.012, 0.4, K.m('#c9a76b'), 0, -0.07, 0);
-    K.RB(hg, 0.07, 0.62, 0.42, 0.03, K.m(shirtCols[i], { r: 0.95 }), 0, -0.72, 0);
-    K.merge(hg, [], { vc: true });
+  R.add('b_pajamas', 'pajamas', pj, { take: A.take(pj, V3(-0.15, 0.95, 0.6), { labels: ['Take out your pajamas', 'Put them back'], full: true, hide: true, needs: isOpen('b_drawer2'), needsMsg: 'closed' }) }, { say: 'your pajamas' });
+  // the mirror: frameless, an LED strip behind it lights the wall around it
+  const MW = 1.16, MH = 0.86;
+  const mir = K.G(r, RW - 0.015, 1.12, DSZ, -PI / 2);
+  K.B(mir, MW - 0.06, MH - 0.06, 0.02, K.m('#2a2826', { r: 0.6 }), 0, 0.03, -0.004);
+  const hiQ = !K.low && R.env.quality === 'high' && !R.env.thumbs && THREE.Reflector;
+  let mirror;
+  if (hiQ) {
+    // a real reflection (one more render of the room per frame): only on high quality
+    mirror = new THREE.Reflector(new THREE.PlaneGeometry(MW, MH), { textureWidth: 900, textureHeight: 668, color: 0xb9bcbc, clipBias: 0.003 });
+    const orig = mirror.onBeforeRender.bind(mirror);
+    mirror.onBeforeRender = (rr, s, c) => { if (s.overrideMaterial) return; orig(rr, s, c); };   // not again for the ambient-occlusion pass
+    const kd = K.dispose; K.dispose = () => { kd(); mirror.dispose(); };
+  } else {
+    // no live reflection (lower qualities, review pictures): a painted mirror, warm grey glass with two soft streaks
+    const mirTex = K.canvasTex('b-mirror', 200, 148, (g, w, h) => {
+      const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#d8d4cd'); gr.addColorStop(1, '#a8a39b'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(255,255,255,0.3)'; for (const [x0, ww] of [[0.14, 0.16], [0.4, 0.06]]) { g.beginPath(); g.moveTo(w * x0, h); g.lineTo(w * (x0 + ww), h); g.lineTo(w * (x0 + ww + 0.32), 0); g.lineTo(w * (x0 + 0.32), 0); g.closePath(); g.fill(); }
+    });
+    mirror = new THREE.Mesh(new THREE.PlaneGeometry(MW, MH), K.m('#ffffff', { map: mirTex, r: 0.15 }));
   }
-  R.add('b_hanger', 'hanger', hangers);
-  const dl = doorLeaf(K, cl, 0.74, 2.24, '#f7f3ec', -0.74, 0.3, 1, '#b9a27a');
-  const dr2 = doorLeaf(K, cl, 0.74, 2.24, '#f7f3ec', 0.74, 0.3, -1, '#b9a27a');
-  dl.leaf.position.y = 0.02 + 1.12; dr2.leaf.position.y = 0.02 + 1.12;
-  const clDoors = K.G(cl); clDoors.add(dl.pivot); clDoors.add(dr2.pivot);
-  K.merge(cl);
-  R.add('b_closet', 'closet', cl, { open: { type: 'toggle', labels: ['Open', 'Close'], apply(v, o, eng, opts) { snd(eng, opts, v ? 'door' : 'doorClose'); tw(eng, dl.pivot.rotation, { y: v ? -1.7 : 0 }, 650, opts); tw(eng, dr2.pivot.rotation, { y: v ? 1.7 : 0 }, 650, opts); } } }, { say: 'the closet' });
-  // curtains over the window (left wall)
-  const cur = K.G(r, -2.4, 0, -0.95, Math.PI / 2); const curM = K.m('#5e4b8b', { r: 1, side: true });
-  const cL = K.G(cur, -0.62, 0, 0), cR = K.G(cur, 0.62, 0, 0);
-  for (const [cg, dir] of [[cL, 1], [cR, -1]]) for (let i = 0; i < 4; i++) K.B(cg, 0.16, 1.9, 0.04 + (i % 2) * 0.02, curM, dir * (i * 0.15 + 0.08), 0.55, (i % 2) * 0.02);
-  K.merge(cL); K.merge(cR);
-  K.C(cur, 0.015, 0.015, 1.9, K.m('#b9a27a', { mt: 0.8 }), 0, 2.45, 0).rotation.z = Math.PI / 2; cur.children[cur.children.length - 1].position.set(0, 2.47, 0);
-  R.add('b_curtains', 'curtains', cur, { open: { type: 'toggle', labels: ['Open', 'Close'], apply(v, o, eng, opts) { snd(eng, opts, 'whoosh'); tw(eng, cL.scale, { x: v ? 1 : 1.55 }, 700, opts); tw(eng, cR.scale, { x: v ? 1 : 1.55 }, 700, opts); } } }, { say: 'the curtains' });
-  R.objects.find(o => o.id === 'b_curtains').st.open = true;
-  // ceiling fan with light kit
-  const fan = K.G(r, 0, 2.7, 0.2);
-  K.C(fan, 0.02, 0.02, 0.3, K.m('#c8c3ba', { mt: 0.6, r: 0.4 }), 0, -0.3, 0);
-  K.C(fan, 0.13, 0.13, 0.12, K.m('#d8d3ca', { mt: 0.4, r: 0.4 }), 0, -0.42, 0);
-  const blades = K.G(fan, 0, -0.38, 0); const bm = K.m('#a77a52', { r: 0.6 });
-  for (let i = 0; i < 5; i++) { const bg = K.G(blades, 0, 0, 0, (i / 5) * Math.PI * 2); K.B(bg, 0.14, 0.012, 0.56, bm, 0, 0, 0.42); }
-  R.add('b_fan', 'ceiling-fan', fan, { on: A.power(() => {}, { loop: 'fan' }) }, { say: 'the ceiling fan', labelY: 2.15 });
-  R.tick((dt) => { const o = R.objects.find(x => x.id === 'b_fan'); o.spd = (o.spd || 0) + ((o.st.on ? 7 : 0) - (o.spd || 0)) * Math.min(1, dt * 1.2); blades.rotation.y += o.spd * dt; });
-  // ---- more detail -------------------------------------------------------
-  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
-  const isOpen = id => () => R.objects.find(o => o.id === id).st.open;
-  // outlet with a night-light plugged in, left of the bed
-  R.outlet(-1.1, 0.24, -2.49, 0, { id: 'b_outlet' });
-  const nl = K.G(r, -1.1, 0.33, -2.475);
-  K.RB(nl, 0.06, 0.07, 0.025, 0.01, K.m('#f7f4ee', { r: 0.4 }), 0, -0.035, 0);
-  const nlM = K.m('#fff1c4', { e: '#ffd77a', ei: 0, r: 0.3 }); K.S(nl, 0.03, nlM, 0, 0.0, 0.016, 1, 1, 0.55);
-  R.add('b_nightlight', 'night-light', nl, { on: A.power(v => { nlM.emissiveIntensity = v ? 1.6 : 0; }) }, { say: 'the night-light' });
-  // teddy bear between the pillows, sleep mask on the right pillow
-  const ted = K.G(bed, 0, 0.59, 0.5); const tedM = K.m('#b07a4a', { r: 1 }), tedL = K.m('#e3c29b', { r: 1 }), eyeM = K.m('#1d1d1f', { r: 0.3 });
-  K.S(ted, 0.085, tedM, 0, 0.1, 0, 1, 1.15, 0.85); K.S(ted, 0.07, tedM, 0, 0.25, 0.01);
-  K.S(ted, 0.026, tedM, -0.05, 0.31, 0); K.S(ted, 0.026, tedM, 0.05, 0.31, 0);
-  K.S(ted, 0.03, tedL, 0, 0.23, 0.06, 1, 0.8, 0.8); K.S(ted, 0.05, tedL, 0, 0.1, 0.055, 1, 1.1, 0.4);
-  K.S(ted, 0.008, eyeM, -0.025, 0.27, 0.06); K.S(ted, 0.008, eyeM, 0.025, 0.27, 0.06); K.S(ted, 0.01, eyeM, 0, 0.245, 0.085);
-  for (const s of [-1, 1]) { K.S(ted, 0.035, tedM, s * 0.09, 0.13, 0.02, 0.8, 1.4, 0.8); K.S(ted, 0.04, tedM, s * 0.05, 0.02, 0.07, 0.9, 0.8, 1.3); }
-  K.merge(ted, [], { vc: true });
-  R.add('b_teddy', 'teddy-bear', ted, { hug: A.once('Hug the teddy bear', (o, eng) => bob(eng, ted, 0.07, 2), { s: 'pop' }) }, { say: 'the teddy bear' });
-  const mask = K.G(bed, 0.42, 0.75, 0.34, 0.25);
-  K.RB(mask, 0.2, 0.022, 0.08, 0.01, K.m('#2f3a63', { r: 0.9 }), 0, 0, 0); K.B(mask, 0.3, 0.006, 0.012, K.m('#1f2747'), 0, 0.004, -0.03);
-  K.merge(mask);
-  R.add('b_mask', 'sleep-mask', mask, { take: A.take(mask, V3(0.42, 1.1, 1.2), { labels: ['Put on your sleep mask', 'Take off your sleep mask'], full: true, hide: true }) }, { say: 'the sleep mask' });
-  // toy car on the rug
-  const car = K.G(r, 0.55, 0.012, 0.45, 0.4); const carM = K.m('#e0463a', { r: 0.35 }), tyreM = K.m('#222', { r: 0.8 });
-  K.RB(car, 0.2, 0.055, 0.09, 0.02, carM, 0, 0.018, 0); K.RB(car, 0.1, 0.045, 0.08, 0.015, carM, -0.015, 0.07, 0);
-  K.B(car, 0.08, 0.03, 0.082, K.m('#bfe3ff', { r: 0.1 }), -0.015, 0.078, 0);
-  for (const [wx, wz] of [[-0.06, -0.047], [0.06, -0.047], [-0.06, 0.047], [0.06, 0.047]]) { const w = K.C(car, 0.024, 0.024, 0.016, tyreM, 0, 0, 0); w.rotation.x = Math.PI / 2; w.position.set(wx, 0.024, wz); }
-  K.merge(car, [], { vc: true });
-  const carHome = car.position.clone();
-  R.add('b_toycar', 'toy-car', car, { push: A.once('Push the toy car', (o, eng) => { if (!eng) return; const dx = Math.cos(0.4) * 0.7, dz = -Math.sin(0.4) * 0.7; eng.tween(car.position, { x: carHome.x + dx, z: carHome.z + dz }, 700, () => eng.tween(car.position, { x: carHome.x, z: carHome.z }, 900)); }, { s: 'whoosh' }) }, { say: 'the toy car' });
-  // toy chest (lid opens) with toys inside, back-left corner
-  const tc = K.G(r, -1.62, 0, -2.2); const tcM = K.m('#5aa0c8', { r: 0.6 }), tcT = K.m('#f2c14e', { r: 0.6 });
-  K.B(tc, 0.8, 0.04, 0.44, tcM, 0, 0.04, 0); K.B(tc, 0.8, 0.42, 0.03, tcM, 0, 0, -0.205); K.B(tc, 0.8, 0.42, 0.03, tcM, 0, 0, 0.205); K.B(tc, 0.03, 0.42, 0.44, tcM, -0.385, 0, 0); K.B(tc, 0.03, 0.42, 0.44, tcM, 0.385, 0, 0);
-  K.B(tc, 0.81, 0.05, 0.45, tcT, 0, 0.0, 0); K.B(tc, 0.2, 0.06, 0.02, tcT, 0, 0.28, 0.222);
-  const toyCols = ['#e0463a', '#3d8b5a', '#2f6db5', '#f2c14e', '#6b4aa0'];
-  for (let i = 0; i < 5; i++) K.B(tc, 0.1, 0.1, 0.1, K.m(toyCols[i], { r: 0.5 }), -0.27 + i * 0.13, 0.26 + (i % 2) * 0.04, -0.05 + (i % 3) * 0.05).rotation.y = i * 0.5;
-  K.S(tc, 0.08, K.m('#ff8fa3', { r: 0.4 }), 0.18, 0.36, 0.06);
-  K.merge(tc, [], { vc: true });
-  const tcLid = K.G(tc, 0, 0.42, -0.22); K.RB(tcLid, 0.82, 0.05, 0.46, 0.015, tcT, 0, 0, 0.225);
-  R.add('b_toychest', 'toy-chest', tc, { open: A.hinge(tcLid, 'x', -1.35, { s: 'door', sc: 'doorClose', ms: 700 }) }, { say: 'the toy chest', focus: tcLid });
-  // wall shelf above the toy chest: piggy bank and a storybook
-  const sh = K.G(r, -1.62, 1.18, -2.4); K.B(sh, 0.8, 0.03, 0.2, K.m('#f1ece4', { r: 0.5 }), 0, 0, 0);
-  for (const s of [-0.3, 0.3]) K.B(sh, 0.02, 0.1, 0.12, K.m('#b9a27a', { mt: 0.7, r: 0.3 }), s, -0.1, -0.03);
-  K.merge(sh);
-  R.add('b_shelf', 'shelf', sh, {}, { say: 'the shelf' });
-  const pig = K.G(sh, -0.18, 0.03, 0.02, 0.35); const pigM = K.m('#f4a6b8', { r: 0.45 });
-  K.S(pig, 0.075, pigM, 0, 0.08, 0, 1.3, 1, 1); const sn = K.C(pig, 0.025, 0.025, 0.025, pigM, 0, 0, 0); sn.rotation.z = Math.PI / 2; sn.position.set(0.1, 0.08, 0);
-  for (const [lx, lz] of [[-0.05, -0.035], [0.05, -0.035], [-0.05, 0.035], [0.05, 0.035]]) K.C(pig, 0.014, 0.014, 0.03, pigM, lx, 0, lz);
-  K.S(pig, 0.02, pigM, 0.05, 0.15, -0.035, 1, 1.2, 0.5); K.S(pig, 0.02, pigM, 0.05, 0.15, 0.035, 1, 1.2, 0.5);
-  K.B(pig, 0.035, 0.004, 0.008, K.m('#3a3a3a'), 0, 0.155, 0);
-  K.merge(pig, [], { vc: true });
-  R.add('b_piggy', 'piggy-bank', pig, { coin: A.once('Put a coin in the piggy bank', (o, eng) => { if (!eng) return; const c = K.C(pig, 0.016, 0.016, 0.004, K.m('#e7c45a', { mt: 0.9, r: 0.3 }), 0, 0.32, 0); c.rotation.x = Math.PI / 2; eng.tween(c.position, { y: 0.15 }, 380, () => { c.removeFromParent(); bob(eng, pig, 0.02, 1); }); }, { s: 'coin' }) }, { say: 'the piggy bank' });
-  const sb = K.G(sh, 0.15, 0.03, 0.0, -0.2);
-  K.B(sb, 0.22, 0.025, 0.16, K.m('#fbf6ea', { r: 0.9 }), 0, 0, 0);
-  const sbCov = K.G(sb, -0.11, 0.025, 0); K.B(sbCov, 0.225, 0.006, 0.165, K.m('#2f9e8f', { r: 0.6 }), 0.1125, 0, 0); K.S(sbCov, 0.03, K.m('#f2c14e', { r: 0.5 }), 0.12, 0.006, 0, 1, 0.15, 1);
-  R.add('b_storybook', 'storybook', sb, { open: A.hinge(sbCov, 'z', 3.0, { labels: ['Open the storybook', 'Close the storybook'], s: 'whoosh', sc: 'whoosh' }) }, { say: 'the storybook' });
-  // poster above the bed
-  const posterT = K.canvasTex('poster-space', 192, 256, (g, w, h) => {
-    g.fillStyle = '#1c2452'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 70; i++) { g.fillStyle = 'rgba(255,255,255,' + (0.4 + K.rnd() * 0.6) + ')'; g.fillRect(K.rnd() * w, K.rnd() * h * 0.8, 2, 2); }
-    g.fillStyle = '#f2a541'; g.beginPath(); g.arc(w * 0.68, h * 0.3, 30, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#ffd58a'; g.lineWidth = 4; g.beginPath(); g.ellipse(w * 0.68, h * 0.3, 50, 12, -0.3, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = '#7ec4cf'; g.beginPath(); g.arc(w * 0.25, h * 0.55, 16, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#ffffff'; g.font = 'bold 30px sans-serif'; g.textAlign = 'center'; g.fillText('DREAM', w / 2, h * 0.82); g.fillText('BIG', w / 2, h * 0.94);
-  });
-  const po = K.G(r, 0, 1.55, -2.49);
-  K.P(po, 0.5, 0.66, K.m('#ffffff', { map: posterT, r: 0.8 }), 0, 0.33, 0.004);
-  R.add('b_poster', 'poster', po, {}, { say: 'the poster' });
-  // nightstand: glasses, watch; diary in the drawer
-  const gls = K.G(ns, -0.11, 0.553, 0.15, 0.25); const glsM = K.m('#2a2a2e', { r: 0.35 });
-  for (const s of [-1, 1]) K.T(gls, 0.024, 0.004, glsM, s * 0.031, 0.004, 0, Math.PI * 2, Math.PI / 2, 0);
-  K.B(gls, 0.016, 0.004, 0.004, glsM, 0, 0.004, 0); K.B(gls, 0.004, 0.004, 0.1, glsM, -0.056, 0.004, -0.05); K.B(gls, 0.004, 0.004, 0.1, glsM, 0.056, 0.004, -0.05);
-  K.merge(gls);
-  R.add('b_glasses', 'glasses', gls, { take: A.take(gls, V3(-0.11, 1.05, 0.9), { labels: ['Put on your glasses', 'Take off your glasses'], full: true, hide: true }) }, { say: 'the glasses' });
-  const wat = K.G(ns, 0.12, 0.553, 0.15, -0.4);
-  K.B(wat, 0.022, 0.005, 0.13, K.m('#6b4a33', { r: 0.7 }), 0, 0, 0); K.C(wat, 0.021, 0.021, 0.01, K.m('#c9ced3', { mt: 0.85, r: 0.25 }), 0, 0.004, 0); K.C(wat, 0.017, 0.017, 0.002, K.m('#f7f7f2', { r: 0.3 }), 0, 0.014, 0);
-  R.add('b_watch', 'watch', wat, { take: A.take(wat, V3(0.12, 1.0, 0.9), { labels: ['Put on your watch', 'Take off your watch'], full: true, hide: true }) }, { say: 'the watch' });
-  const dia = K.G(dr, 0.02, 0.03, -0.15, 0.15);
-  K.RB(dia, 0.14, 0.03, 0.19, 0.01, K.m('#b5432f', { r: 0.6 }), 0, 0, 0); K.B(dia, 0.02, 0.032, 0.192, K.m('#e7c45a', { mt: 0.6 }), 0.05, 0, 0);
-  R.add('b_diary', 'diary', dia, { take: A.take(dia, V3(0.02, 0.55, 0.35), { labels: ['Take out your diary', 'Put your diary back'], full: true, hide: true, needs: isOpen('b_drawer'), needsMsg: 'closed' }) }, { say: 'the diary' });
+  mirror.position.set(0, MH / 2, 0.018); mir.add(mirror); mirror.userData.keep = true;
+  K.merge(mir);
+  glow(r, MW + 0.7, MH + 0.7, glowTex('b-mirhalo', halo(MW + 0.7, MH + 0.7, MW - 0.06, MH - 0.06, 0.09)), '#ffb867', 1.1, RW - 0.003, 1.12 + MH / 2, DSZ, 0, -PI / 2);
+  R.add('b_mirror', 'mirror', mir, {}, { focus: mirror });
   // dresser top: picture frame, jewelry box, perfume, water bottle, baby monitor (dresser local: x along the top, +z = front)
   const photoT = K.canvasTex('photo-family', 128, 160, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#9fd2ff'); gr.addColorStop(1, '#eaf6ff'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#6fb36a'; g.fillRect(0, h * 0.72, w, h * 0.28); g.fillStyle = '#ffd34d'; g.beginPath(); g.arc(w * 0.8, h * 0.18, 12, 0, Math.PI * 2); g.fill();
-    const fig = (x, s, c) => { g.fillStyle = '#f0c8a0'; g.beginPath(); g.arc(x, h * 0.72 - 52 * s, 9 * s, 0, Math.PI * 2); g.fill(); g.fillStyle = c; g.fillRect(x - 9 * s, h * 0.72 - 42 * s, 18 * s, 32 * s); g.fillStyle = '#34495e'; g.fillRect(x - 7 * s, h * 0.72 - 10 * s, 5 * s, 10 * s); g.fillRect(x + 2 * s, h * 0.72 - 10 * s, 5 * s, 10 * s); };
+    g.fillStyle = '#6fb36a'; g.fillRect(0, h * 0.72, w, h * 0.28); g.fillStyle = '#ffd34d'; g.beginPath(); g.arc(w * 0.8, h * 0.18, 12, 0, PI * 2); g.fill();
+    const fig = (x, s, c) => { g.fillStyle = '#f0c8a0'; g.beginPath(); g.arc(x, h * 0.72 - 52 * s, 9 * s, 0, PI * 2); g.fill(); g.fillStyle = c; g.fillRect(x - 9 * s, h * 0.72 - 42 * s, 18 * s, 32 * s); g.fillStyle = '#34495e'; g.fillRect(x - 7 * s, h * 0.72 - 10 * s, 5 * s, 10 * s); g.fillRect(x + 2 * s, h * 0.72 - 10 * s, 5 * s, 10 * s); };
     fig(w * 0.24, 1.15, '#e07a5f'); fig(w * 0.46, 1.1, '#3d5a80'); fig(w * 0.66, 0.75, '#81b29a'); fig(w * 0.82, 0.62, '#f2cc8f');
   });
   const pf = K.G(ds, 0.42, 0.86, -0.1, 0.2);
-  K.RB(pf, 0.17, 0.21, 0.02, 0.005, K.m('#c9a76b', { r: 0.4, mt: 0.3 }), 0, 0, 0); K.P(pf, 0.14, 0.18, K.m('#ffffff', { map: photoT, r: 0.6 }), 0, 0.105, 0.011);
+  K.RB(pf, 0.17, 0.21, 0.02, 0.005, goldM, 0, 0, 0); K.P(pf, 0.14, 0.18, K.m('#ffffff', { map: photoT, r: 0.6 }), 0, 0.105, 0.011);
   pf.rotation.x = -0.12;
   R.add('b_photo', 'picture-frame', pf, {}, { say: 'the picture frame' });
-  const jb = K.G(ds, 0.16, 0.86, -0.02); const jbM = K.m('#8a3b5a', { r: 0.5 });
+  const jb = K.G(ds, 0.16, 0.86, -0.02); const jbM = K.m('#2f3550', { r: 0.6 });
   K.B(jb, 0.16, 0.012, 0.11, jbM, 0, 0, 0); K.B(jb, 0.16, 0.065, 0.01, jbM, 0, 0, -0.05); K.B(jb, 0.16, 0.065, 0.01, jbM, 0, 0, 0.05); K.B(jb, 0.01, 0.065, 0.11, jbM, -0.075, 0, 0); K.B(jb, 0.01, 0.065, 0.11, jbM, 0.075, 0, 0);
-  K.B(jb, 0.14, 0.02, 0.09, K.m('#f3e3ea', { r: 0.9 }), 0, 0.012, 0);
-  K.T(jb, 0.025, 0.004, K.m('#e7c45a', { mt: 0.9, r: 0.25 }), -0.03, 0.04, 0, Math.PI * 2, Math.PI / 2.4, 0); K.S(jb, 0.01, K.m('#7fd1e8', { r: 0.1, mt: 0.3 }), 0.035, 0.04, 0.01);
+  K.B(jb, 0.14, 0.02, 0.09, K.m('#e9dcc9', { r: 0.9 }), 0, 0.012, 0);
+  K.T(jb, 0.025, 0.004, K.m('#e7c45a', { mt: 0.9, r: 0.25 }), -0.03, 0.04, 0, PI * 2, PI / 2.4, 0); K.S(jb, 0.01, K.m('#7fd1e8', { r: 0.1, mt: 0.3 }), 0.035, 0.04, 0.01);
   K.merge(jb, [], { vc: true });
-  const jbLid = K.G(jb, 0, 0.065, -0.055); K.B(jbLid, 0.165, 0.025, 0.115, jbM, 0, 0, 0.0575); K.B(jbLid, 0.03, 0.006, 0.03, K.m('#e7c45a', { mt: 0.9 }), 0, 0.025, 0.0575);
+  const jbLid = K.G(jb, 0, 0.065, -0.055); K.B(jbLid, 0.165, 0.025, 0.115, jbM, 0, 0, 0.0575); K.B(jbLid, 0.03, 0.006, 0.03, goldM, 0, 0.025, 0.0575);
   R.add('b_jewelry', 'jewelry-box', jb, { open: A.hinge(jbLid, 'x', -1.3, { s: 'chime', sc: 'click' }) }, { say: 'the jewelry box', focus: jbLid });
-  const pfm = K.G(ds, -0.08, 0.86, 0.02); const glassPink = K.m('#f7b8d0', { o: 0.7, r: 0.08 });
-  K.RB(pfm, 0.06, 0.08, 0.04, 0.012, glassPink, 0, 0, 0); K.C(pfm, 0.008, 0.008, 0.015, K.m('#e7c45a', { mt: 0.9 }), 0, 0.08, 0); K.S(pfm, 0.016, K.m('#e7c45a', { mt: 0.9, r: 0.3 }), 0, 0.105, 0);
+  { const tray = K.G(ds, -0.02, 0.86, 0.0); K.RB(tray, 0.3, 0.012, 0.15, 0.004, K.m('#3a2f26', { r: 0.4 }), 0, 0, 0);
+    K.C(tray, 0.028, 0.03, 0.08, K.m('#2c2622', { o: 0.85, r: 0.1 }), 0.07, 0.012, 0);
+    for (let i = 0; i < 6; i++) { const st = K.C(tray, 0.002, 0.002, 0.22, K.m('#2a211b'), 0.07, 0.09, 0); st.rotation.set(Math.sin(i) * 0.25, 0, Math.cos(i * 1.7) * 0.25); }
+    K.merge(tray, [], { vc: true }); }
+  const pfm = K.G(ds, -0.08, 0.872, 0.02); const glassAmber = K.m('#d9a066', { o: 0.75, r: 0.08 });
+  K.RB(pfm, 0.06, 0.08, 0.04, 0.012, glassAmber, 0, 0, 0); K.C(pfm, 0.008, 0.008, 0.015, goldM, 0, 0.08, 0); K.S(pfm, 0.016, goldM, 0, 0.105, 0);
   R.add('b_perfume', 'perfume', pfm, { spray: A.once('Spray some perfume', (o, eng) => { if (eng) wiggle(eng, pfm, 'z', 0.12, 2, 80); }, { s: 'spray' }) }, { say: 'the perfume' });
-  const wb = bottle(K, ds, -0.28, 0.86, 0.04, '#58a6d6', 0.22, 0.034, '#1d1d1f');
+  const wb = bottle(K, ds, -0.28, 0.86, 0.04, '#9fb7c4', 0.22, 0.034, '#1d1d1f');
   R.add('b_waterbottle', 'water-bottle', wb, { drink: A.once('Take a sip of water', (o, eng) => { if (eng) { eng.tween(wb.rotation, { z: 0.5 }, 250, () => eng.tween(wb.rotation, { z: 0 }, 300)); } }, { s: 'pour' }) }, { say: 'the water bottle' });
   const bmon = K.G(ds, -0.47, 0.86, -0.02, -0.3);
   K.RB(bmon, 0.075, 0.12, 0.035, 0.012, K.m('#f4f4f1', { r: 0.4 }), 0, 0, 0); K.C(bmon, 0.005, 0.005, 0.06, K.m('#c9ced3', { mt: 0.6 }), 0.025, 0.12, 0);
   const bmScr = K.m('#18261f', { e: '#7cf0a8', ei: 0, r: 0.2 }); K.B(bmon, 0.055, 0.045, 0.004, bmScr, 0, 0.055, 0.018);
   R.add('b_monitor', 'baby-monitor', bmon, { on: A.power(v => { bmScr.emissiveIntensity = v ? 0.9 : 0; }, { s: 'beep' }) }, { say: 'the baby monitor' });
-  // hooks by the door: hoodie and cap; backpack and sneakers on the floor
-  const hk = K.G(r, 0.62, 1.62, 2.47, Math.PI);
-  K.RB(hk, 0.72, 0.09, 0.02, 0.008, K.m('#a77a52', { r: 0.6 }), 0, 0, 0);
-  for (const s of [-0.24, 0, 0.24]) { const pg = K.C(hk, 0.009, 0.009, 0.06, K.m('#3a3a3a', { mt: 0.6 }), 0, 0, 0); pg.rotation.x = Math.PI / 2 - 0.4; pg.position.set(s, 0.04, 0.035); }
+
+  // ---------------------------------------------------------------- closet (right wall): four glossy grey doors, oak frame, gold pulls
+  const CW = 1.5, CH = 2.58, CD = 0.6;
+  const cl = K.G(r, RW - CW / 2, 0, BZ + 0.3, 0);
+  K.B(cl, CW, 0.08, CD - 0.04, plinthM, 0, 0, -0.01);
+  K.B(cl, CW, CH, 0.02, K.m('#8c7e6e', { r: 0.8 }), 0, 0, -0.29);
+  for (const sx of [-1, 1]) K.B(cl, 0.04, CH, CD, oakTall, sx * (CW / 2 - 0.02), 0, 0);
+  K.B(cl, CW, 0.05, CD, oakLong, 0, CH - 0.05, 0); K.B(cl, CW - 0.08, 0.025, CD - 0.04, oakLong, 0, 0.08, 0);
+  K.B(cl, CW - 0.08, 0.025, CD - 0.06, oakLong, 0, 2.06, -0.01);
+  const rod = K.C(cl, 0.012, 0.012, CW - 0.1, goldM, 0, 0, 0); rod.rotation.z = PI / 2; rod.position.set(0, 1.86, 0);
+  const shirtCols = ['#e9e4da', '#3d4a66', '#c9b49a', '#8c9a8a', '#f4f1ea', '#6d6a66'];
+  const hangers = K.G(cl);
+  for (let i = 0; i < 6; i++) {
+    const hg = K.G(hangers, -0.58 + i * 0.232, 1.86, 0);
+    T(K, hg, 0.025, 0.005, K.m('#b48e62', { r: 0.5 }), 0, 0.02, 0, PI * 1.4, 0, PI / 2);
+    K.B(hg, 0.012, 0.012, 0.4, K.m('#b48e62', { r: 0.5 }), 0, -0.07, 0);
+    K.RB(hg, 0.07, 0.66, 0.42, 0.03, K.m(shirtCols[i], { r: 0.95 }), 0, -0.76, 0);
+  }
+  flatten(hangers); K.merge(hangers, [], { vc: true });
+  R.add('b_hanger', 'hanger', hangers);
+  // two pairs of doors: the outer ones hinge at the sides, the inner ones in the middle; the pulls meet in each pair
+  const DWc = (CW - 0.08) / 4 - 0.004, DH = CH - 0.14, DZ = CD / 2 + 0.002;
+  const doorsG = K.G(cl), leaves = [];
+  // Smoked-mirror doors. On medium quality and up, the room is caught in a cube map from in front of the closet and
+  // drawn on the doors box-projected, so the reflection lines up with the walls and furniture; it is caught again when
+  // a light is switched. On low quality and in the small pictures the doors are plain glossy grey.
+  let doorM = glossGrey;
+  if (!K.low && !R.env.thumbs && R.engine?.renderer && THREE.CubeCamera) {
+    const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
+    const cubeCam = new THREE.CubeCamera(0.05, 30, rt);
+    const U = { uCube: { value: new THREE.Vector3(RW - CW / 2, 1.4, BZ + 0.3 + CD / 2 + 1.1) }, uBoxMin: { value: new THREE.Vector3(-RW, 0, BZ) }, uBoxMax: { value: new THREE.Vector3(RW, H, 2.5) } };
+    cubeCam.position.copy(U.uCube.value);
+    doorM = new THREE.MeshBasicMaterial({ color: '#54504c', envMap: rt.texture, combine: THREE.MixOperation, reflectivity: 0.52 });
+    doorM.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = 'varying vec3 vWP;\nvarying vec3 vWN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n  vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
+      sh.fragmentShader = 'uniform vec3 uCube;\nuniform vec3 uBoxMin;\nuniform vec3 uBoxMax;\nvarying vec3 vWP;\nvarying vec3 vWN;\n' + sh.fragmentShader.replace('#include <envmap_fragment>', [
+        'vec3 rv = reflect(normalize(vWP - cameraPosition), normalize(vWN));',
+        'vec3 tb = mix((uBoxMin - vWP) / rv, (uBoxMax - vWP) / rv, step(0.0, rv));',
+        'vec3 hitP = vWP + rv * min(min(tb.x, tb.y), tb.z);',
+        'vec4 envColor = textureCube(envMap, hitP - uCube);',
+        'outgoingLight = mix(outgoingLight, envColor.rgb, reflectivity);'].join('\n'));
+    };
+    doorM.customProgramCacheKey = () => 'b-mirror-door';
+    doorM.addEventListener('dispose', () => rt.dispose());
+    let need = 2, wait = 30;   // once the photo textures have come in, then once more
+    mirrorDirty = () => { need = Math.max(need, 1); wait = Math.min(wait, 3); };
+    R.tick(() => {
+      if (!need || --wait > 0) return;
+      const eng = R.engine; if (!eng?.renderer || !eng.scene) return;
+      doorsG.visible = false; cubeCam.update(eng.renderer, eng.scene); doorsG.visible = true;
+      need--; wait = 120;
+    });
+  }
+  for (const [hx, side] of [[-CW / 2 + 0.04, 1], [-0.004, -1], [0.004, 1], [CW / 2 - 0.04, -1]]) {
+    const pv = K.G(doorsG, hx, 0.09, DZ);
+    K.B(pv, DWc, DH, 0.022, doorM, side * DWc / 2, 0, 0.011);
+    const px = side * (DWc - 0.04);
+    K.B(pv, 0.014, 0.72, 0.016, goldM, px, DH * 0.38, 0.046);
+    for (const py of [0.03, 0.69]) K.B(pv, 0.01, 0.012, 0.026, goldM, px, DH * 0.38 + py - 0.006, 0.033);
+    K.merge(pv);
+    leaves.push([pv, side]);
+  }
+  K.merge(cl);
+  R.add('b_closet', 'closet', cl, { open: { type: 'toggle', labels: ['Open', 'Close'], apply(v, o, eng, opts) {
+    snd(eng, opts, v ? 'door' : 'doorClose');
+    leaves.forEach(([pv, side], i) => tw(eng, pv.rotation, { y: v ? -side * (i === 0 || i === 3 ? 1.7 : 1.42) : 0 }, 650, opts));
+  } } }, { say: 'the closet', focus: doorsG });
+
+  // ---------------------------------------------------------------- curtains over the window (left wall): grey velvet drapes
+  const cur = K.G(r, -RW + 0.1, 0, -0.6, PI / 2); const curM = K.m('#8d8882', { r: 1, side: true }), curM2 = K.m('#9a958f', { r: 1, side: true });
+  const cL = K.G(cur, -0.86, 0, 0), cR = K.G(cur, 0.86, 0, 0);
+  for (const [cg, dir] of [[cL, 1], [cR, -1]]) for (let i = 0; i < 6; i++) K.B(cg, 0.1, 1.92, 0.035 + (i % 2) * 0.02, i % 2 ? curM2 : curM, dir * (i * 0.092 + 0.03), 0.53, (i % 2) * 0.02);
+  K.merge(cL); K.merge(cR);
+  const crod = K.C(cur, 0.013, 0.013, 1.9, blackM, 0, 0, 0); crod.rotation.z = PI / 2; crod.position.set(0, 2.47, 0);
+  R.add('b_curtains', 'curtains', cur, { open: { type: 'toggle', labels: ['Open', 'Close'], apply(v, o, eng, opts) { snd(eng, opts, 'whoosh'); tw(eng, cL.scale, { x: v ? 0.5 : 1.6 }, 700, opts); tw(eng, cR.scale, { x: v ? 0.5 : 1.6 }, 700, opts); } } }, { say: 'the curtains' });
+  byId('b_curtains').st.open = true; cL.scale.x = cR.scale.x = 0.5;
+
+  // ---------------------------------------------------------------- a tall palm in a polished pot (back right corner)
+  const palm = K.G(r, RW - 0.3, 0, 0.3);
+  K.C(palm, 0.17, 0.13, 0.44, K.m('#dfe2e5', { mt: 0.85, r: 0.3 }), 0, 0, 0, 28);
+  K.C(palm, 0.155, 0.155, 0.02, K.m('#3b2a1e', { r: 1 }), 0, 0.41, 0);
+  const stemM = K.m('#6b5a3a', { r: 0.8 }), frondM = K.m('#3f7a34', { r: 0.6 }), frondM2 = K.m('#58923f', { r: 0.6 });
+  for (const [sx, sz, sh2, nf] of [[0.02, 0.0, 0.95, 6], [-0.06, 0.04, 0.7, 5], [0.06, -0.05, 0.55, 5], [-0.02, -0.06, 0.4, 4]]) {
+    K.C(palm, 0.01, 0.014, sh2, stemM, sx, 0.42, sz);
+    for (let f = 0; f < nf; f++) {
+      const a = f * (PI * 2 / nf) + sh2 * 4, fr = K.G(palm, sx, 0.42 + sh2, sz, a), L = 0.55 + (f % 3) * 0.1;
+      for (let k = 0; k < 11; k++) {
+        const t = (k + 1) / 11, dx = t * L * 0.75, dy = t * L * 0.75 - t * t * L * 0.95, len = 0.05 + Math.sin(t * PI) * 0.09;
+        for (const s of [-1, 1]) { const lf = K.S(fr, 1, k % 2 ? frondM : frondM2, dx, dy, s * len * 0.45, len * 0.5, 0.004, len * 0.11, 4); lf.rotation.set(0, s * 1.15, -0.9 + t * 1.3); }
+      }
+    }
+  }
+  flatten(palm); K.merge(palm, [], { vc: true });
+
+  // ---------------------------------------------------------------- by the door: hooks with a hoodie and a cap; backpack and sneakers
+  const hk = K.G(r, 0.9, 1.62, 2.47, PI);
+  K.RB(hk, 0.72, 0.09, 0.02, 0.008, oakLong, 0, 0, 0);
+  for (const s of [-0.24, 0, 0.24]) { const pg = K.C(hk, 0.009, 0.009, 0.06, blackM, 0, 0, 0); pg.rotation.x = PI / 2 - 0.4; pg.position.set(s, 0.04, 0.035); }
   K.merge(hk);
   R.add('b_hook', 'hook', hk, {}, { say: 'the hooks' });
-  const hood = K.G(hk, -0.24, 0.02, 0.05); const hoodM = K.m('#e2725b', { r: 1 });
-  K.RB(hood, 0.36, 0.5, 0.08, 0.04, hoodM, 0, -0.58, 0); K.RB(hood, 0.24, 0.2, 0.05, 0.05, K.m('#cf6450', { r: 1 }), 0, -0.16, -0.035); K.B(hood, 0.008, 0.16, 0.008, K.m('#f4f4f1'), -0.04, -0.3, 0.045); K.B(hood, 0.008, 0.16, 0.008, K.m('#f4f4f1'), 0.04, -0.3, 0.045);
-  for (const s of [-1, 1]) { const sl = K.RB(hood, 0.09, 0.42, 0.07, 0.03, hoodM, s * 0.2, -0.56, 0); sl.rotation.z = s * 0.12; }
-  K.B(hood, 0.18, 0.1, 0.01, K.m('#c95a45', { r: 1 }), 0, -0.48, 0.042);
+  const hood = K.G(hk, -0.24, 0.02, 0.05); const hoodM = K.m('#c96f55', { r: 1 });
+  K.RB(hood, 0.36, 0.5, 0.08, 0.04, hoodM, 0, -0.58, 0); K.RB(hood, 0.24, 0.2, 0.05, 0.05, K.m('#b8624a', { r: 1 }), 0, -0.16, -0.035); K.B(hood, 0.008, 0.16, 0.008, K.m('#f4f4f1'), -0.04, -0.3, 0.045); K.B(hood, 0.008, 0.16, 0.008, K.m('#f4f4f1'), 0.04, -0.3, 0.045);
+  for (const s of [-1, 1]) { const sl2 = K.RB(hood, 0.09, 0.42, 0.07, 0.03, hoodM, s * 0.2, -0.56, 0); sl2.rotation.z = s * 0.12; }
+  K.B(hood, 0.18, 0.1, 0.01, K.m('#b25843', { r: 1 }), 0, -0.48, 0.042);
   K.merge(hood);
   R.add('b_hoodie', 'hoodie', hood, { take: A.take(hood, V3(-0.24, -0.3, 0.9), { labels: ['Put on your hoodie', 'Hang up your hoodie'], full: true, hide: true }) }, { say: 'the hoodie' });
-  const cap = K.G(hk, 0.24, -0.02, 0.07); const capM = K.m('#2f6db5', { r: 0.7 });
+  const cap = K.G(hk, 0.24, -0.02, 0.07); const capM = K.m('#2f4f7f', { r: 0.7 });
   K.S(cap, 0.085, capM, 0, -0.05, 0, 1, 0.65, 1); K.B(cap, 0.13, 0.008, 0.09, capM, 0, -0.06, 0.09); K.S(cap, 0.012, K.m('#f2c14e'), 0, 0.005, 0);
   K.merge(cap);
   R.add('b_cap', 'cap', cap, { take: A.take(cap, V3(0.24, 0.3, 0.9), { labels: ['Put on your cap', 'Hang up your cap'], full: true, hide: true }) }, { say: 'the cap' });
-  const bp = K.G(r, 1.3, 0, 2.22, Math.PI + 0.25); const bpM = K.m('#3d8b5a', { r: 0.8 });
-  K.RB(bp, 0.32, 0.42, 0.16, 0.06, bpM, 0, 0, 0); K.RB(bp, 0.24, 0.16, 0.06, 0.03, K.m('#2f6f47', { r: 0.8 }), 0, 0.06, 0.09);
-  K.T(bp, 0.05, 0.012, K.m('#2f6f47'), 0, 0.42, 0, Math.PI, 0, Math.PI / 2);
-  const bpFlap = K.G(bp, 0, 0.42, -0.08); K.RB(bpFlap, 0.3, 0.03, 0.17, 0.012, K.m('#357a4f', { r: 0.8 }), 0, 0, 0.08);
+  const bp = K.G(r, 1.6, 0, 2.22, PI + 0.25); const bpM = K.m('#4f6b5a', { r: 0.8 });
+  K.RB(bp, 0.32, 0.42, 0.16, 0.06, bpM, 0, 0, 0); K.RB(bp, 0.24, 0.16, 0.06, 0.03, K.m('#41594b', { r: 0.8 }), 0, 0.06, 0.09);
+  K.T(bp, 0.05, 0.012, K.m('#41594b'), 0, 0.42, 0, PI, 0, PI / 2);
+  const bpFlap = K.G(bp, 0, 0.42, -0.08); K.RB(bpFlap, 0.3, 0.03, 0.17, 0.012, K.m('#4a6454', { r: 0.8 }), 0, 0, 0.08);
   R.add('b_backpack', 'backpack', bp, { open: A.hinge(bpFlap, 'x', -1.1, { labels: ['Unzip the backpack', 'Zip up the backpack'], s: 'zip', sc: 'zip' }) }, { say: 'the backpack' });
-  const snk = K.G(r, 0.15, 0, 2.15, 0.15); const snkM = K.m('#f4f4f1', { r: 0.8 }), soleM = K.m('#d64b3b', { r: 0.8 });
+  const snk = K.G(r, 0.45, 0, 2.15, 0.15); const snkM = K.m('#f4f4f1', { r: 0.8 }), soleM = K.m('#c9c2b6', { r: 0.8 });
   for (const sx of [-0.07, 0.07]) { K.RB(snk, 0.1, 0.03, 0.27, 0.015, soleM, sx, 0, 0); K.RB(snk, 0.095, 0.07, 0.24, 0.03, snkM, sx, 0.025, 0.0); K.RB(snk, 0.08, 0.05, 0.08, 0.02, snkM, sx, 0.07, 0.07); }
   K.merge(snk);
   R.add('b_sneakers', 'sneakers', snk, {
     tie: A.once('Tie your shoelaces', (o, eng) => { if (eng) wiggle(eng, snk, 'y', 0.08, 2, 90); }, { s: 'zip' }),
     take: A.take(snk, V3(0.15, 0, 1.2), { labels: ['Put on your sneakers', 'Take off your sneakers'], full: true, hide: true }),
   }, { say: 'the sneakers' });
-  // mini-split air conditioner, high on the right wall
-  const ac = K.G(r, 2.42, 2.12, -1.25, -Math.PI / 2);
+
+  // ---------------------------------------------------------------- mini-split air conditioner, high on the right wall
+  const ac = K.G(r, RW - 0.08, 2.12, 1.0, -PI / 2);
   K.RB(ac, 0.86, 0.27, 0.18, 0.05, K.m('#f7f7f4', { r: 0.4 }), 0, 0, 0);
   const acLed = K.m('#1d1d1f', { e: '#5cc8ff', ei: 0 }); K.B(ac, 0.04, 0.012, 0.005, acLed, 0.32, 0.18, 0.092);
   const flap = K.G(ac, 0, 0.03, 0.08); K.B(flap, 0.74, 0.012, 0.07, K.m('#e9e9e4', { r: 0.4 }), 0, 0, -0.03);
   R.add('b_ac', 'air-conditioner', ac, { on: A.power((v, o, eng, opts) => { acLed.emissiveIntensity = v ? 1.4 : 0; tw(eng, flap.rotation, { x: v ? 0.7 : 0 }, 700, opts); }, { loop: 'aircon', s: 'beep' }) }, { say: 'the air conditioner', labelY: 1.8 });
+
+  // ---------------------------------------------------------------- ceiling: lit cove, recessed spots, ring pendant (the light), ceiling fan
+  const cove = K.G(r), coveM = K.m('#f2eee8', { r: 0.9 });
+  for (const [w, d, x, z] of [[6.6, 0.26, 0, -2.37], [6.6, 0.26, 0, 2.37], [0.26, 4.48, -3.17, 0], [0.26, 4.48, 3.17, 0]]) K.B(cove, w, 0.08, d, coveM, x, H - 0.08, z);
+  for (const [w, d, x, z] of [[6.1, 0.012, 0, -2.235], [6.1, 0.012, 0, 2.235], [0.012, 4.47, -3.035, 0], [0.012, 4.47, 3.035, 0]]) led(cove, w, 0.008, d, x, H - 0.084, z);
+  K.merge(cove);
+  const spots = K.G(r);
+  const lensM = K.m('#fff4e0', { basic: true, tm: false });
+  for (const [x, z] of [[-2.3, -1.5], [1.0, -1.45], [2.5, -1.2], [-2.4, 1.1], [2.3, 1.5], [-0.9, 1.9]]) {
+    const rg = K.C(spots, 0.055, 0.055, 0.006, K.m('#d9d6d0', { r: 0.4 }), x, H - 0.006, z, 24); rg.castShadow = false;
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.038, 24), lensM); lens.rotation.x = PI / 2; lens.position.set(x, H - 0.008, z); spots.add(lens);
+  }
+  K.merge(spots);
+  const ring = K.G(r, BX, H, -1.3);
+  const RY = -0.62, RR = 0.56;
+  for (let i = 0; i < 3; i++) { const a = (i / 3) * PI * 2 + 0.5; K.C(ring, 0.0025, 0.0025, -RY, blackM, Math.cos(a) * RR, RY, Math.sin(a) * RR); K.C(ring, 0.018, 0.018, 0.008, blackM, Math.cos(a) * RR, -0.008, Math.sin(a) * RR); }
+  const ringBody = new THREE.Mesh(new THREE.TorusGeometry(RR, 0.042, 14, 96), blackM); ringBody.rotation.x = PI / 2; ringBody.position.y = RY; ringBody.castShadow = false; ring.add(ringBody);
+  const ringLedM = K.m('#fff0d8', { basic: true, tm: false }).clone();
+  const ringLed = new THREE.Mesh(new THREE.TorusGeometry(RR, 0.024, 8, 96), ringLedM); ringLed.rotation.x = PI / 2; ringLed.position.y = RY - 0.03; ringLed.castShadow = false; ring.add(ringLed);
+  K.merge(ring);
+  const ringGlow = glow(r, 2.0, 2.0, glowTex('b-ringceil2', (u, v) => { const d = Math.hypot(u - 0.5, v - 0.5) * 2.0; return 0.45 * Math.exp(-Math.abs(d - 0.56) / 0.14); }), '#ffc58a', 0.55, BX, H - 0.003, -1.3, PI / 2);
+  const main = new THREE.PointLight('#ffcf9a', 0, 10, 1.5); main.position.set(BX, H - 0.65, -0.9); r.add(main);
+  const hemi = R.hemi, hemiBase = hemi.intensity;
+  R.add('b_light', 'ceiling-light', ring, { on: A.power(v => {
+    main.intensity = v ? 12 : 0; ringGlow.visible = v; hemi.intensity = hemiBase * (v ? 1.25 : 1);
+    if (v) { ringLedM.color.setRGB(2.4, 2.0, 1.55); lensM.color.setRGB(2.6, 2.3, 1.9); } else { ringLedM.color.set('#3a3836'); lensM.color.set('#55524d'); }
+    const sw = byId('b_switch'); if (sw) { sw.st.on = v; sw.flip && sw.flip(v); }
+    mirrorDirty();
+  }) }, { say: 'the light', labelY: H - 0.35 });
+  // the ceiling fan: black motor, three oak blades
+  const fan = K.G(r, 0.4, H, 1.05);
+  K.C(fan, 0.05, 0.05, 0.02, blackM, 0, -0.02, 0); K.C(fan, 0.015, 0.015, 0.22, blackM, 0, -0.24, 0);
+  K.C(fan, 0.11, 0.13, 0.1, blackM, 0, -0.34, 0, 28);
+  K.merge(fan);
+  const blades = K.G(fan, 0, -0.3, 0);
+  for (let i = 0; i < 3; i++) { const bg = K.G(blades, 0, 0, 0, (i / 3) * PI * 2); K.B(bg, 0.03, 0.012, 0.14, blackM, 0, -0.006, 0.17); const bl = K.RB(bg, 0.15, 0.012, 0.52, 0.006, oakS, 0, 0, 0.47); bl.rotation.z = 0.08; }
+  flatten(blades); K.merge(blades);
+  R.add('b_fan', 'ceiling-fan', fan, { on: A.power(() => {}, { loop: 'fan' }) }, { say: 'the ceiling fan', labelY: 2.15 });
+  R.tick((dt) => { const o = byId('b_fan'); o.spd = (o.spd || 0) + ((o.st.on ? 7 : 0) - (o.spd || 0)) * Math.min(1, dt * 1.2); blades.rotation.y += o.spd * dt; });
+
   R.cfg.p = 'b';
-  R.ceilingLight(0, 0.2, { i: 10 });
-  R.lightSwitch(-0.78, 1.15, 2.44);
-  // switch the light on at start (evening)
+  R.lightSwitch(-0.68, 1.15, 2.44);
+  // the evening starts with the light and the bedside lamp on
   R.startStates = { b_light: { on: true }, b_lamp: { on: true } };
 }
 function T(K, p, R_, r, mat, x, y, z, arc, rx, ry) { return K.T(p, R_, r, mat, x, y, z, arc, rx, ry); }
@@ -1409,32 +1789,7 @@ function bathroom(K, R) {
     for (let i = 0; i < 260; i++) { g.fillStyle = rnd() > 0.5 ? 'rgba(120,108,92,0.07)' : 'rgba(255,255,255,0.1)'; g.fillRect(rnd() * w, 0, 0.6 + rnd() * 1.6, h); }
     for (let i = 0; i < 900; i++) { g.fillStyle = 'rgba(110,98,84,0.06)'; g.fillRect(rnd() * w, rnd() * h, 3, 0.6); }
   }, [2, 1]);
-  // soft light, stored as brightness (added on top of what is behind: walls, floor)
-  const glowTexs = {};
-  const glowTex = (kind, f) => {
-    if (glowTexs[kind]) return glowTexs[kind];
-    const n = 128, c = document.createElement('canvas'); c.width = c.height = n;
-    const g = c.getContext('2d'), img = g.createImageData(n, n);
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      const a = Math.max(0, Math.min(1, f((x + 0.5) / n, (y + 0.5) / n))), i = (y * n + x) * 4;
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.round(a * 255); img.data[i + 3] = 255;
-    }
-    g.putImageData(img, 0, 0);
-    return (glowTexs[kind] = new THREE.CanvasTexture(c));
-  };
-  // brightest along the top edge, fading down; soft at the sides
-  const down = (k, side = 0.1) => (u, v) => { const e = Math.max(Math.abs(u - 0.5) - (0.5 - side), 0) / side; return Math.exp(-v * k) * Math.exp(-4 * e * e); };
-  const glow = (p, w, h, tex, color, k, x, y, z, rx = 0, ry = 0) => {
-    const base = new THREE.Color(color).multiplyScalar(k);
-    const mat = new THREE.MeshBasicMaterial({ map: tex, color: base.clone(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-    const me = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-    me.position.set(x, y, z); me.rotation.set(rx, ry, 0); me.raycast = () => {}; me.renderOrder = 2; p.add(me);
-    // with the cinema effect the light is added before the tone curve; drawn straight to the screen (other qualities,
-    // or when the app drops the effect to keep 40 fps) it is added after it and looks twice as strong, so halve it there
-    me.onBeforeRender = rr => { mat.color.copy(base).multiplyScalar(rr.getRenderTarget() ? 1 : 0.5); };
-    return me;
-  };
-  const led = (p, w, h, d, x, y, z) => { const me = K.B(p, w, h, d, K.m('#ffd7a0', { basic: true, tm: false }), x, y, z); me.castShadow = false; me.material.color.setRGB(2.2, 1.55, 0.95); return me; };
+  const { glowTex, down, glow, led } = glowKit(K);
 
   const wallM = K.m('#ffffff', { map: terrTex, r: 0.82 });
   const floorM = K.m('#ffffff', { map: marbleTex, r: 0.26 });
