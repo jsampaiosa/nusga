@@ -1,0 +1,35 @@
+{
+ "_": "Pronunciation fixes for record.py. texts: the whole text as the app says it -> the same text with Kokoro phoneme markup. words: a word anywhere -> its phonemes (misaki alphabet).",
+ "texts": {
+  "Find the pages with words or pictures that you read.": "Find the pages with words or pictures that you [read](/ɹˈid/).",
+  "read a book": "[read](/ɹˈid/) a book",
+  "read a magazine": "[read](/ɹˈid/) a magazine",
+  "read a story": "[read](/ɹˈid/) a story",
+  "read the license plate": "[read](/ɹˈid/) the license plate",
+  "read the menu": "[read](/ɹˈid/) the menu",
+  "read the menu board": "[read](/ɹˈid/) the menu board",
+  "produce": "[produce](/pɹˈOdˌus/)",
+  "produce section": "[produce](/pɹˈOdˌus/) section",
+  "That's just normal wear and tear.": "That's just normal wear and [tear](/tˈɛɹ/).",
+  "The couch shows some wear and tear.": "The couch shows some wear and [tear](/tˈɛɹ/).",
+  "normal wear and tear": "normal wear and [tear](/tˈɛɹ/)",
+  "That's the wear and tear.": "That's the wear and [tear](/tˈɛɹ/).",
+  "wear and tear": "wear and [tear](/tˈɛɹ/)",
+  "Use conditioner after shampoo.": "[Use](/jˈuz/) conditioner after shampoo."
+ },
+ "words": {
+  "sandcastle": "sˈændkˌæsᵊl",
+  "sandcastles": "sˈændkˌæsᵊlz",
+  "broccoli": "bɹˈɑkəli",
+  "placemat": "plˈAsmˌæt",
+  "placemats": "plˈAsmˌæts",
+  "tighter": "tˈITəɹ",
+  "choo": "ʧˈu",
+  "touchscreen": "tˈʌʧskɹˌin",
+  "teepee": "tˈipi",
+  "whistleblower": "wˈɪsᵊlblˌOəɹ",
+  "entrée": "ˈɑntɹˌA",
+  "footie": "fˈʊTi",
+  "footies": "fˈʊTiz"
+ }
+}
