@@ -4390,42 +4390,95 @@ function garage(K, R) {
 }
 
 // ================================================================ BACKYARD / GARDEN
+// Resort-style backyard after the reference photo: an infinity pool on a teak deck behind a glass railing with a
+// view of green hills, loungers with towels and cream umbrellas, a pergola with curtains, vines and hanging bulbs over
+// the picnic table, a stone outdoor kitchen with a built-in grill, hood and chimney, tall hedges and palms, a striped
+// lawn, a kids' corner (rubber floor, playhouse with a blue slide, octagonal sandbox, seesaw), a two-tier stone
+// birdbath in a pebble bed, flagstones in gravel with bollard lights, big cream planters, topiaries and hydrangeas.
+// The house keeps the modern style of the rest of the home. Every object, word, action and both missions are kept.
 function garden(K, R) {
   const { THREE } = K;
   R.lights('day', [5, 8, 3]);
   R.cfg.p = 'ga';
   const r = R.root;
   R.W = 14; R.D = 12; R.H = 6;
-  R.scene.fog = new THREE.Fog('#cfe6ff', 14, 32);
+  const walnut = K.m('#9a7656', { map: K.photo('assets/tex/oak.jpg', [1, 1], '#917962'), r: 0.55 }); // lighter than indoors: in full sun the darker walnut reads as black
+  const blackM = K.m('#1c1d20', { r: 0.45, mt: 0.3 }), steelD = K.m('#b8bec4', { mt: 0.85, r: 0.3 });
+  const V3 = (px, py, pz) => new THREE.Vector3(px, py, pz);
+  const steelG = K.m('#b8bec4', { mt: 0.85, r: 0.3 }), blackG = K.m('#1c1d20', { r: 0.6 });
+  const lowS = (p, rad, mat, x, y, z, sx = 1, sy = 1, sz = 1) => K.S(p, rad, mat, x, y, z, sx, sy, sz, 7); // cheap sphere for foliage
+  // a rod (cylinder) from point a to point b
+  const rod = (p, a, b, rt, rb, mat, sides = 8) => { const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), len = d.length(); const m = K.C(p, rt, rb, len, mat, 0, 0, 0, sides); m.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); return m; };
+  // a long flat leaf from (x,y,z), heading yaw, tilted d (negative = up); returns the tip
+  const frond = (p, mat, x, y, z, yaw, d, len, wid, th = 0.03) => { const m = K.S(p, 1, mat, 0, 0, 0, wid, th, len / 2, 8); m.rotation.order = 'YXZ'; m.rotation.set(d, yaw, 0); const c = Math.cos(d), tx = Math.sin(yaw) * c, ty = -Math.sin(d), tz = Math.cos(yaw) * c; m.position.set(x + tx * len / 2, y + ty * len / 2, z + tz * len / 2); return [x + tx * len, y + ty * len, z + tz * len]; };
+  const lawnTex = K.canvasTex('ga-lawn', 256, 256, (g, w, h) => {
+    g.fillStyle = '#4c8c33'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? 'rgba(255,255,220,0.07)' : 'rgba(0,30,0,0.07)'; g.fillRect(i * 64, 0, 64, h); }
+    for (let i = 0; i < 3200; i++) { const x = K.rnd() * w, y = K.rnd() * h, l = 2 + K.rnd() * 4; g.strokeStyle = `rgba(${40 + K.rnd() * 50 | 0},${100 + K.rnd() * 75 | 0},${22 + K.rnd() * 30 | 0},0.5)`; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (K.rnd() - 0.5) * 1.5, y - l); g.stroke(); }
+  }, [10, 15]);
+  const ledgeTex = K.canvasTex('ga-ledge', 256, 256, (g, w, h) => {
+    g.fillStyle = '#a8977c'; g.fillRect(0, 0, w, h); const cs = ['#d8cab0', '#cbbb9d', '#e2d6c0', '#bfae90', '#d2c3a6'];
+    for (let y = 0; y < h; y += 16) { let x = -K.rnd() * 30; while (x < w) { const bw = 24 + K.rnd() * 46; g.fillStyle = cs[(K.rnd() * cs.length) | 0]; g.fillRect(x + 1, y + 1, bw - 2, K.rnd() < 0.3 ? 11 : 14); x += bw; } }
+  }, [2, 3]);
+  const ledgeM = K.m('#ffffff', { map: ledgeTex, r: 0.85 });
+  const deckTex = (rx, rz) => K.canvasTex('ga-deck' + rx + 'x' + rz, 256, 256, (g, w, h) => {
+    for (let i = 0; i < 8; i++) { const c = 150 + (K.rnd() * 26 | 0); g.fillStyle = `rgb(${c + 25},${c - 18},${c - 62})`; g.fillRect(i * 32, 0, 32, h);
+      g.fillStyle = 'rgba(70,40,20,0.12)'; for (let k = 0; k < 6; k++) g.fillRect(i * 32 + 4 + K.rnd() * 24, 0, 1, h);
+      g.fillStyle = 'rgba(40,24,12,0.55)'; g.fillRect(i * 32, 0, 1.5, h); if (i % 3 === 0) g.fillRect(i * 32, K.rnd() * h, 32, 1.2); }
+  }, [rx, rz]);
+  const hedgeTex = (rx, ry) => K.canvasTex('ga-hedge' + rx + 'x' + ry, 128, 128, (g, w, h) => {
+    g.fillStyle = '#2c5424'; g.fillRect(0, 0, w, h); const cs = ['#3d6b2e', '#4a7d36', '#355f29', '#5b8f40', '#24461d'];
+    for (let i = 0; i < 900; i++) { g.fillStyle = cs[(K.rnd() * cs.length) | 0]; g.beginPath(); g.ellipse(K.rnd() * w, K.rnd() * h, 2 + K.rnd() * 2.5, 1.2 + K.rnd() * 1.5, K.rnd() * 3, 0, 6.3); g.fill(); }
+  }, [rx, ry]);
+  const waterTex = K.canvasTex('ga-water', 256, 256, (g, w, h) => {
+    const lg = g.createLinearGradient(0, 0, w, h); lg.addColorStop(0, '#29aed0'); lg.addColorStop(1, '#45c6de'); g.fillStyle = lg; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(255,255,255,0.3)'; g.lineWidth = 1.6;
+    for (let i = 0; i < 70; i++) { const x = K.rnd() * w, y = K.rnd() * h, rr = 6 + K.rnd() * 14; g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + rr, y - rr * 0.6, x + rr * 1.6, y + rr * 0.5, x + rr * 2.4, y); g.stroke(); }
+  }, [2, 4]);
+  const mosaic = (rx, ry) => K.canvasTex('ga-mosaic' + rx + 'x' + ry, 128, 128, (g, w, h) => { g.fillStyle = '#e8f4f6'; g.fillRect(0, 0, w, h); const cs = ['#7fd0e3', '#5fc0da', '#9fdcea', '#4bb3cf']; for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) { g.fillStyle = cs[(K.rnd() * 4) | 0]; g.fillRect(i * 8 + 0.6, j * 8 + 0.6, 6.8, 6.8); } }, [rx, ry]);
+  const gravelTex = (rx, ry) => K.canvasTex('ga-gravel' + rx + 'x' + ry, 128, 128, (g, w, h) => { g.fillStyle = '#d6d1c7'; g.fillRect(0, 0, w, h); const cs = ['#ece8e0', '#bdb6aa', '#f6f3ec', '#a9a194']; for (let i = 0; i < 1400; i++) { g.fillStyle = cs[(K.rnd() * 4) | 0]; g.beginPath(); g.arc(K.rnd() * w, K.rnd() * h, 0.8 + K.rnd() * 1.6, 0, 6.3); g.fill(); } }, [rx, ry]);
+  const macTex = K.canvasTex('ga-macrame', 128, 64, (g, w, h) => { g.fillStyle = '#efe7d6'; g.fillRect(0, 0, w, h); g.strokeStyle = '#c9ba9b'; g.lineWidth = 2; for (let i = -8; i < 24; i++) { g.beginPath(); g.moveTo(i * 8, 0); g.lineTo(i * 8 + 32, h); g.stroke(); g.beginPath(); g.moveTo(i * 8 + 32, 0); g.lineTo(i * 8, h); g.stroke(); } }, [3, 1]);
+  const travTex = (rx, ry) => K.tex.tiles('#e6dcc8', '#cdbfa5', 2, [rx, ry]);
+  R.scene.fog = new THREE.Fog('#cfe6ff', 40, 170); // far: the yard now looks out over a valley
   // sky dome
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(40, 24, 12), K.m('#ffffff', { basic: true, side: true, map: K.tex.sky('#5aa9f0', '#e6f3ff', 'none') })); sky.material.fog = false; r.add(sky);
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(190, 24, 12), K.m('#ffffff', { basic: true, side: true, map: K.tex.sky('#5aa9f0', '#e6f3ff', 'none') })); sky.material.fog = false; r.add(sky);
   // ground
-  const grassM = K.m('#ffffff', { map: K.tex.grass(), r: 1 });
-  const ground = K.P(r, 40, 40, grassM, 0, 0, 0, 0, -Math.PI / 2); R.floors.push(ground);
+  const grassM = K.m('#ffffff', { map: lawnTex, r: 0.95 });
+  const ground = K.P(r, 13.4, 40, grassM, 0, 0, 0, 0, -Math.PI / 2); R.floors.push(ground); // centered as before (the camera frames 'grass' from its middle); stops where the pool deck starts
+  K.P(r, 13.3, 40, grassM, -13.35, 0, 0, 0, -Math.PI / 2); // beyond the left hedge
+  K.P(r, 5.1, 13.8, grassM, 9.25, 0, -13.1, 0, -Math.PI / 2); // behind the back hedge, past the deck
   const lawn = K.G(r); lawn.add(ground);
   R.add('ga_grass', 'grass', lawn, {}, { say: 'the grass', labelY: 0.4 });
   R.objects[R.objects.length - 1].focusPoint = true;
   // house wall behind (with back door) + patio
   const house = K.G(r, 0, 0, 5.2);
-  K.B(house, 14, 3.3, 0.3, K.m('#e9dfcf', { map: K.tex.noise('#e9dfcf', [6, 2], 0.04), r: 0.9 }), 0, 0, 0.15);
-  K.B(house, 1.1, 2.2, 0.05, K.m('#2b2622', { r: 0.9 }), 0, 0, -0.02);
+  K.B(house, 20, 3.3, 0.3, K.m('#f3f2ee', { map: K.tex.noise('#f3f2ee', [8, 2], 0.025), r: 0.85 }), 2.5, 0, 0.15);
+  K.Bs(house, 2.9, 3.25, 0.03, ledgeM, 3.9, 0, -0.015);
+  K.B(house, 1.1, 2.2, 0.05, K.m('#141518', { r: 0.9 }), 0, 0, -0.02);
+  K.Bs(house, 3.5, 3.25, 0.004, K.m('#2a2421', { r: 0.9 }), 0, 0, -0.003);
+  for (let x = -1.7; x < 1.71; x += 0.1) { if (Math.abs(x) < 0.62) K.Bs(house, 0.06, 0.95, 0.025, walnut, x, 2.3, -0.0125); else K.Bs(house, 0.06, 3.25, 0.025, walnut, x, 0, -0.0125); }
+  for (const s of [-1, 1]) K.Bs(house, 0.05, 2.3, 0.06, blackM, s * 0.6, 0, -0.03);
+  K.Bs(house, 1.25, 0.05, 0.06, blackM, 0, 2.25, -0.03);
   K.merge(house);
-  const patio = K.P(r, 5, 2.4, K.m('#ffffff', { map: K.tex.tiles('#c2b8a3', '#a1977f', 4, [4, 2]), r: 0.8 }), 0, 0.006, 3.9, 0, -Math.PI / 2); R.floors.push(patio);
+  const patio = K.P(r, 5, 2.4, K.m('#ffffff', { map: travTex(5, 2.4), r: 0.55 }), 0, 0.006, 3.9, 0, -Math.PI / 2); R.floors.push(patio);
   // fence around with gate
-  const fenceG = K.G(r); const fM = K.m('#f7f4ee', { r: 0.6 });
-  const fenceRun = (x1, z1, x2, z2, skip) => { const len = Math.hypot(x2 - x1, z2 - z1), n = Math.floor(len / 0.18); const ang = Math.atan2(x2 - x1, z2 - z1);
-    for (let i = 0; i < n; i++) { const t = i / n, x = x1 + (x2 - x1) * t, z = z1 + (z2 - z1) * t; if (skip && skip(x, z)) continue; const p = K.B(fenceG, 0.1, 1.1, 0.03, fM, x, 0, z); p.rotation.y = ang + Math.PI / 2; }
-    const rail = (y) => { const b = K.B(fenceG, 0.04, 0.06, len, fM, (x1 + x2) / 2, y, (z1 + z2) / 2); b.rotation.y = ang; }; rail(0.3); rail(0.85); };
-  fenceRun(-6.5, -6, 6.5, -6, (x) => Math.abs(x) < 0.6);
-  fenceRun(-6.5, -6, -6.5, 5, null); fenceRun(6.5, -6, 6.5, 5, null);
+  const fenceG = K.G(r); const fM = K.m('#6b5240', { map: K.photo('assets/tex/oak.jpg', [5, 1], '#917962'), r: 0.6 });
+  const fenceRun = (x1, z1, x2, z2) => { const len = Math.hypot(x2 - x1, z2 - z1), ang = Math.atan2(x2 - x1, z2 - z1), cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
+    for (let i = 0; i < 7; i++) { const b = K.Bs(fenceG, 0.03, 0.12, len, fM, cx, 0.06 + i * 0.15, cz); b.rotation.y = ang; }
+    const cap = K.Bs(fenceG, 0.05, 0.03, len + 0.07, blackM, cx, 1.1, cz); cap.rotation.y = ang;
+    const n = Math.max(1, Math.round(len / 1.8)); for (let i = 0; i <= n; i++) { const t = i / n; K.Bs(fenceG, 0.07, 1.13, 0.07, blackM, x1 + (x2 - x1) * t, 0, z1 + (z2 - z1) * t); } };
+  fenceRun(-6.5, -6, -0.62, -6); fenceRun(0.62, -6, 11.55, -6);
+  fenceRun(-6.5, -6, -6.5, 5);
   K.merge(fenceG);
   // things spread over the whole yard (the fence all round, the birds, the windows, the long gutter): the camera
   // aims at one stretch of them, not at the empty middle of the yard. An unseen box marks that stretch.
   const aimBox = (w, h, d, x, y, z) => { const m = K.B(r, w, h, d, fM, x, y, z); m.visible = false; m.castShadow = false; return m; };
   R.add('ga_fence', 'fence', fenceG, {}, { say: 'the fence', focus: aimBox(2.4, 1.1, 0.1, -2.2, 0, -6) });
   const gate = K.G(r, -0.55, 0, -6); const gateLeaf = K.G(gate);
-  for (let i = 0; i < 6; i++) K.B(gateLeaf, 0.1, 1.15, 0.03, fM, 0.1 + i * 0.18, 0, 0);
-  K.B(gateLeaf, 1.1, 0.06, 0.04, fM, 0.55, 0.3, 0); K.B(gateLeaf, 1.1, 0.06, 0.04, fM, 0.55, 0.85, 0);
+  for (const x of [0.02, 1.08]) K.Bs(gateLeaf, 0.04, 1.12, 0.05, blackM, x, 0, 0);
+  for (const y of [0, 1.08]) K.Bs(gateLeaf, 1.1, 0.04, 0.05, blackM, 0.55, y, 0);
+  for (let i = 0; i < 7; i++) K.Bs(gateLeaf, 1.02, 0.12, 0.03, fM, 0.55, 0.06 + i * 0.15, 0);
+  K.Bs(gateLeaf, 0.025, 0.32, 0.03, steelD, 0.96, 0.45, -0.045);
   K.merge(gateLeaf);
   R.add('ga_gate', 'gate', gate, { open: A.hinge(gateLeaf, 'y', 1.5, { s: 'door', sc: 'doorClose' }) }, { say: 'the gate' });
   // tree with leaves, birdhouse, swing hanging from a branch
@@ -4438,7 +4491,7 @@ function garden(K, R) {
   R.add('ga_tree', 'tree', tree, {}, { say: 'the tree' });
   R.tick((dt, t) => { crown.rotation.z = Math.sin(t * 0.8) * 0.015; crown.rotation.x = Math.sin(t * 0.6) * 0.01; });
   const bh = K.G(tree, 0.05, 1.7, 0.3);
-  K.B(bh, 0.25, 0.25, 0.22, K.m('#d35400', { r: 0.7 }), 0, 0, 0); const roof = K.B(bh, 0.32, 0.03, 0.28, K.m('#2c3e50'), -0.07, 0.27, 0); roof.rotation.z = 0.5; const roof2 = K.B(bh, 0.32, 0.03, 0.28, K.m('#2c3e50'), 0.07, 0.27, 0); roof2.rotation.z = -0.5;
+  K.B(bh, 0.25, 0.25, 0.22, K.m('#f2f0ea', { r: 0.7 }), 0, 0, 0); const roof = K.B(bh, 0.32, 0.03, 0.28, blackM, -0.07, 0.27, 0); roof.rotation.z = 0.5; const roof2 = K.B(bh, 0.32, 0.03, 0.28, blackM, 0.07, 0.27, 0); roof2.rotation.z = -0.5;
   K.C(bh, 0.04, 0.04, 0.01, K.m('#111'), 0, 0.13, 0.112).rotation.x = Math.PI / 2;
   K.merge(bh);
   R.add('ga_birdhouse', 'birdhouse', bh, {}, { say: 'the birdhouse' });
@@ -4462,15 +4515,21 @@ function garden(K, R) {
   R.add('ga_rake', 'rake', rake, { rake: A.once('Rake the leaves', (o, eng) => { pileLeaves.forEach(([l, p], i) => tw(eng, l.position, { x: p.x * 0.25, z: p.z * 0.25, y: 0.02 + (i % 5) * 0.03 }, 900, {})); if (eng) wiggle(eng, rk, 'x', 0.3, 4, 160); }, { s: 'sweep' }) }, { say: 'the rake' });
   // flower bed with flowers + weeds (right)
   const bed = K.G(r, 3.6, 0, 0.0);
-  K.B(bed, 1.4, 0.15, 3.4, K.m('#5b3a26', { r: 1 }), 0, 0, 0);
+  K.B(bed, 1.4, 0.15, 3.4, K.m('#5a4030', { map: K.tex.noise('#5a4030', [2, 4], 0.12), r: 1 }), 0, 0, 0);
+  const bstM = K.m('#ddd5c6', { r: 0.9 });
+  for (let i = 0; i < 12; i++) for (const s of [-1, 1]) lowS(bed, 0.09, bstM, s * 0.77, 0.05, -1.65 + i * 0.3, 1.0, 0.6, 1.4);
+  for (let i = 0; i < 5; i++) for (const s of [-1, 1]) lowS(bed, 0.09, bstM, -0.6 + i * 0.3, 0.05, s * 1.78, 1.4, 0.6, 1.0);
+  K.merge(bed);
   const flowers = K.G(bed); const petal = ['#ff6b6b', '#feca57', '#ff9ff3', '#ffffff', '#a29bfe'];
   const heads = [];
   for (let i = 0; i < 16; i++) { const fx = (i % 4) * 0.32 - 0.48, fz = Math.floor(i / 4) * 0.8 - 1.2; K.C(flowers, 0.01, 0.01, 0.45, K.m('#3f7a30'), fx, 0.15, fz); const h = K.G(flowers, fx, 0.62, fz); for (let k = 0; k < 5; k++) K.S(h, 0.04, K.m(petal[i % petal.length], { r: 0.8 }), Math.cos(k * 1.256) * 0.045, 0, Math.sin(k * 1.256) * 0.045, 1, 0.4, 1); K.S(h, 0.03, K.m('#f9ca24'), 0, 0.01, 0); K.merge(h); heads.push(h); }
+  const fl2 = [K.m('#3f7a30', { r: 0.85 }), K.m('#5a9a40', { r: 0.85 })];
+  for (let i = 0; i < 12; i++) lowS(flowers, 0.14, fl2[i % 2], ((i % 3) - 1) * 0.42 + 0.05, 0.2, -1.45 + Math.floor(i / 3) * 0.8 + 0.3, 1.4, 0.7, 1.3);
   K.merge(flowers);
   R.add('ga_flower', 'flower', flowers, {}, { say: 'the flowers' });
   R.tick((dt, t) => heads.forEach((h, i) => { h.rotation.z = Math.sin(t * 1.5 + i) * 0.08; }));
   const weeds = K.G(bed); const wM = K.m('#7a8f2a', { r: 1 });
-  for (let i = 0; i < 7; i++) { const wx = (K.rnd() - 0.5) * 1.1, wz = (K.rnd() - 0.5) * 3; for (let k = 0; k < 4; k++) { const b = K.B(weeds, 0.02, 0.18 + K.rnd() * 0.1, 0.01, wM, wx + k * 0.02, 0.15, wz); b.rotation.z = (k - 1.5) * 0.3; } }
+  for (let i = 0; i < 7; i++) { const wx = (K.rnd() - 0.5) * 1.1, wz = (K.rnd() - 0.5) * 3; for (let k = 0; k < 4; k++) { const b = K.B(weeds, 0.04, 0.24 + K.rnd() * 0.12, 0.02, wM, wx + k * 0.035, 0.15, wz); b.rotation.z = (k - 1.5) * 0.3; } }
   K.merge(weeds);
   R.add('ga_weeds', 'weeds', weeds, {
     pulled: A.flag((v) => { weeds.visible = !v; }),
@@ -4478,11 +4537,19 @@ function garden(K, R) {
   }, { say: 'the weeds' });
   R.objects.find(o => o.id === 'ga_weeds').acts.pulled.apply = (v) => { weeds.visible = !v; if (!v) weeds.position.y = 0; };
   // bushes along the back fence
-  const bushes = K.G(r); for (let i = 0; i < 5; i++) { const bx = 1.5 + i * 0.95; K.S(bushes, 0.55, lM[i % 3], bx, 0.4, -5.4, 1, 0.75, 0.8); K.S(bushes, 0.4, lM[(i + 1) % 3], bx + 0.35, 0.35, -5.3, 1, 0.8, 0.8); }
-  K.merge(bushes);
+  const bushes = K.G(r); const bxM = [K.m('#3f7a30', { r: 0.85 }), K.m('#4f8f3a', { r: 0.85 }), K.m('#35692a', { r: 0.85 })], stemM = K.m('#5d4632', { r: 0.9 });
+  const hyd = [K.m('#f5f3ee', { r: 0.85 }), K.m('#e9eef2', { r: 0.85 }), K.m('#f6dbe4', { r: 0.85 })];
+  [[1.5, 0], [2.55, 1], [3.6, 0], [4.65, 1], [5.7, 0]].forEach(([bx, kind], n) => {
+    if (!kind) { K.C(bushes, 0.03, 0.035, 1.45, stemM, bx, 0, -5.45, 8); K.S(bushes, 0.34, bxM[0], bx, 0.4, -5.45, 1, 1, 1, 14); K.S(bushes, 0.27, bxM[1], bx, 0.98, -5.45, 1, 1, 1, 14); K.S(bushes, 0.19, bxM[2], bx, 1.45, -5.45, 1, 1, 1, 12); return; }
+    K.S(bushes, 0.5, bxM[n % 3], bx, 0.42, -5.4, 1.1, 0.85, 0.9, 14);
+    for (let i = 0; i < 11; i++) { const a = i * 2.39, rr = 0.2 + (i % 3) * 0.12; lowS(bushes, 0.12, hyd[(i + n) % 3], bx + Math.cos(a) * rr, 0.62 + (2 - (i % 3)) * 0.07, -5.4 + Math.sin(a) * rr * 0.8 - 0.12); }
+  });
+  K.merge(bushes, [], { vc: true });
   R.add('ga_bush', 'bush', bushes, {}, { say: 'the bushes' });
   // vegetable patch: soil, shovel, seeds, wheelbarrow
-  const soil = K.G(r, -0.8, 0, -3.2); K.RB(soil, 2.2, 0.12, 1.2, 0.05, K.m('#5a3d2b', { r: 1 }), 0, 0, 0);
+  const soil = K.G(r, -0.8, 0, -3.2); K.RB(soil, 2.2, 0.12, 1.2, 0.05, K.m('#6a4d38', { r: 1 }), 0, 0, 0);
+  for (const s of [-1, 1]) { K.Bs(soil, 2.26, 0.15, 0.03, blackM, 0, 0, s * 0.615); K.Bs(soil, 0.03, 0.15, 1.26, blackM, s * 1.115, 0, 0); }
+  K.merge(soil);
   const sprouts = K.G(soil); for (let i = 0; i < 10; i++) { const s = K.S(sprouts, 0.05, K.m('#6ab04c'), -0.9 + i * 0.2, 0.15, (i % 2 ? 0.25 : -0.25), 1, 1.4, 0.6); } K.merge(sprouts); sprouts.scale.setScalar(0.01); sprouts.visible = false;
   R.add('ga_soil', 'soil', soil, {}, { say: 'the soil' });
   const shovel = K.G(r, 0.5, 0.1, -3.4, 0.4); K.C(shovel, 0.015, 0.015, 1.0, K.m('#b5651d'), 0, 0.15, 0); K.B(shovel, 0.2, 0.26, 0.02, K.m('#7f8c8d', { mt: 0.8, r: 0.35 }), 0, -0.08, 0); shovel.rotation.z = 0.15;
@@ -4511,7 +4578,14 @@ function garden(K, R) {
     eng.tween(can.position, { x: 3.1, y: 0.5, z: 1.2 }, 600, () => { eng.tween(can.rotation, { z: -0.7 }, 300, () => { canDrops.visible = true; sound.one('pour'); setTimeout(() => { canDrops.visible = false; eng.tween(can.rotation, { z: 0 }, 300); eng.tween(can.position, { x: hp.x, y: hp.y, z: hp.z }, 600); }, 1400); }); });
   }, { s: 'whoosh' }) }, { say: 'the watering can' });
   R.tick(dt => { if (canDrops.visible) canDrops.children.forEach(d => { d.position.y -= dt * 2; if (d.position.y < -0.55) d.position.y = 0; }); });
-  const pots = K.G(r); for (const [x, s] of [[-2.2, 1.2], [-1.4, 0.9], [2.2, 1.0]]) plant(K, pots, x, 0, 4.5, s, '#c0643b');
+  const pots = K.G(r); const potM = K.m('#e4dccb', { r: 0.8 }), potB = K.m('#cfc4ae', { r: 0.8 }), soilP = K.m('#4a3424', { r: 1 }), leafP = [K.m('#4d8a38', { r: 0.7 }), K.m('#62a046', { r: 0.7 })];
+  for (const [x, s] of [[-2.2, 1.2], [-1.4, 0.9], [2.2, 1.0]]) {
+    K.C(pots, 0.27 * s, 0.19 * s, 0.56 * s, potM, x, 0, 4.5, 18); K.T(pots, 0.265 * s, 0.025 * s, potB, x, 0.56 * s, 4.5, Math.PI * 2, Math.PI / 2, 0);
+    for (const y of [0.16, 0.32]) K.T(pots, (0.205 + y * 0.12) * s, 0.008 * s, potB, x, y * s, 4.5, Math.PI * 2, Math.PI / 2, 0);
+    K.C(pots, 0.25 * s, 0.25 * s, 0.02, soilP, x, 0.53 * s, 4.5, 14);
+    for (let i = 0; i < 7; i++) frond(pots, leafP[i % 2], x, 0.55 * s, 4.5, i * 0.9 + x, -1.0 + (i % 3) * 0.28, (0.5 + (i % 2) * 0.2) * s, 0.12 * s, 0.02);
+  }
+  K.merge(pots, [], { vc: true });
   R.add('ga_pot', 'flowerpot', pots, {}, { say: 'the flowerpots', focus: aimBox(1.3, 0.8, 0.4, -1.8, 0, 4.5) }); // aim at the pair left of the door, not at the door between the pots
   const hr = K.G(r, 1.4, 0, 4.75);
   K.C(hr, 0.25, 0.25, 0.12, K.m('#2d3436'), 0, 0.35, 0).rotation.x = Math.PI / 2; hr.children[0].position.set(0, 0.35, 0);
@@ -4537,7 +4611,7 @@ function garden(K, R) {
   R.add('ga_sprinkler', 'sprinkler', spr, { on: A.power(v => { jets.visible = v; }, { loop: 'sprinkler' }) }, { say: 'the sprinkler' });
   R.tick((dt, t) => { const o = R.objects.find(x => x.id === 'ga_sprinkler'); if (!o.st.on) return; head.rotation.y += dt * 2.5; jets.children.forEach((d, i) => { const side = i % 2 ? 1 : -1, k = ((t * 1.2 + (i >> 1) / 12) % 1); d.position.set(side * (0.15 + k * 1.6), 0.05 + Math.sin(k * Math.PI) * 0.7, 0); }); });
   const bench = K.G(r, -4.6, 0, 0.6, Math.PI / 2);
-  const bwM = K.m('#a0693c', { r: 0.6 }), biM = K.m('#2d3436', { mt: 0.6, r: 0.4 });
+  const bwM = walnut, biM = blackM;
   for (let i = 0; i < 4; i++) K.B(bench, 1.5, 0.03, 0.09, bwM, 0, 0.45, -0.15 + i * 0.1);
   for (let i = 0; i < 2; i++) K.B(bench, 1.5, 0.09, 0.03, bwM, 0, 0.6 + i * 0.13, -0.22);
   for (const x of [-0.65, 0.65]) { K.B(bench, 0.05, 0.45, 0.4, biM, x, 0, 0); K.B(bench, 0.05, 0.4, 0.05, biM, x, 0.45, -0.22); }
@@ -4563,50 +4637,172 @@ function garden(K, R) {
   K.C(bf, 0.006, 0.006, 0.06, K.m('#222'), 0, -0.03, 0).rotation.x = Math.PI / 2;
   R.add('ga_butterfly', 'butterfly', bf, {}, { say: 'the butterfly' });
   R.tick((dt, t) => { bf.position.set(3.4 + Math.sin(t * 0.5) * 0.8, 0.9 + Math.sin(t * 1.7) * 0.25, Math.sin(t * 0.33) * 1.4); bf.rotation.y = t * 0.5; wl.rotation.z = Math.sin(t * 18) * 0.9; wr2.rotation.z = -Math.sin(t * 18) * 0.9; });
-  R.bounds = { minX: -6, maxX: 6, minZ: -5.5, maxZ: 4.6 };
-  R.start = { pos: [0, 1.6, 3.6], from: [0, 1.6, 5.8], yaw: 0 };
+  // ================= decor after the reference photo (no words, nothing to tap: the yard's words stay the same)
+  const dec = K.G(r), decVC = K.G(r);
+  // move every mesh of the nested groups (loungers, palms, stools...) up into g with its transform baked in, so one merge covers them all
+  const bake = g => { g.updateWorldMatrix(true, true); const inv = g.matrixWorld.clone().invert(), ms = []; g.traverse(m => { if (m.isMesh && m.parent !== g) ms.push(m); });
+    for (const m of ms) { const geo = m.geometry.clone(); geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)); const n = new THREE.Mesh(geo, m.material); n.castShadow = m.castShadow; n.receiveShadow = m.receiveShadow; m.parent.remove(m); g.add(n); }
+    for (const c of [...g.children]) if (!c.isMesh) g.remove(c); }; // decVC: plain-colored pieces merged into one mesh with vertex colors
+  const travM = K.m('#ffffff', { map: travTex(4, 2.6), r: 0.55 }), travTop = K.m('#e8dfcd', { map: K.tex.noise('#e8dfcd', [2, 1], 0.05), r: 0.5 });
+  const teakM = K.m('#a77b52', { r: 0.6 }), creamC = K.m('#f2ece0', { r: 0.9 }), towelW = K.m('#ffffff', { r: 0.95 }), towelB = K.m('#cfe3ea', { r: 0.95 });
+  const blackB = K.m('#1c1d20', { r: 0.5, mt: 0.3 }), glassR = K.m('#d6ecef', { o: 0.22, r: 0.05, mt: 0.1, side: true });
+  // ---- outdoor kitchen against the house (stone, travertine tops, teak doors) + floor
+  const kfl = K.P(r, 4.2, 2.65, travM, 4.6, 0.006, 3.875, 0, -Math.PI / 2); R.floors.push(kfl);
+  for (const [cx, w] of [[2.93, 0.56], [4.57, 1.16]]) {
+    K.Bs(dec, w, 0.86, 0.6, ledgeM, cx, 0, 4.865); K.Bs(decVC, w + 0.04, 0.05, 0.66, travTop, cx, 0.86, 4.85);
+    for (let i = 0; i < Math.round(w / 0.56); i++) { const dx = cx - w / 2 + 0.28 + i * 0.56; K.Bs(decVC, 0.5, 0.66, 0.02, teakM, dx, 0.1, 4.56); K.Bs(decVC, 0.012, 0.22, 0.02, steelG, dx + 0.18, 0.4, 4.545); }
+  }
+  K.Bs(decVC, 1.2, 0.04, 0.26, teakM, 4.6, 1.5, 5.06); // shelf on the stone wall
+  for (let i = 0; i < 4; i++) K.C(decVC, 0.055, 0.055, 0.16 + (i % 2) * 0.06, [K.m('#e9e2d2', { r: 0.6 }), K.m('#9db7a2', { r: 0.6 }), K.m('#e9e2d2', { r: 0.6 }), K.m('#c9b28e', { r: 0.6 })][i], 4.15 + i * 0.28, 1.54, 5.06, 12);
+  const brd = K.Bs(decVC, 0.32, 0.45, 0.025, K.m('#b98a5a', { r: 0.7 }), 2.95, 0.91, 5.12); brd.rotation.x = -0.12;
+  K.C(decVC, 0.13, 0.1, 0.1, K.m('#ece5d6', { r: 0.7 }), 4.9, 0.91, 4.8, 16); for (let i = 0; i < 5; i++) K.S(decVC, 0.035, K.m('#f2c230', { r: 0.6 }), 4.9 + Math.cos(i * 1.3) * 0.05, 1.0 + (i % 2) * 0.03, 4.8 + Math.sin(i * 1.3) * 0.05, 1, 0.85, 1, 10);
+  // hood and stone chimney over the grill
+  const hood = K.C(dec, 0.13, 0.57, 0.42, K.m('#c8cdd2', { mt: 0.85, r: 0.28 }), 3.6, 1.74, 4.88, 4); hood.rotation.y = Math.PI / 4;
+  K.Bs(dec, 0.22, 0.88, 0.22, K.m('#c8cdd2', { mt: 0.85, r: 0.28 }), 3.6, 2.16, 4.98);
+  K.Bs(dec, 0.66, 1.6, 0.6, ledgeM, 3.6, 3.25, 5.65); K.Bs(decVC, 0.76, 0.06, 0.7, blackB, 3.6, 4.85, 5.65); K.Bs(decVC, 0.28, 0.25, 0.28, blackB, 3.6, 4.91, 5.65);
+  // island with three rattan stools
+  K.Bs(dec, 2.0, 0.86, 0.56, ledgeM, 4.0, 0, 3.6); K.Bs(decVC, 2.14, 0.06, 0.72, travTop, 4.0, 0.86, 3.58);
+  const rattan = K.m('#b88f5e', { map: K.tex.stripes('#c49a66', '#9c7748', [6, 1]), r: 0.85 });
+  for (const sx of [3.3, 4.0, 4.7]) {
+    const st = K.G(decVC, sx, 0, 3.0);
+    for (const [lx, lz] of [[-0.15, -0.15], [0.15, -0.15], [-0.15, 0.15], [0.15, 0.15]]) rod(st, [lx, 0, lz], [lx * 0.6, 0.64, lz * 0.6], 0.012, 0.012, blackB, 6);
+    K.T(st, 0.16, 0.01, blackB, 0, 0.3, 0, Math.PI * 2, Math.PI / 2, 0);
+    K.C(st, 0.19, 0.17, 0.08, rattan, 0, 0.64, 0, 16); K.C(st, 0.18, 0.18, 0.03, creamC, 0, 0.72, 0, 16);
+    const bk = K.C(st, 0.19, 0.19, 0.22, rattan, 0, 0.78, 0.0, 16, true); bk.scale.z = 0.5; bk.position.z = -0.12;
+  }
+  K.C(decVC, 0.07, 0.05, 0.22, K.m('#ffffff', { r: 0.4 }), 3.5, 0.92, 3.6, 14);
+  for (let i = 0; i < 6; i++) lowS(decVC, 0.05, K.m(i % 2 ? '#f6f3ee' : '#4d8a38', { r: 0.8 }), 3.5 + Math.cos(i) * 0.06, 1.17 + (i % 3) * 0.03, 3.6 + Math.sin(i) * 0.06);
+  K.C(decVC, 0.17, 0.1, 0.07, K.m('#d8cdb7', { r: 0.8 }), 4.5, 0.92, 3.6, 16); for (let i = 0; i < 6; i++) K.S(decVC, 0.035, K.m('#f2c230', { r: 0.6 }), 4.5 + Math.cos(i * 1.05) * 0.08, 1.0, 3.6 + Math.sin(i * 1.05) * 0.08, 1, 0.85, 1, 10);
+  // ---- pool deck (teak), travertine coping, infinity pool, glass railing
+  const deckP = (w, d, cx, cz) => { const m = K.P(r, w, d, K.m('#ffffff', { map: deckTex(Math.max(1, Math.round(w / 1.6)), Math.max(1, Math.round(d / 1.6))), r: 0.65 }), cx, 0.04, cz, 0, -Math.PI / 2); R.floors.push(m); return m; };
+  deckP(1.3, 11.4, 7.35, -0.5); deckP(3.6, 4.2, 9.8, 3.1); deckP(3.6, 1.6, 9.8, -5.4); deckP(0.15, 5.6, 11.53, -1.8);
+  for (const [x0, x1, z0, z1] of [[6.7, 8.0, -6.2, 5.2], [8.0, 11.6, 1.0, 5.2], [8.0, 11.6, -6.2, -4.6]]) K.Bs(dec, x1 - x0, 0.034, z1 - z0, K.m('#6e5340', { r: 0.9 }), (x0 + x1) / 2, 0, (z0 + z1) / 2);
+  K.Bs(decVC, 0.34, 0.06, 5.94, travTop, 8.0 - 0.13, 0.04, -1.8); K.Bs(decVC, 3.66, 0.06, 0.34, travTop, 9.76, 0.04, 1.13); K.Bs(decVC, 3.66, 0.06, 0.34, travTop, 9.76, 0.04, -4.73);
+  K.P(dec, 3.45, 5.6, K.m('#ffffff', { map: mosaic(6, 11) }), 9.725, -1.3, -1.8, 0, -Math.PI / 2);
+  K.P(dec, 5.6, 1.3, K.m('#ffffff', { map: mosaic(8, 3) }), 8.0, -0.65, -1.8, Math.PI / 2);
+  K.P(dec, 3.45, 1.3, K.m('#ffffff', { map: mosaic(8, 3) }), 9.725, -0.65, 1.0, Math.PI);
+  K.P(dec, 3.45, 1.3, K.m('#ffffff', { map: mosaic(8, 3) }), 9.725, -0.65, -4.6, 0);
+  K.P(dec, 5.6, 1.3, K.m('#ffffff', { map: mosaic(8, 3) }), 11.45, -0.65, -1.8, -Math.PI / 2);
+  for (let i = 0; i < 3; i++) K.Bs(decVC, 1.2, 1.3 - 0.3 * (i + 1) - 0.0, 0.32, K.m('#eef6f7', { r: 0.5 }), 8.62, -1.3, 0.84 - i * 0.32);
+  K.P(r, 3.45, 5.6, K.m('#ffffff', { map: waterTex, o: 0.82, r: 0.04, mt: 0.1 }), 9.725, -0.03, -1.8, 0, -Math.PI / 2); // runs to the glass: the infinity edge
+  K.Bs(decVC, 0.06, 0.02, 5.6, K.m('#3f5a60', { r: 0.4 }), 11.47, -0.045, -1.8);
+  R.tick((dt, t) => { waterTex.offset.set(Math.sin(t * 0.25) * 0.03, t * 0.012); });
+  for (const lx of [10.25, 10.65]) { rod(dec, [lx, -0.9, 0.93], [lx, 0.45, 0.93], 0.016, 0.016, steelG); rod(dec, [lx, 0.45, 0.93], [lx, 0.62, 1.12], 0.016, 0.016, steelG); rod(dec, [lx, 0.62, 1.12], [lx, 0.07, 1.34], 0.016, 0.016, steelG); }
+  for (let i = 0; i < 3; i++) K.Bs(decVC, 0.42, 0.02, 0.06, steelG, 10.45, -0.25 - i * 0.28, 0.95);
+  // retaining wall at the edge and the frameless glass railing
+  K.Bs(decVC, 0.2, 9.0, 11.4, K.m('#cfc6b5', { map: K.tex.noise('#cfc6b5', [3, 4], 0.08), r: 0.9 }), 11.68, -9.0, -0.5);
+  for (let z = -6.2; z < 5.2; z += 1.425) { K.Bs(dec, 0.02, 1.05, 1.4, glassR, 11.6, 0.05, z + 0.71); K.Bs(decVC, 0.05, 0.12, 0.05, steelG, 11.6, 0.04, z + 0.15); K.Bs(decVC, 0.05, 0.12, 0.05, steelG, 11.6, 0.04, z + 1.27); }
+  K.Bs(decVC, 0.06, 0.03, 11.4, steelG, 11.6, 1.1, -0.5);
+  // loungers with white cushions and towels
+  const lounger = (x, z, ry) => {
+    const lg = K.G(decVC, x, 0.04, z, ry);
+    K.Bs(lg, 0.7, 0.08, 1.9, teakM, 0, 0.22, 0); for (const [lx, lz] of [[-0.3, -0.85], [0.3, -0.85], [-0.3, 0.85], [0.3, 0.85]]) K.Bs(lg, 0.06, 0.22, 0.06, teakM, lx, 0, lz);
+    K.RB(lg, 0.66, 0.09, 1.3, 0.04, towelW, 0, 0.3, 0.28);
+    const bk = K.G(lg, 0, 0.32, -0.38); bk.rotation.x = -0.75; K.Bs(bk, 0.7, 0.06, 0.66, teakM, 0, 0, -0.33); K.RB(bk, 0.66, 0.09, 0.62, 0.04, towelW, 0, 0.05, -0.33);
+    K.RB(lg, 0.5, 0.02, 0.5, 0.01, towelB, 0, 0.395, 0.45); K.RB(lg, 0.5, 0.03, 0.12, 0.015, towelB, 0, 0.395, 0.18);
+  };
+  lounger(8.9, 2.9, Math.PI); lounger(10.2, 2.9, Math.PI); lounger(7.35, -3.2, Math.PI / 2);
+  K.C(dec, 0.22, 0.22, 0.42, teakM, 9.55, 0.04, 3.4, 16); K.C(dec, 0.1, 0.08, 0.22, K.m('#ffffff', { r: 0.4 }), 9.55, 0.46, 3.4, 12);
+  // market umbrellas (cream canopy, teak pole)
+  const umbrella = (x, z, open = 1) => { const u = K.G(decVC, x, 0, z); K.C(u, 0.3, 0.34, 0.08, K.m('#5d5f62', { r: 0.6 }), 0, 0.04, 0, 16); K.C(u, 0.025, 0.025, 2.4, teakM, 0, 0.1, 0, 8);
+    K.C(u, 0.06, 1.25 * open, 0.45, K.m('#efe6d3', { r: 0.95, side: true }), 0, 2.05, 0, 8, true); K.C(u, 0.12, 0.12, 0.18, K.m('#efe6d3', { r: 0.95 }), 0, 2.48, 0, 8); K.C(u, 0.13, 0.13, 0.02, K.m('#efe6d3', { r: 0.95 }), 0, 2.5, 0, 8);
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + Math.PI / 8; rod(u, [0, 2.0, 0], [Math.cos(a) * 1.15, 2.08, Math.sin(a) * 1.15], 0.008, 0.008, teakM, 4); } };
+  umbrella(9.55, 3.95); umbrella(7.35, -1.4);
+  // ---- hedges and palms around the yard
+  const hedge = (w, h, d, x, z) => K.RB(dec, w, h, d, 0.12, K.m('#ffffff', { map: hedgeTex(Math.max(1, Math.round(Math.max(w, d) / 1.2)), Math.max(1, Math.round(h / 1.2))), r: 0.95 }), x, 0, z);
+  hedge(5.85, 2.7, 0.55, -3.68, -6.5); hedge(10.85, 2.7, 0.55, 6.18, -6.5); hedge(0.55, 2.7, 11.95, -6.85, -0.78); hedge(1.6, 2.0, 0.55, 0, -7.1);
+  const palm = (x, z, h, lean = 0.08) => {
+    const pg = K.G(decVC, x, 0, z); const trunkM = K.m('#8c7a64', { r: 0.95 }), ring = K.m('#6f5f4c', { r: 0.95 }), frM = [K.m('#3f7a2e', { r: 0.8 }), K.m('#4f8f38', { r: 0.8 }), K.m('#35692a', { r: 0.8 })];
+    const top = [Math.sin(lean) * h, h, 0];
+    rod(pg, [0, 0, 0], top, 0.11, 0.17, trunkM, 8); for (let i = 1; i < 9; i++) { const t = i / 9; K.T(pg, 0.12 + (1 - t) * 0.05, 0.02, ring, top[0] * t, h * t, 0, Math.PI * 2, Math.PI / 2, 0); }
+    for (let i = 0; i < 11; i++) { const yaw = i * 0.571 * Math.PI / 1.0 + (i % 2) * 0.3; const t1 = frond(pg, frM[i % 3], top[0], h, 0, yaw, -0.25 + (i % 3) * 0.12, 1.3, 0.34, 0.03); frond(pg, frM[(i + 1) % 3], t1[0], t1[1], t1[2], yaw, 0.55 + (i % 2) * 0.2, 1.0, 0.28, 0.03); }
+    for (let i = 0; i < 5; i++) K.S(pg, 0.09, K.m('#7a5a34', { r: 0.8 }), top[0] + Math.cos(i * 1.3) * 0.12, h - 0.15, Math.sin(i * 1.3) * 0.12, 1, 1, 1, 8);
+  };
+  palm(-5.6, -7.0, 6.5); palm(2.6, -7.1, 7.6, -0.06); palm(8.4, -7.0, 6.8); palm(11.0, -6.1, 5.9, -0.12); palm(-7.6, -1.6, 7.2); palm(-7.5, 3.6, 6.0, 0.1);
+  // big canopy trees beyond the hedges
+  const leafT = [K.m('#355f29', { r: 0.9 }), K.m('#447536', { r: 0.9 }), K.m('#2c5424', { r: 0.9 })];
+  for (const [tx, tz, ts] of [[-2.6, -9.5, 2.6], [5.5, -10.0, 3.0], [-9.5, -6.5, 2.4], [13.5, -9.0, 2.2]]) { K.C(decVC, 0.2, 0.3, ts * 1.6, K.m('#5d4632', { r: 0.95 }), tx, 0, tz, 8); for (let i = 0; i < 6; i++) lowS(decVC, ts * (0.7 + (i % 3) * 0.12), leafT[i % 3], tx + Math.cos(i * 1.05) * ts * 0.7, ts * 1.6 + 0.6 + (i % 2) * ts * 0.4, tz + Math.sin(i * 1.05) * ts * 0.5, 1, 0.75, 1); }
+  // ---- pergola over the picnic table (teak posts and rafters, cream curtains, vines, jute rug)
+  const pgW = K.m('#6b4a33', { map: K.tex.wood('#7a5638', '#5e412b', [1, 3]), r: 0.7 });
+  for (const px of [-3.75, -1.05]) for (const pz of [0.15, 2.45]) K.Bs(dec, 0.14, 2.5, 0.14, pgW, px, 0, pz);
+  for (const pz of [0.15, 2.45]) K.Bs(dec, 3.2, 0.2, 0.12, pgW, -2.4, 2.32, pz);
+  for (let i = 0; i < 8; i++) K.Bs(dec, 0.06, 0.12, 2.9, pgW, -3.6 + i * 0.343, 2.52, 1.3);
+  const curt = K.m('#ffffff', { map: K.tex.stripes('#f6f2ea', '#e6dfd2', [3, 1]), r: 0.95, side: true }), tieM = K.m('#cdb89a', { r: 0.9 });
+  for (const px of [-3.75, -1.05]) for (const pz of [0.15, 2.45]) { const off = px < -2 ? -0.12 : 0.12;
+    const cg = K.G(dec, px + off * 0.2, 0, pz); for (let k = 0; k < 3; k++) { const dx = (k - 1) * 0.035; const c1 = K.C(cg, 0.17, 0.045, 1.25, curt, dx, 1.05, 0, 10, true); c1.scale.z = 0.35; const c2 = K.C(cg, 0.045, 0.2, 1.02, curt, dx, 0.03, 0, 10, true); c2.scale.z = 0.35; }
+    K.T(cg, 0.1, 0.018, tieM, 0, 1.05, 0.02, Math.PI * 2, Math.PI / 2, 0); K.Bs(cg, 0.3, 0.02, 0.02, blackB, 0, 2.3, 0); }
+  const vineM = [K.m('#3f7a2e', { r: 0.85 }), K.m('#5a9a40', { r: 0.85 }), K.m('#2f5e24', { r: 0.85 })];
+  for (let i = 0; i < 46; i++) { const vx = -3.8 + (i * 0.618 % 1) * 2.8, vz = (i % 2 ? 0.15 : 2.45) + ((i * 0.37) % 1 - 0.5) * 0.25; lowS(decVC, 0.12 + (i % 3) * 0.03, vineM[i % 3], vx, 2.5 + (i % 3) * 0.05, vz, 1.3, 0.6, 1); }
+  for (const px of [-3.75, -1.05]) for (const pz of [0.15, 2.45]) for (let k = 0; k < 7; k++) lowS(decVC, 0.045, vineM[k % 3], px + Math.sin(k * 2.1) * 0.08, 1.4 + k * 0.15, pz + Math.cos(k * 2.1) * 0.08, 1, 1.3, 1);
+  K.Bs(decVC, 2.4, 0.008, 1.8, K.m('#cdb48d', { map: K.tex.stripes('#d6bf98', '#bfa47a', [8, 1]), r: 1 }), -2.4, 0.004, 1.3);
+  // ---- kids' corner: green rubber floor and a seesaw
+  const rub = K.RB(dec, 2.5, 0.04, 4.4, 0.02, K.m('#4f9a45', { map: K.tex.noise('#4f9a45', [3, 5], 0.08), r: 0.95 }), -5.15, 0, -3.7); R.floors.push(rub);
+  const ss2 = K.G(decVC, -4.35, 0, -2.6);
+  K.Bs(ss2, 0.2, 0.36, 0.2, K.m('#e7c84a', { r: 0.6 }), 0, 0.04, 0); const plank = K.Bs(ss2, 0.22, 0.05, 1.9, K.m('#c9a274', { r: 0.7 }), 0, 0.4, 0); plank.rotation.x = 0.16;
+  for (const s of [-1, 1]) { K.Bs(ss2, 0.24, 0.06, 0.28, K.m('#2f80d6', { r: 0.4 }), 0, 0.41 - s * 0.13, s * 0.75); rod(ss2, [-0.12, 0.47 - s * 0.12, s * 0.58], [0.12, 0.47 - s * 0.12, s * 0.58], 0.015, 0.015, K.m('#e0483a', { r: 0.4 })); rod(ss2, [0, 0.43 - s * 0.12, s * 0.58], [0, 0.65 - s * 0.12, s * 0.58], 0.015, 0.015, K.m('#e0483a', { r: 0.4 })); }
+  // ---- bollard lights along the path and the deck
+  const bolG = K.m('#fff2c8', { e: '#ffd98a', ei: 0.6, r: 0.4 });
+  for (const [bx, bz] of [[-0.75, 2.2], [-0.8, 0.75], [-0.6, -0.75], [0.7, -1.25], [6.55, 1.5], [6.55, -2.5]]) { K.C(decVC, 0.045, 0.045, 0.55, blackB, bx, 0, bz, 10); K.C(decVC, 0.042, 0.042, 0.08, bolG, bx, 0.45, bz, 10); K.C(decVC, 0.06, 0.06, 0.03, blackB, bx, 0.55, bz, 10); }
+  // lantern by the back door
+  K.Bs(decVC, 0.2, 0.36, 0.2, blackB, -2.85, 0, 4.85); K.Bs(decVC, 0.16, 0.3, 0.16, K.m('#fff6dc', { e: '#ffd98a', ei: 0.35, o: 0.85, r: 0.3 }), -2.85, 0.03, 4.85); K.C(decVC, 0.0, 0.14, 0.08, blackB, -2.85, 0.36, 4.85, 4);
+  // ---- big cream planters with palms on the deck corners, bougainvillea and hydrangea mounds
+  const bigPot = (x, z, s) => { K.C(decVC, 0.36 * s, 0.26 * s, 0.7 * s, K.m('#e4dccb', { r: 0.8 }), x, 0.04, z, 16); for (let i = 0; i < 8; i++) frond(decVC, [K.m('#4d8a38', { r: 0.7 }), K.m('#62a046', { r: 0.7 })][i % 2], x, 0.7 * s, z, i * 0.785, -1.1 + (i % 3) * 0.3, 0.9 * s, 0.18 * s, 0.02); };
+  bigPot(7.0, 4.75, 1.2); bigPot(11.2, 4.7, 1.1); bigPot(11.2, -5.75, 1.1); bigPot(7.0, -5.75, 1.2);
+  const boug = [K.m('#d6337f', { r: 0.8 }), K.m('#e2559a', { r: 0.8 }), K.m('#3f7a2e', { r: 0.85 })];
+  for (const [bx, bz, n] of [[7.0, -6.0, 9], [-6.4, -5.9, 8], [-6.4, 4.3, 8], [6.2, -6.05, 6]]) for (let i = 0; i < n; i++) lowS(decVC, 0.26, boug[i % 3], bx + Math.cos(i * 1.7) * 0.4, 0.4 + (i % 3) * 0.35, bz + Math.sin(i * 1.7) * 0.25, 1, 0.8, 1);
+  const hydM = [K.m('#f5f3ee', { r: 0.85 }), K.m('#dfe8f2', { r: 0.85 }), K.m('#3f7a2e', { r: 0.85 })];
+  for (let k = 0; k < 7; k++) { const hx = -6.35, hz = -0.9 + k * 0.8; if ((hz > -1.4 && hz < -0.6) || hz > 1.9) continue; for (let i = 0; i < 5; i++) lowS(decVC, 0.2, hydM[i % 3], hx + Math.cos(i * 1.3) * 0.1, 0.25 + (i % 2) * 0.18, hz + Math.sin(i * 1.3) * 0.25, 1, 0.85, 1); }
+  // ---- the view past the railing: valley floor, hills, tree clumps and tiled roofs
+  K.P(r, 140, 160, K.m('#5f8f45', { map: K.tex.noise('#5f8f45', [10, 10], 0.12), r: 1 }), 81.7, -9, 0, 0, -Math.PI / 2);
+  const hillM = [K.m('#5b8a44', { r: 1 }), K.m('#6b9a52', { r: 1 }), K.m('#4d7a3a', { r: 1 }), K.m('#7aa25e', { r: 1 })];
+  [[48, -32, 22, 8], [58, -4, 26, 11], [52, 26, 22, 9], [90, -28, 40, 19], [88, 22, 42, 21], [40, 9, 12, 4]].forEach(([hx, hz, hr, hy], i) => K.S(decVC, hr, hillM[i % 4], hx, -9, hz, 1.4, hy / hr, 1.1, 14));
+  const roofT = K.m('#b4563b', { r: 0.85 }), wallT = K.m('#efe6d6', { r: 0.9 });
+  for (let i = 0; i < 16; i++) { const hx = 22 + (i * 7.3) % 26, hz = -22 + (i * 11.7) % 44; K.Bs(decVC, 2.2, 1.6, 1.8, wallT, hx, -9, hz); const rf = K.C(decVC, 0.01, 1.7, 0.9, roofT, hx, -7.4, hz, 4); rf.rotation.y = Math.PI / 4; rf.scale.set(1.0, 1, 0.85); }
+  for (let i = 0; i < 26; i++) { const tx = 16 + (i * 5.9) % 34, tz = -30 + (i * 13.1) % 60; lowS(decVC, 1.6 + (i % 3) * 0.6, leafT[i % 3], tx, -8 + (i % 2), tz, 1, 0.8, 1); }
+  bake(dec); bake(decVC); K.merge(dec); K.merge(decVC, [], { vc: true, rm: true });
+  R.bounds = { minX: -6, maxX: 10.9, minZ: -5.5, maxZ: 4.6 };
+  R.start = { pos: [0, 1.6, 3.6], from: [0, 1.6, 5.8], yaw: -0.25 };
   // back door of the house: the entry
-  const bdp = K.G(r, -0.55, 0, 5.05); const bdl = K.G(bdp, 0.55, 0, 0); K.B(bdl, 1.08, 2.18, 0.05, K.m('#3d6b5e', { r: 0.5 }), 0, 0, 0); K.S(bdl, 0.035, K.m('#c9a96a', { mt: 0.9, r: 0.25 }), 0.42, 1.0, -0.04);
+  const bdp = K.G(r, -0.55, 0, 5.05); const bdl = K.G(bdp, 0.55, 0, 0); K.B(bdl, 1.08, 2.18, 0.05, K.m('#1f2023', { r: 0.4, mt: 0.2 }), 0, 0, 0); K.Bs(bdl, 0.16, 1.7, 0.01, K.m('#6f8796', { r: 0.08, mt: 0.4 }), -0.3, 0.24, -0.027);
+  K.Bs(bdl, 0.025, 0.75, 0.025, steelD, 0.4, 0.68, -0.075); for (const y of [0.74, 1.37]) K.Bs(bdl, 0.015, 0.015, 0.05, steelD, 0.4, y, -0.05); K.merge(bdl);
   R.add('ga_door', 'door', bdp, { open: A.hinge(bdp, 'y', 1.6) }, { say: 'the back door' });
   // ---- more detail -------------------------------------------------------
-  const V3 = (px, py, pz) => new THREE.Vector3(px, py, pz);
-  const steelG = K.m('#b8bec4', { mt: 0.85, r: 0.3 }), blackG = K.m('#1c1d20', { r: 0.6 });
   const sitAt = (eng, x, z, y, look) => { eng.tween(eng.camProxy, { x, z, y }, 1100); eng.lookAtPoint(look, 1100); };
   // the house: roof, gutter, windows, porch light, string lights, doormat
   R.add('ga_house', 'house', house, {}, { say: 'the house', labelAt: V3(-1.8, 2.75, 5.15), aim: eng => V3(eng.camera.position.x, 2.0, 5.2) });
   const hroof = K.G(r, 0, 3.25, 4.9); const roofP = K.G(hroof); roofP.rotation.x = -0.5; // eave just in front of the wall top, so the slope shows from the yard
-  K.B(roofP, 14.6, 0.1, 2.0, K.m('#ffffff', { map: K.tex.tiles('#7a4b3a', '#5e392c', 6, [12, 2]), r: 0.85 }), 0, 0, 1.0);
+  K.B(roofP, 20.6, 0.1, 2.0, K.m('#ffffff', { map: K.tex.stripes('#4a4e53', '#3f4348', [13, 1]), r: 0.5, mt: 0.35 }), 2.5, 0, 1.0);
   R.add('ga_roof', 'roof', hroof, {}, { say: 'the roof', focus: aimBox(5, 0.35, 0.5, 0, 3.25, 5.15), dist: 5, front: V3(0, 0.35, -1) }); // the lower slope, seen from out in the yard; the roof's middle is inside the house
-  const gut = K.G(r, 0, 3.13, 4.86); const gutM = K.m('#f2f2ee', { r: 0.4 });
-  K.B(gut, 14.6, 0.12, 0.014, gutM, 0, 0, -0.06); K.B(gut, 14.6, 0.014, 0.12, gutM, 0, 0, 0);
-  K.B(gut, 0.08, 3.13, 0.08, gutM, 6.1, -3.13, 0.24); K.B(gut, 0.08, 0.08, 0.3, gutM, 6.1, -3.13, 0.07);
+  const gut = K.G(r, 0, 3.13, 4.86); const gutM = K.m('#26282b', { r: 0.4, mt: 0.3 });
+  K.B(gut, 20.6, 0.12, 0.014, gutM, 2.5, 0, -0.06); K.B(gut, 20.6, 0.014, 0.12, gutM, 2.5, 0, 0);
+  K.B(gut, 0.08, 3.13, 0.08, gutM, -6.2, -3.13, 0.24); K.B(gut, 0.08, 0.08, 0.3, gutM, -6.2, -3.13, 0.07);
   K.merge(gut);
   R.add('ga_gutter', 'gutter', gut, {}, { say: 'the gutter', focus: aimBox(3, 0.12, 0.12, -2, 3.13, 4.86), dist: 4, front: V3(0, 0.35, -1) });
-  const winG = K.G(r); const glassW = K.m('#bcdff5', { o: 0.7, r: 0.05 }), trim = K.m('#ffffff', { r: 0.5 }), shut = K.m('#3d6b5e', { r: 0.6 });
-  for (const wx of [-3.5, 3.5]) {
-    K.B(winG, 1.6, 1.1, 0.05, glassW, wx, 1.2, 5.18);
-    K.B(winG, 1.72, 0.06, 0.08, trim, wx, 1.14, 5.16); K.B(winG, 1.72, 0.06, 0.08, trim, wx, 2.3, 5.16); K.B(winG, 0.06, 1.22, 0.08, trim, wx - 0.83, 1.14, 5.16); K.B(winG, 0.06, 1.22, 0.08, trim, wx + 0.83, 1.14, 5.16);
-    K.B(winG, 0.04, 1.1, 0.06, trim, wx, 1.2, 5.16); K.B(winG, 1.6, 0.04, 0.06, trim, wx, 1.73, 5.16); K.B(winG, 1.85, 0.05, 0.16, trim, wx, 1.09, 5.12);
-    for (const s of [-1, 1]) K.B(winG, 0.42, 1.25, 0.04, shut, wx + s * 1.1, 1.12, 5.17);
+  const winG = K.G(r); const glassW = K.m('#3a4955', { o: 0.95, r: 0.08, mt: 0.4 }), trim = blackM;
+  for (const wx of [-3.5, 7.3]) {
+    K.Bs(winG, 1.9, 1.6, 0.04, glassW, wx, 0.7, 5.18);
+    K.Bs(winG, 2.02, 0.06, 0.08, trim, wx, 0.64, 5.16); K.Bs(winG, 2.02, 0.06, 0.08, trim, wx, 2.3, 5.16); K.Bs(winG, 0.06, 1.72, 0.08, trim, wx - 0.98, 0.64, 5.16); K.Bs(winG, 0.06, 1.72, 0.08, trim, wx + 0.98, 0.64, 5.16);
+    K.Bs(winG, 0.04, 1.6, 0.06, trim, wx + 0.3, 0.7, 5.16); K.Bs(winG, 2.1, 0.04, 0.18, K.m('#2b2c30', { r: 0.5 }), wx, 0.6, 5.11);
   }
   K.merge(winG, [], { vc: true });
-  R.add('ga_window', 'window', winG, {}, { say: 'the windows', labelAt: new THREE.Vector3(-3.5, 2.5, 5.1), focus: aimBox(1.7, 1.2, 0.08, -3.5, 1.14, 5.16) });
+  R.add('ga_window', 'window', winG, {}, { say: 'the windows', labelAt: new THREE.Vector3(-3.5, 2.6, 5.1), focus: aimBox(2.0, 1.72, 0.08, -3.5, 0.64, 5.16) });
   const pl = K.G(r, 0.95, 1.85, 5.17); const plM = K.m('#2d3436', { r: 0.5, mt: 0.4 });
-  K.B(pl, 0.06, 0.14, 0.04, plM, 0, 0.1, 0.01); K.B(pl, 0.16, 0.025, 0.16, plM, 0, 0, -0.09); K.C(pl, 0, 0.12, 0.07, plM, 0, 0.27, -0.09, 4);
-  const plGlass = K.m('#fff3d6', { e: '#ffcf73', ei: 0, r: 0.2 }); K.B(pl, 0.12, 0.245, 0.12, plGlass, 0, 0.025, -0.09);
+  const plM2 = K.m('#1c1d20', { r: 0.45, mt: 0.3 }); K.Bs(pl, 0.09, 0.34, 0.02, plM2, 0, -0.04, 0.0); K.Bs(pl, 0.03, 0.03, 0.06, plM2, 0, 0.12, -0.04);
+  K.C(pl, 0.055, 0.055, 0.13, plM2, 0, -0.03, -0.1, 16); K.C(pl, 0.055, 0.055, 0.12, plM2, 0, 0.16, -0.1, 16);
+  const plGlass = K.m('#fff3d6', { e: '#ffcf73', ei: 0, r: 0.2 }); K.C(pl, 0.05, 0.05, 0.06, plGlass, 0, 0.1, -0.1, 16);
   const plL = lampPoint(K, pl, 0, 0.14, -0.25, '#ffd9a0', 5);
   K.merge(pl);
   R.add('ga_porchlight', 'porch-light', pl, { on: A.power(v => { plGlass.emissiveIntensity = v ? 1.6 : 0; plL.intensity = v ? 3 : 0; }, { labels: ['Turn on the porch light', 'Turn off the porch light'], full: true }) }, { say: 'the porch light' });
   const sl8 = K.G(r); const wireM = K.m('#2d3436', { r: 0.6 }), bulbM = K.m('#fff4d6', { e: '#ffcf73', ei: 0, r: 0.3 });
-  for (const cx of [-1.5, 1.5]) {
-    const L = 3, sag = 0.28, R0 = (L * L / 4 + sag * sag) / (2 * sag), half = Math.asin((L / 2) / R0), cy = 2.85 - sag + R0;
-    const wire = K.T(sl8, R0, 0.005, wireM, cx, cy, 5.12, half * 2); wire.rotation.z = 1.5 * Math.PI - half;
-    for (let i = 1; i < 10; i++) { const a = 1.5 * Math.PI - half + (i / 10) * half * 2; K.S(sl8, 0.035, bulbM, cx + R0 * Math.cos(a), cy + R0 * Math.sin(a) - 0.045, 5.1, 1, 1.3, 1, 10); }
+  for (const zz of [0.6, 1.3, 2.0]) { // three strands across the pergola over the picnic table, bulbs on short drops
+    const cx = -2.4, L = 2.6, sag = 0.2, R0 = (L * L / 4 + sag * sag) / (2 * sag), half = Math.asin((L / 2) / R0), cy = 2.42 - sag + R0;
+    const wire = K.T(sl8, R0, 0.005, wireM, cx, cy, zz, half * 2); wire.rotation.z = 1.5 * Math.PI - half;
+    for (let i = 1; i < 8; i++) { const a = 1.5 * Math.PI - half + (i / 8) * half * 2, bx = cx + R0 * Math.cos(a), by = cy + R0 * Math.sin(a); K.C(sl8, 0.003, 0.003, 0.12 + (i % 2) * 0.08, wireM, bx, by - 0.12 - (i % 2) * 0.08, zz, 4); K.S(sl8, 0.042, bulbM, bx, by - 0.17 - (i % 2) * 0.08, zz, 1, 1.35, 1, 10); }
   }
   K.merge(sl8);
   R.add('ga_stringlights', 'string-lights', sl8, { on: A.power(v => { bulbM.emissiveIntensity = v ? 2.2 : 0; }, { labels: ['Turn on the string lights', 'Turn off the string lights'], full: true }) }, { say: 'the string lights' });
-  const welT = K.canvasTex('welcome-mat', 256, 150, (g, w, h) => { g.fillStyle = '#8c5a3c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#5e3a24'; g.lineWidth = 8; g.strokeRect(10, 10, w - 20, h - 20); g.fillStyle = '#3b2416'; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.fillText('WELCOME', w / 2, h / 2 + 15); });
-  const dm = K.G(r, 0, 0, 4.68); K.RB(dm, 0.9, 0.016, 0.55, 0.01, K.m('#6e452e', { r: 1 }), 0, 0.006, 0);
+  const welT = K.canvasTex('welcome-mat', 256, 150, (g, w, h) => { g.fillStyle = '#3a3b3d'; g.fillRect(0, 0, w, h); g.strokeStyle = '#25262a'; g.lineWidth = 8; g.strokeRect(10, 10, w - 20, h - 20); g.fillStyle = '#d9d4ca'; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.fillText('WELCOME', w / 2, h / 2 + 15); });
+  const dm = K.G(r, 0, 0, 4.68); K.RB(dm, 0.9, 0.016, 0.55, 0.01, K.m('#2a2b2e', { r: 1 }), 0, 0.006, 0);
   const dmTop = K.P(dm, 0.86, 0.5, K.m('#ffffff', { map: welT, r: 1 }), 0, 0.0225, 0, 0, -Math.PI / 2); dmTop.rotation.z = Math.PI;
   R.add('ga_doormat', 'doormat', dm, {}, { say: 'the doormat' });
   const pg = K.G(r); pg.add(patio);
@@ -4628,24 +4824,27 @@ function garden(K, R) {
     return best;
   } });
   R.tick((dt, t) => { clouds.position.x = Math.sin(t * 0.03) * 4; });
-  // grill on the patio edge
-  const gr = K.G(r, 3.4, 0, 3.5); const grM = K.m('#1f1f1f', { r: 0.45, mt: 0.3, side: true });
-  for (let i = 0; i < 3; i++) { const a = i * 2.094 + 0.5; K.C(gr, 0.014, 0.014, 0.68, steelG, Math.cos(a) * 0.2, 0, Math.sin(a) * 0.2); }
-  for (const a of [0.5, 2.594]) { const wh = K.C(gr, 0.05, 0.05, 0.03, blackG, 0, 0, 0); wh.rotation.x = Math.PI / 2; wh.position.set(Math.cos(a) * 0.2, 0.05, Math.sin(a) * 0.2 + 0.03); }
-  const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), grM); bowl.position.y = 0.75; bowl.castShadow = K.shadows; gr.add(bowl);
-  for (let i = 0; i < 7; i++) K.B(gr, 0.006, 0.006, 0.5 * Math.sqrt(1 - Math.pow((i - 3) / 3.6, 2)), steelG, (i - 3) * 0.07, 0.74, 0);
-  const coalM = K.m('#3a2a22', { e: '#ff6a1a', ei: 0, r: 0.9 }); for (let i = 0; i < 9; i++) K.S(gr, 0.035, coalM, (K.rnd() - 0.5) * 0.3, 0.6, (K.rnd() - 0.5) * 0.3, 1, 0.6, 1, 8);
-  K.merge(gr, [bowl]);
-  const grLid = K.G(gr, 0, 0.75, -0.3); const lidM = new THREE.Mesh(new THREE.SphereGeometry(0.305, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), grM); lidM.position.set(0, 0, 0.3); lidM.castShadow = K.shadows; grLid.add(lidM);
-  K.B(grLid, 0.14, 0.025, 0.03, K.m('#8b5a2b', { r: 0.6 }), 0, 0.1, 0.6); K.C(grLid, 0.025, 0.025, 0.03, steelG, 0, 0.3, 0.3);
-  const smoke = K.G(gr, 0, 1.05, 0); const smM = K.m('#d9dde0', { o: 0.35, r: 1 }); for (let i = 0; i < 6; i++) K.S(smoke, 0.07 + i * 0.015, smM, 0, i * 0.25, 0, 1, 1, 1, 10); smoke.visible = false;
+  // grill: a stainless grill built into the stone outdoor kitchen against the house (lid hinged at the back)
+  const gr = K.G(r, 3.6, 0, 4.87); const grM = K.m('#c8cdd2', { mt: 0.85, r: 0.28 }), grD = K.m('#2a2c2f', { r: 0.5, mt: 0.4 });
+  K.Bs(gr, 0.78, 0.84, 0.6, grM, 0, 0, 0);
+  for (const s of [-1, 1]) { K.Bs(gr, 0.36, 0.58, 0.01, grM, s * 0.19, 0.08, -0.305); K.Bs(gr, 0.012, 0.36, 0.02, steelG, s * 0.04, 0.2, -0.32); }
+  K.Bs(gr, 0.74, 0.02, 0.56, grD, 0, 0.84, 0); for (const s of [-1, 1]) { K.Bs(gr, 0.74, 0.08, 0.02, grD, 0, 0.84, s * 0.27); K.Bs(gr, 0.02, 0.08, 0.56, grD, s * 0.36, 0.84, 0); }
+  for (let i = 0; i < 4; i++) { const kb = K.C(gr, 0.022, 0.022, 0.025, grD, 0, 0, 0, 12); kb.rotation.x = Math.PI / 2; kb.position.set(-0.24 + i * 0.16, 0.76, -0.31); }
+  const coalM = K.m('#3a2a22', { e: '#ff6a1a', ei: 0, r: 0.9 }); for (let i = 0; i < 12; i++) K.S(gr, 0.03, coalM, (K.rnd() - 0.5) * 0.6, 0.875, (K.rnd() - 0.5) * 0.4, 1, 0.5, 1, 8);
+  for (let i = 0; i < 9; i++) K.Bs(gr, 0.008, 0.01, 0.5, steelG, (i - 4) * 0.08, 0.905, 0);
+  K.merge(gr);
+  const grLid = K.G(gr, 0, 0.92, 0.28);
+  K.RB(grLid, 0.76, 0.17, 0.56, 0.05, grM, 0, 0, -0.28); K.Bs(grLid, 0.5, 0.02, 0.02, steelG, 0, 0.1, -0.6); for (const s of [-1, 1]) K.Bs(grLid, 0.02, 0.06, 0.05, steelG, s * 0.22, 0.07, -0.58);
+  K.C(grLid, 0.025, 0.025, 0.01, K.m('#f3f3f0', { r: 0.4 }), 0, 0.17, -0.3, 12);
+  K.merge(grLid);
+  const smoke = K.G(gr, 0, 1.0, 0); const smM = K.m('#d9dde0', { o: 0.35, r: 1 }); for (let i = 0; i < 6; i++) K.S(smoke, 0.07 + i * 0.015, smM, 0, i * 0.25, 0, 1, 1, 1, 10); smoke.visible = false;
   const gro = R.add('ga_grill', 'grill', gr, {
-    open: A.hinge(grLid, 'x', -1.7, { s: 'door', sc: 'doorClose', labels: ['Open the grill', 'Close the grill'] }),
+    open: A.hinge(grLid, 'x', 1.6, { s: 'door', sc: 'doorClose', labels: ['Open the grill', 'Close the grill'] }),
     on: A.power(v => { coalM.emissiveIntensity = v ? 1.8 : 0; smoke.visible = v; }, { loop: 'fire', labels: ['Light the grill', 'Put out the grill'], full: true }),
   }, { say: 'the grill' });
   R.tick((dt, t) => { if (!smoke.visible) return; smoke.children.forEach((s, i) => { const k = ((t * 0.35 + i / 6) % 1); s.position.set(Math.sin(t + i) * 0.08 + k * 0.2, k * 1.4, Math.cos(t * 0.7 + i) * 0.06); s.scale.setScalar(0.6 + k * 1.4); }); });
   // picnic table with lemonade, a picnic basket and sunscreen
-  const pt = K.G(r, -2.4, 0, 1.3); const ptM = K.m('#ffffff', { map: K.tex.wood('#b07a4f', '#9c6a42', [2, 1]), r: 0.75 });
+  const pt = K.G(r, -2.4, 0, 1.3); const ptM = K.m('#ffffff', { map: K.tex.wood('#93694a', '#7d5a3e', [2, 1]), r: 0.6 });
   for (let i = 0; i < 4; i++) K.B(pt, 1.8, 0.04, 0.17, ptM, 0, 0.72, -0.27 + i * 0.18);
   for (const s of [-1, 1]) { K.B(pt, 1.8, 0.04, 0.26, ptM, 0, 0.42, s * 0.62); for (const lx of [-0.7, 0.7]) { const leg = K.B(pt, 0.07, 0.94, 0.07, ptM, 0, 0, 0); leg.position.set(lx, 0.36, s * 0.45); leg.rotation.x = -s * 0.695; } }
   for (const lx of [-0.7, 0.7]) K.B(pt, 0.06, 0.06, 1.5, ptM, lx, 0.36, 0);
@@ -4672,13 +4871,13 @@ function garden(K, R) {
   const ss = bottle(K, pt, 0.72, 0.76, -0.22, '#ff9f43', 0.16, 0.032, '#ffffff'); K.merge(ss, [], { vc: true });
   R.add('ga_sunscreen', 'sunscreen', ss, { use: A.once('Put on some sunscreen', (o, eng) => { if (eng) bob(eng, ss, 0.08, 2, 140); }, { s: 'squeak' }) }, { say: 'the sunscreen' });
   // hammock on a stand
-  const hm = K.G(r, 3.7, 0, -3.3); const stM = K.m('#6d4c33', { r: 0.7 });
+  const hm = K.G(r, 3.7, 0, -3.3); const stM = K.m('#a77b52', { r: 0.6 });
   K.B(hm, 2.6, 0.08, 0.1, stM, 0, 0, 0);
   for (const s of [-1, 1]) { const post = K.B(hm, 0.08, 1.3, 0.08, stM, 0, 0, 0); post.position.set(s * 1.2, 0.62, 0); post.rotation.z = -s * 0.35; K.B(hm, 0.1, 0.06, 0.7, stM, s * 1.25, 0, 0); }
   K.merge(hm);
-  const hb = K.G(hm, 0, 1.2, 0); const fabH = K.m('#ffffff', { map: K.tex.stripes('#e17055', '#ffeaa7', [3, 1]), r: 0.9, side: true });
+  const hb = K.G(hm, 0, 1.2, 0); const fabH = K.m('#ffffff', { map: macTex, r: 0.95, side: true }), fringeM = K.m('#ece3cf', { r: 0.95 });
   const sagY = xx => -0.5 * (1 - xx * xx);
-  for (let i = 0; i < 10; i++) { const x0 = -1 + i * 0.2, x1 = x0 + 0.2, y0 = sagY(x0), y1 = sagY(x1); const seg = K.B(hb, 0.205, 0.02, 0.72, fabH, 0, 0, 0); seg.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0); seg.rotation.z = Math.atan2(y1 - y0, 0.2); }
+  for (let i = 0; i < 10; i++) { const x0 = -1 + i * 0.2, x1 = x0 + 0.2, y0 = sagY(x0), y1 = sagY(x1); const seg = K.B(hb, 0.205, 0.02, 0.72, fabH, 0, 0, 0); seg.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0); seg.rotation.z = Math.atan2(y1 - y0, 0.2); for (const sz of [-0.37, 0.37]) for (const dx of [-0.05, 0.05]) K.Bs(hb, 0.012, 0.14, 0.012, fringeM, (x0 + x1) / 2 + dx, (y0 + y1) / 2 - 0.15, sz); }
   for (const s of [-1, 1]) { const rp = K.B(hb, 0.012, 0.012, 0.012, stM, 0, 0, 0); rp.scale.x = 36; rp.position.set(s * 1.21, 0.01, 0); }
   K.merge(hb);
   let hAmp = 0;
@@ -4699,10 +4898,11 @@ function garden(K, R) {
   R.add('ga_duck', 'rubber-duck', duck, { squeeze: A.once('Squeeze the duck', (o, eng) => { if (eng) bob(eng, duck, 0.05, 2, 120); }, { s: 'squeak' }) }, { say: 'the rubber duck' });
   R.tick((dt, t) => { duck.position.y = 0.21 + Math.sin(t * 1.7) * 0.008; duck.rotation.z = Math.sin(t * 1.3) * 0.08; });
   // sandbox with a sandcastle and a bucket
-  const sb = K.G(r, -4.9, 0, -4.4); const sbW = K.m('#b07a4f', { r: 0.8 }), sand = K.m('#e8d3a3', { map: K.tex.noise('#e8d3a3', [2, 2], 0.1), r: 1 });
-  for (const s of [-1, 1]) { K.B(sb, 1.4, 0.2, 0.08, sbW, 0, 0, s * 0.66); K.B(sb, 0.08, 0.2, 1.4, sbW, s * 0.66, 0, 0); }
-  K.B(sb, 1.26, 0.14, 1.26, sand, 0, 0, 0);
-  K.merge(sb);
+  const sb = K.G(r, -4.9, 0, -4.4); const sbW = walnut, sand = K.m('#e8d3a3', { map: K.tex.noise('#e8d3a3', [2, 2], 0.1), r: 1 });
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; const bd = K.Bs(sb, 0.62, 0.22, 0.08, sbW, Math.sin(a) * 0.7, 0, Math.cos(a) * 0.7); bd.rotation.y = a; const cap = K.Bs(sb, 0.68, 0.03, 0.17, sbW, Math.sin(a) * 0.71, 0.22, Math.cos(a) * 0.71); cap.rotation.y = a; }
+  const sandC = K.C(sb, 0.69, 0.69, 0.14, sand, 0, 0, 0, 8); sandC.rotation.y = Math.PI / 8;
+  K.RB(sb, 0.24, 0.06, 0.1, 0.02, K.m('#e0483a', { r: 0.45 }), 0.3, 0.14, -0.36); K.C(sb, 0.05, 0.04, 0.07, K.m('#f2c230', { r: 0.45 }), -0.05, 0.14, -0.47, 12); K.C(sb, 0.045, 0.035, 0.06, K.m('#3f8fd8', { r: 0.45 }), 0.45, 0.14, 0.2, 12);
+  K.merge(sb, [], { vc: true });
   R.add('ga_sandbox', 'sandbox', sb, {}, { say: 'the sandbox' });
   const cs = K.G(sb, 0.2, 0.14, 0.15); const csM = K.m('#d9bf86', { r: 1 });
   K.B(cs, 0.3, 0.1, 0.3, csM, 0, 0, 0);
@@ -4717,25 +4917,44 @@ function garden(K, R) {
   K.merge(spade); K.merge(pail);
   R.add('ga_bucket', 'bucket', pail, {}, { say: 'the bucket' });
   // slide
-  const sl = K.G(r, -5.4, 0, -1.0); const slM = K.m('#ff7675', { r: 0.4 }), slB = K.m('#0984e3', { r: 0.45 });
-  K.B(sl, 0.6, 0.06, 0.5, slB, 0, 1.1, 0);
-  for (const sx of [-0.27, 0.27]) { K.B(sl, 0.06, 1.1, 0.06, slB, sx, 0, -0.22); K.B(sl, 0.05, 1.65, 0.05, slB, sx, 0, 0.27); }
-  for (let i = 0; i < 4; i++) K.B(sl, 0.5, 0.04, 0.05, slB, 0, 0.25 + i * 0.27, 0.27);
-  K.merge(sl);
+  const sl = K.G(r, -5.4, 0, -1.0); const slM = K.m('#2f80d6', { r: 0.25 });
+  const wdP = K.m('#c9a274', { r: 0.7 }), wdD = K.m('#a77b52', { r: 0.7 }), creamP = K.m('#f3ecdd', { r: 0.8 }), trimP = K.m('#ffffff', { r: 0.6 }), shing = K.m('#8a5a3a', { r: 0.85 }), darkP = K.m('#3a2c22', { r: 0.9 });
+  for (const [px, pz] of [[-0.5, -0.42], [0.5, -0.42], [-0.5, 1.2], [0.5, 1.2]]) K.Bs(sl, 0.09, 1.1, 0.09, wdD, px, 0, pz);
+  K.Bs(sl, 1.1, 0.07, 1.72, wdP, 0, 1.06, 0.39);
+  for (const s of [-1, 1]) { K.Bs(sl, 0.04, 0.55, 0.04, trimP, s * 0.5, 1.13, -0.4); K.Bs(sl, 0.04, 0.04, 0.62, trimP, s * 0.5, 1.64, -0.1); for (let i = 0; i < 4; i++) K.Bs(sl, 0.02, 0.5, 0.02, trimP, s * 0.5, 1.13, -0.3 + i * 0.12); K.Bs(sl, 0.04, 0.55, 0.04, trimP, s * 0.28, 1.13, -0.4); K.Bs(sl, 0.22, 0.04, 0.04, trimP, s * 0.39, 1.64, -0.4); }
+  const cz = 0.7; // the cabin behind the porch
+  K.Bs(sl, 1.0, 0.92, 0.05, creamP, 0, 1.13, cz + 0.48);
+  for (const s of [-1, 1]) { K.Bs(sl, 0.05, 0.92, 1.0, creamP, s * 0.48, 1.13, cz); K.Bs(sl, 0.3, 0.92, 0.05, creamP, s * 0.35, 1.13, cz - 0.48); }
+  K.Bs(sl, 0.4, 0.22, 0.05, creamP, 0, 1.83, cz - 0.48); K.Bs(sl, 0.4, 0.7, 0.01, darkP, 0, 1.13, cz - 0.45);
+  for (const s of [-1, 1]) { K.Bs(sl, 0.01, 0.3, 0.36, darkP, s * 0.505, 1.45, cz); K.Bs(sl, 0.012, 0.04, 0.44, trimP, s * 0.51, 1.41, cz); K.Bs(sl, 0.012, 0.04, 0.44, trimP, s * 0.51, 1.75, cz); for (const dz of [-0.2, 0.2]) K.Bs(sl, 0.012, 0.38, 0.04, trimP, s * 0.51, 1.41, cz + dz); }
+  for (const [tx, tz] of [[-0.49, cz - 0.49], [0.49, cz - 0.49], [-0.49, cz + 0.49], [0.49, cz + 0.49]]) K.Bs(sl, 0.06, 0.92, 0.06, trimP, tx, 1.13, tz);
+  for (const s of [-1, 1]) { const rp = K.Bs(sl, 0.68, 0.04, 1.24, shing, 0, 0, 0); rp.rotation.z = -s * 0.62; rp.position.set(s * 0.28, 2.27, cz - 0.02); }
+  for (const gz of [cz - 0.48, cz + 0.48]) { const gb = K.C(sl, 0.6, 0.6, 0.04, creamP, 0, 0, 0, 3); gb.rotation.x = -Math.PI / 2; gb.scale.z = 0.444; gb.position.set(0, 2.183, gz); }
+  for (const lz of [-0.33, -0.03]) rod(sl, [-0.55, 1.12, lz], [-0.95, 0, lz], 0.025, 0.025, wdD);
+  for (let i = 1; i < 5; i++) { const t = i / 5; K.Bs(sl, 0.03, 0.03, 0.32, wdD, -0.55 - 0.4 * t, 1.12 * (1 - t) - 0.015, -0.18); }
+  K.merge(sl, [], { vc: true });
   const chute = K.G(sl, 0, 1.12, -0.25); chute.rotation.x = -0.508;
   K.B(chute, 0.5, 0.03, 1.89, slM, 0, -0.03, -0.945); K.B(chute, 0.03, 0.12, 1.89, slM, -0.25, -0.03, -0.945); K.B(chute, 0.03, 0.12, 1.89, slM, 0.25, -0.03, -0.945);
   K.merge(chute);
-  R.add('ga_slide', 'slide', sl, { slide: A.once('Go down the slide', (o, eng) => { if (!eng) return; eng.tween(eng.camProxy, { x: -5.4, z: -0.6, y: 2.4 }, 900); eng.lookAtPoint(V3(-5.4, 0.6, -3.6), 900); setTimeout(() => { sound.one('whoosh'); eng.tween(eng.camProxy, { x: -5.4, z: -2.7, y: 1.0 }, 900); }, 1300); }, { s: 'step' }) }, { say: 'the slide' });
+  R.add('ga_slide', 'slide', sl, { slide: A.once('Go down the slide', (o, eng) => { if (!eng) return; eng.tween(eng.camProxy, { x: -5.4, z: -0.95, y: 2.0 }, 900); eng.lookAtPoint(V3(-5.4, 0.6, -3.6), 900); setTimeout(() => { sound.one('whoosh'); eng.tween(eng.camProxy, { x: -5.4, z: -2.7, y: 1.0 }, 900); }, 1300); }, { s: 'step' }) }, { say: 'the slide' });
   // soccer ball, birdbath, garden gnome, stepping stones, flower bed
   const ballT = K.canvasTex('soccer-ball', 128, 64, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = '#1e1e1e'; for (const [px, py] of [[16, 16], [48, 40], [80, 16], [112, 40], [16, 56], [80, 56], [48, 6], [112, 6]]) { g.beginPath(); for (let k = 0; k < 5; k++) { const a = k * 1.2566 - 1.57; g.lineTo(px + Math.cos(a) * 9, py + Math.sin(a) * 7); } g.fill(); } });
   const ball = K.G(r, -1.0, 0, -0.2); const ballM = K.S(ball, 0.11, K.m('#ffffff', { map: ballT, r: 0.6 }), 0, 0.11, 0);
   const ballH = ball.position.clone();
   R.add('ga_ball', 'ball', ball, { kick: A.once('Kick the ball', (o, eng) => { if (!eng) return; eng.tween(ball.position, { x: ballH.x - 0.4, z: ballH.z - 2.2 }, 900); eng.tween(ballM.rotation, { x: ballM.rotation.x - 18 }, 900, () => setTimeout(() => { eng.tween(ball.position, { x: ballH.x, z: ballH.z }, 1400); eng.tween(ballM.rotation, { x: ballM.rotation.x + 18 }, 1400); }, 900)); }, { s: 'kick' }) }, { say: 'the ball' });
-  const bbath = K.G(r, 1.9, 0, -0.2); const stoneM = K.m('#b9b4aa', { map: K.tex.noise('#b9b4aa', [2, 2], 0.08), r: 0.9 });
-  K.C(bbath, 0.16, 0.2, 0.06, stoneM, 0, 0, 0); K.C(bbath, 0.07, 0.09, 0.62, stoneM, 0, 0.06, 0); K.C(bbath, 0.32, 0.16, 0.1, stoneM, 0, 0.66, 0, 24);
-  K.merge(bbath);
-  K.C(bbath, 0.29, 0.29, 0.01, K.m('#7fb8e0', { o: 0.75, r: 0.05 }), 0, 0.745, 0, 24);
-  const bRip = K.T(bbath, 0.08, 0.006, K.m('#e8f6ff', { o: 0.7, r: 0.1 }), 0, 0.76, 0, Math.PI * 2, Math.PI / 2, 0); bRip.visible = false;
+  const bbath = K.G(r, 2.05, 0, -0.4); const stoneM = K.m('#d9d3c7', { map: K.tex.noise('#d9d3c7', [2, 2], 0.05), r: 0.85 });
+  K.C(bbath, 0.66, 0.68, 0.03, K.m('#ffffff', { map: gravelTex(2, 2), r: 0.9 }), 0, 0, 0, 28);
+  const ringM = K.m('#cfc8ba', { r: 0.9 }); for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; lowS(bbath, 0.07, ringM, Math.cos(a) * 0.69, 0.03, Math.sin(a) * 0.69, 1.2, 0.6, 1); }
+  const bbF = [K.m('#3f7a30', { r: 0.85 }), K.m('#f2a7c3', { r: 0.8 }), K.m('#f5f3ee', { r: 0.8 }), K.m('#b48ad8', { r: 0.8 })];
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + 0.3; lowS(bbath, 0.1, bbF[0], Math.cos(a) * 0.5, 0.08, Math.sin(a) * 0.5, 1.2, 0.7, 1.2); for (let k = 0; k < 3; k++) lowS(bbath, 0.04, bbF[1 + (i + k) % 3], Math.cos(a) * 0.5 + (k - 1) * 0.05, 0.15 + (k % 2) * 0.02, Math.sin(a) * 0.5 + ((k * 7) % 3 - 1) * 0.04); }
+  K.C(bbath, 0.2, 0.24, 0.07, stoneM, 0, 0.03, 0, 8); K.C(bbath, 0.07, 0.1, 0.5, stoneM, 0, 0.1, 0, 16); K.S(bbath, 0.11, stoneM, 0, 0.36, 0, 1, 0.7, 1, 16);
+  K.C(bbath, 0.42, 0.16, 0.12, stoneM, 0, 0.6, 0, 28); K.T(bbath, 0.42, 0.025, stoneM, 0, 0.72, 0, Math.PI * 2, Math.PI / 2, 0);
+  K.C(bbath, 0.045, 0.06, 0.3, stoneM, 0, 0.72, 0, 12); K.C(bbath, 0.16, 0.06, 0.07, stoneM, 0, 1.02, 0, 20); K.S(bbath, 0.035, stoneM, 0, 1.13, 0, 1, 1.3, 1, 10);
+  K.merge(bbath, [], { vc: true });
+  const bbW = K.m('#7fc7e0', { o: 0.8, r: 0.05 }); K.C(bbath, 0.395, 0.395, 0.01, bbW, 0, 0.705, 0, 28); K.C(bbath, 0.14, 0.14, 0.01, bbW, 0, 1.075, 0, 20);
+  const bRip = K.T(bbath, 0.08, 0.006, K.m('#e8f6ff', { o: 0.7, r: 0.1 }), 0, 0.725, 0, Math.PI * 2, Math.PI / 2, 0); bRip.visible = false;
+  const trickle = K.G(bbath); const dropM = K.m('#d6f0fa', { o: 0.7, r: 0.1 }); for (let i = 0; i < 8; i++) K.S(trickle, 0.009, dropM, 0, 0, 0, 1, 1.6, 1, 6);
+  R.tick((dt, t) => trickle.children.forEach((d, i) => { const a = (i % 4) * Math.PI / 2 + 0.4, k = (t * 0.9 + Math.floor(i / 4) / 2) % 1; d.position.set(Math.cos(a) * (0.16 + k * 0.05), 1.09 - k * 0.37, Math.sin(a) * (0.16 + k * 0.05)); }));
   R.add('ga_birdbath', 'birdbath', bbath, { splash: A.once('Splash the water', (o, eng) => { if (!eng) return; bRip.visible = true; bRip.scale.setScalar(0.4); eng.tween(bRip.scale, { x: 3.2, y: 3.2, z: 3.2 }, 800, () => { bRip.visible = false; }); }, { s: 'splash' }) }, { say: 'the birdbath' });
   const gn = K.G(r, 2.7, 0, -1.3, -0.4); const skin = K.m('#f5cba7', { r: 0.6 });
   K.C(gn, 0.09, 0.12, 0.2, K.m('#2e86de', { r: 0.5 }), 0, 0, 0); K.B(gn, 0.2, 0.025, 0.2, K.m('#5d4037', { r: 0.6 }), 0, 0.12, 0);
@@ -4743,8 +4962,9 @@ function garden(K, R) {
   K.C(gn, 0, 0.075, 0.24, K.m('#e74c3c', { r: 0.5 }), 0, 0.3, 0, 14); K.S(gn, 0.008, blackG, -0.025, 0.29, 0.062); K.S(gn, 0.008, blackG, 0.025, 0.29, 0.062);
   K.merge(gn, [], { vc: true });
   R.add('ga_gnome', 'garden-gnome', gn, { hi: A.once('Say hi to the gnome', (o, eng) => { if (eng) wiggle(eng, gn, 'z', 0.15, 4, 110); }, { s: 'pop' }) }, { say: 'the garden gnome' });
-  const stones = K.G(r); const stM2 = K.m('#a9a49a', { map: K.tex.noise('#a9a49a', [1, 1], 0.1), r: 0.95 });
-  [[-0.2, 2.45], [-0.05, 1.8], [0.1, 1.15], [0.05, 0.5], [-0.1, -0.15], [0.05, -0.8], [-0.05, -1.45]].forEach(([sx, sz], i) => { const s = K.C(stones, 0.21, 0.23, 0.03, stM2, sx, 0, sz, 7); s.rotation.y = i * 0.9; s.scale.set(1 + (i % 3) * 0.1, 1, 0.85); });
+  const stones = K.G(r); const stM2 = K.m('#d3cdc1', { map: K.tex.noise('#d3cdc1', [1, 1], 0.07), r: 0.85 });
+  [[-0.05, 2.45, 0.3], [-0.15, 1.85, 1.4], [-0.2, 1.25, 2.2], [-0.12, 0.65, 0.8], [0.0, 0.05, 2.9], [0.12, -0.55, 1.7], [0.15, -1.15, 0.4], [0.05, -1.75, 2.5]].forEach(([sx, sz, ry], i) => { const st = K.C(stones, 0.27, 0.28, 0.035, stM2, sx, 0, sz, 7); st.rotation.y = ry; st.scale.set(1.15 - (i % 3) * 0.08, 1, 0.82 + (i % 2) * 0.1); });
+  K.P(stones, 1.1, 4.8, K.m('#ffffff', { map: gravelTex(1, 4.4), r: 0.9 }), -0.05, 0.004, 0.35, 0, -Math.PI / 2);
   K.merge(stones); stones.children.forEach(c => R.floors.push(c));
   R.add('ga_stones', 'stepping-stones', stones, {}, { say: 'the stepping stones', labelY: 0.25 });
   R.add('ga_bed', 'flower-bed', bed, {}, { say: 'the flower bed' });
@@ -4758,29 +4978,29 @@ function garden(K, R) {
   K.merge(scw, [], { vc: true });
   R.add('ga_scarecrow', 'scarecrow', scw, { wave: A.once('Wave at the scarecrow', (o, eng) => { if (eng) wiggle(eng, scw, 'z', 0.08, 6, 160); }, { s: 'whoosh' }) }, { say: 'the scarecrow' });
   // compost bin, shed, lawn chair
-  const cb = K.G(r, 5.7, 0, -3.9, -0.3); const cbM = K.m('#2d5a3d', { r: 0.6 });
-  K.B(cb, 0.7, 0.8, 0.7, cbM, 0, 0, 0); for (let i = 0; i < 3; i++) K.B(cb, 0.5, 0.025, 0.01, K.m('#1e3d2a', { r: 0.6 }), 0, 0.3 + i * 0.12, 0.351);
+  const cb = K.G(r, 5.7, 0, -3.9, -0.3); const cbM = K.m('#3b3f44', { r: 0.55 });
+  K.B(cb, 0.7, 0.8, 0.7, cbM, 0, 0, 0); for (let i = 0; i < 3; i++) K.B(cb, 0.5, 0.025, 0.01, K.m('#2a2d31', { r: 0.6 }), 0, 0.3 + i * 0.12, 0.351);
   K.B(cb, 0.6, 0.01, 0.6, K.m('#4a3426', { r: 1 }), 0, 0.8, 0);
   K.merge(cb, [], { vc: true });
-  const cbLid = K.G(cb, 0, 0.8, -0.36); K.RB(cbLid, 0.76, 0.05, 0.74, 0.02, cbM, 0, 0, 0.37); K.B(cbLid, 0.16, 0.03, 0.04, K.m('#1e3d2a', { r: 0.6 }), 0, 0.05, 0.68);
+  const cbLid = K.G(cb, 0, 0.8, -0.36); K.RB(cbLid, 0.76, 0.05, 0.74, 0.02, cbM, 0, 0, 0.37); K.B(cbLid, 0.16, 0.03, 0.04, K.m('#2a2d31', { r: 0.6 }), 0, 0.05, 0.68);
   R.add('ga_compost', 'compost-bin', cb, { open: A.hinge(cbLid, 'x', -1.5, { s: 'click', sc: 'doorClose', labels: ['Open the compost bin', 'Close the compost bin'] }) }, { say: 'the compost bin' });
-  const shd = K.G(r, -5.4, 0, 3.0); const shW = K.m('#ffffff', { map: K.tex.stripes('#8fb9a8', '#7aa594', [6, 1]), r: 0.85, side: true }), shTrim = K.m('#f5f5f0', { r: 0.5 });
+  const shd = K.G(r, -5.4, 0, 3.0); const shW = K.m('#ffffff', { map: K.tex.stripes('#3d4044', '#35383c', [6, 1]), r: 0.75, side: true }), shTrim = blackM;
   K.B(shd, 0.05, 2.0, 1.6, shW, -0.875, 0, 0); K.B(shd, 1.8, 2.0, 0.05, shW, 0, 0, -0.775); K.B(shd, 1.8, 2.0, 0.05, shW, 0, 0, 0.775);
   K.B(shd, 0.05, 2.0, 0.35, shW, 0.875, 0, -0.625); K.B(shd, 0.05, 2.0, 0.35, shW, 0.875, 0, 0.625); K.B(shd, 0.05, 0.2, 0.9, shW, 0.875, 1.8, 0);
   K.B(shd, 1.75, 0.02, 1.5, K.m('#5d4a3a', { r: 0.9 }), 0, 0, 0);
   for (const s of [-1, 1]) K.B(shd, 0.06, 2.0, 0.06, shTrim, 0.9, 0, s * 0.8);
   K.B(shd, 0.5, 0.35, 0.3, K.m('#6b4f3a', { r: 1 }), -0.55, 0.02, -0.45); K.B(shd, 0.45, 0.3, 0.3, K.m('#6b4f3a', { r: 1 }), -0.55, 0.02, 0.1);
-  const rf = K.C(shd, 0.98, 0.98, 2.1, K.m('#5e392c', { r: 0.85 }), 0, 0, 0, 3); rf.rotation.set(-Math.PI / 2, 0, Math.PI / 2); rf.scale.set(1.08, 1, 0.55); rf.position.set(0, 2.27, 0);
+  const rf = K.C(shd, 0.98, 0.98, 2.1, K.m('#2b2c30', { r: 0.6, mt: 0.3 }), 0, 0, 0, 3); rf.rotation.set(-Math.PI / 2, 0, Math.PI / 2); rf.scale.set(1.08, 1, 0.55); rf.position.set(0, 2.27, 0);
   K.merge(shd);
-  const shDoor = K.G(shd, 0.9, 0, -0.45); K.B(shDoor, 0.04, 1.8, 0.9, K.m('#f5f5f0', { r: 0.5 }), 0, 0, 0.45); K.B(shDoor, 0.045, 0.04, 0.85, K.m('#8fb9a8', { r: 0.6 }), 0, 0.9, 0.45); K.S(shDoor, 0.025, steelG, 0.04, 0.95, 0.8);
+  const shDoor = K.G(shd, 0.9, 0, -0.45); K.B(shDoor, 0.04, 1.8, 0.9, walnut, 0, 0, 0.45); K.B(shDoor, 0.045, 0.04, 0.85, blackM, 0, 0.9, 0.45); K.S(shDoor, 0.025, steelG, 0.04, 0.95, 0.8);
   K.merge(shDoor, [], { vc: true });
   R.add('ga_shed', 'shed', shd, { open: A.hinge(shDoor, 'y', 1.4, { labels: ['Open the shed', 'Close the shed'] }) }, { say: 'the shed' });
-  const lc = K.G(r, 4.6, 0, 2.2, -Math.PI / 2); const fab = K.m('#ffffff', { map: K.tex.stripes('#00a8ff', '#fbc531', [2, 1]), r: 0.8 }), alu = K.m('#dfe4ea', { mt: 0.7, r: 0.35 });
+  const lc = K.G(r, 7.55, 0.04, 2.55, Math.PI); const fab = K.m('#ffffff', { map: K.tex.stripes('#efe9dd', '#d6ccb9', [2, 1]), r: 0.85 }), alu = K.m('#a77b52', { r: 0.6 });
   K.B(lc, 0.55, 0.03, 0.5, fab, 0, 0.38, 0); const lcb = K.B(lc, 0.55, 0.6, 0.03, fab, 0, 0, 0); lcb.position.set(0, 0.7, -0.28); lcb.rotation.x = -0.25;
   for (const [lx, lz] of [[-0.27, -0.24], [0.27, -0.24], [-0.27, 0.24], [0.27, 0.24]]) K.C(lc, 0.012, 0.012, 0.38, alu, lx, 0, lz);
   for (const s of [-1, 1]) K.B(lc, 0.04, 0.03, 0.5, alu, s * 0.3, 0.6, 0);
   K.merge(lc, [], { vc: true });
-  R.add('ga_lawnchair', 'lawn-chair', lc, { sit: A.once('Sit in the lawn chair', (o, eng) => { if (eng) sitAt(eng, 4.6, 2.2, 1.05, V3(0, 0.8, 0)); }, { s: 'whoosh' }) }, { say: 'the lawn chair' });
+  R.add('ga_lawnchair', 'lawn-chair', lc, { sit: A.once('Sit in the lawn chair', (o, eng) => { if (eng) sitAt(eng, 7.55, 2.55, 1.05, V3(9.5, 0.4, -1.8)); }, { s: 'whoosh' }) }, { say: 'the lawn chair' });
   // pruning shears on the bench
   const shr = K.G(bench, 0.45, 0.48, 0.05, 0.3);
   const bl1 = K.B(shr, 0.14, 0.008, 0.018, steelG, 0, 0, 0); bl1.position.set(0.09, 0.004, 0.006); bl1.rotation.y = 0.12;
@@ -4811,7 +5031,7 @@ function garden(K, R) {
   const beeW = K.m('#ffffff', { o: 0.6, side: true, r: 0.2 }); const bw1 = K.P(bee, 0.04, 0.03, beeW, 0, 0.032, 0.018, 0, -Math.PI / 2), bw2 = K.P(bee, 0.04, 0.03, beeW, 0, 0.032, -0.018, 0, -Math.PI / 2);
   R.add('ga_bee', 'bee', bee, { buzz: A.once('Listen to the bee', () => {}, { s: 'buzz' }) }, { say: 'the bee' });
   R.tick((dt, t) => { const a = t * 0.9; bee.position.set(3.6 + Math.sin(a) * 0.55, 0.85 + Math.sin(t * 3) * 0.08, Math.sin(a * 0.5) * 1.3); bee.rotation.y = Math.atan2(-Math.cos(a * 0.5) * 0.65, Math.cos(a) * 0.55) ; bw1.rotation.x = -Math.PI / 2 + Math.sin(t * 60) * 0.6; bw2.rotation.x = -Math.PI / 2 - Math.sin(t * 60) * 0.6; });
-  const lb = K.G(r, 2.92, 0.15, 0); lb.scale.setScalar(1.6);
+  const lb = K.G(r, 2.98, 0.15, 0); lb.scale.setScalar(1.6);
   K.S(lb, 0.03, K.m('#e30b0b', { r: 0.35 }), 0, 0.012, 0, 1.2, 0.6, 1); K.S(lb, 0.014, blackG, 0.035, 0.008, 0);
   for (const [dx, dz] of [[-0.012, 0.012], [-0.012, -0.012], [0.012, 0.014], [0.012, -0.014]]) K.S(lb, 0.006, blackG, dx, 0.028, dz, 1, 0.5, 1, 8);
   K.merge(lb, [], { vc: true });
