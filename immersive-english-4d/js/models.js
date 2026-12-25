@@ -3932,112 +3932,220 @@ function laundry(K, R) {
 }
 
 // ================================================================ GARAGE
+// A bright modern garage in the style of the rest of the house: light polished-concrete floor, white walls,
+// linear LED lights, a walnut slatted wall around a black-framed frosted-glass garage door, a workbench with grey
+// cabinets and a walnut top under a black pegboard, black shelving with walnut shelves, and a compact crossover SUV
+// (a generic one: no maker's badge or name). Every object, word and action of the earlier garage is still here.
 function garage(K, R) {
-  const { THREE } = K;
-  R.lights('dim', [0, 4, -8]);
-  R.shell({ w: 6, d: 6.5, h: 3, yaw: 0.54, door: 1.9, floor: K.m('#9d9a94', { map: K.tex.noise('#9d9a94', [4, 4], 0.08), r: 0.85 }),
-    wall: K.m('#cfcac2', { map: K.tex.noise('#cfcac2', [3, 2], 0.05), r: 0.95 }), base: '#b9b4ab',
+  const { THREE } = K, PI = Math.PI;
+  const H = 3, W = 6, D = 6.5, LX = -W / 2, RX = W / 2, BZ = -D / 2, FZ = D / 2;
+  const V3 = (px, py, pz) => new THREE.Vector3(px, py, pz);
+  const byId = id => R.objects.find(o => o.id === id);
+  const sheet = (p, w, h, mat, x, y, z, ry = 0, tile = 0.5) => {
+    const me = K.P(p, w, h, mat, x, y, z, ry); const uv = me.geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / tile, uv.getY(i) * h / tile);
+    return me;
+  };
+  // light polished concrete with saw-cut joints (one 1.4 m slab per texture)
+  const floorTex = K.canvasTex('g-concrete', 512, 512, (g, w, h) => {
+    g.fillStyle = '#cfcdc8'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 320; i++) { const x = K.rnd() * w, y = K.rnd() * h, rr = 8 + K.rnd() * 46; g.fillStyle = K.rnd() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(80,78,74,0.04)'; g.beginPath(); g.arc(x, y, rr, 0, 7); g.fill(); }
+    for (let i = 0; i < 12000; i++) { g.fillStyle = K.rnd() > 0.5 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)'; g.fillRect(K.rnd() * w, K.rnd() * h, 1, 1); }
+    g.fillStyle = '#a9a7a1'; g.fillRect(0, 0, w, 2); g.fillRect(0, 0, 2, h);
+  });
+  R.lights('day', [0, 4, -8]);
+  R.hemi.intensity *= 0.55; R.sun.intensity *= 0.45;
+  R.shell({ w: W, d: D, h: H, yaw: 0.54, door: 1.9, floor: K.m('#ffffff', { map: floorTex, r: 0.32 }),
+    wall: K.m('#ffffff', { map: K.tex.noise('#efede9', [3, 2], 0.01), r: 0.9 }),
+    ceil: K.m('#ffffff', { map: K.tex.noise('#f4f3f0', [3, 2], 0.006), r: 0.95 }), base: '#d9d6d0',
     openings: [{ side: 'back', a: -1.6, b: 1.6, lo: 0, hi: 2.4 }] });
   R.ambient = ['hum'];
+  R.envIntensity = 0.42;
   const r = R.root, steel = K.m('#b8bec4', { mt: 0.85, r: 0.3 }), black = K.m('#1c1d20', { r: 0.6 });
-  // driveway outside the garage door
-  const drv = K.P(r, 8, 6, K.m('#8a8782', { r: 0.9 }), 0, 0.001, -6.3, 0, -Math.PI / 2); R.floors.push(drv);
-  const outside = K.P(r, 16, 6, K.m('#ffffff', { basic: true, map: K.tex.sky('#8fc6ff', '#e3f1ff', 'trees') }), 0, 2.5, -9.2);
-  const gdoor = K.G(r, 0, 0, -3.25);
+  const matte = K.m('#202124', { r: 0.45, mt: 0.35 });
+  const walnut = K.m('#5c4637', { map: K.photo('assets/tex/oak.jpg', [1, 1], '#917962'), r: 0.55 });
+  const walnutL = K.m('#9a7656', { map: K.photo('assets/tex/oak.jpg', [1, 1], '#917962'), r: 0.55 });
+  const greyCab = K.m('#ffffff', { map: K.tex.noise('#8f9395', [2, 2], 0.012), r: 0.75 });
+  const gapM = K.m('#5b5f62', { r: 0.8 });
+  const pull = (p, w, x, y, z, ry = 0) => { const g = K.G(p, x, y, z, ry); K.B(g, w, 0.012, 0.03, matte, 0, 0, 0.012); return g; };
+
+  // ---------------------------------------------------------------- driveway, garden, walnut slats around the garage door
+  const drv = K.P(r, 8, 6, K.m('#ffffff', { map: K.tex.noise('#c4c1ba', [4, 3], 0.06), r: 0.85 }), 0, 0.001, -6.3, 0, -PI / 2); R.floors.push(drv);
+  K.P(r, 16, 6, K.m('#ffffff', { basic: true, map: K.tex.sky('#8fc6ff', '#e3f1ff', 'trees') }), 0, 2.5, -9.2);
+  const slats = K.G(r);
+  const backM = K.m('#2b211b', { r: 0.8 });
+  K.Bs(slats, 1.4, H, 0.012, backM, (LX + -1.6) / 2, 0, BZ + 0.006); K.Bs(slats, 1.4, H, 0.012, backM, (1.6 + RX) / 2, 0, BZ + 0.006); K.Bs(slats, 3.2, H - 2.4, 0.012, backM, 0, 2.4, BZ + 0.006);
+  for (let x = LX + 0.05; x < RX - 0.02; x += 0.1) {
+    if (x > -1.62 && x < 1.62) K.Bs(slats, 0.06, H - 2.42, 0.03, walnut, x, 2.42, BZ + 0.027);
+    else K.Bs(slats, 0.06, H, 0.03, walnut, x, 0, BZ + 0.027);
+  }
+  K.merge(slats);
+  // black door frame around the opening
+  const df = K.G(r); for (const s of [-1, 1]) K.Bs(df, 0.08, 2.44, 0.1, matte, s * 1.64, 0, BZ + 0.05); K.Bs(df, 3.36, 0.08, 0.1, matte, 0, 2.4, BZ + 0.05); K.merge(df);
+
+  // ---------------------------------------------------------------- the garage door: black aluminium sections with frosted glass
+  const gdoor = K.G(r, 0, 0, BZ);
   const panels = K.G(gdoor);
-  for (let i = 0; i < 5; i++) { const p = K.B(panels, 3.2, 0.48, 0.05, K.m('#eae6de', { r: 0.6 }), 0, i * 0.48, 0); for (let k = 0; k < 4; k++) K.B(panels, 0.7, 0.3, 0.01, K.m('#ddd8cf', { r: 0.6 }), -1.2 + k * 0.8, i * 0.48 + 0.09, 0.03); }
+  const frost = K.m('#eef2f4', { e: '#ffffff', ei: 0.5, r: 0.2 });
+  for (let i = 0; i < 5; i++) {
+    K.Bs(panels, 3.2, 0.06, 0.05, matte, 0, i * 0.48, 0);
+    for (let k = 0; k < 4; k++) K.Bs(panels, 0.74, 0.43, 0.03, frost, -1.2 + k * 0.8, i * 0.48 + 0.04, 0.005);
+    for (let k = 0; k <= 4; k++) K.Bs(panels, 0.06, 0.42, 0.05, matte, -1.6 + k * 0.8 + (k === 0 ? 0.03 : k === 4 ? -0.03 : 0), i * 0.48 + 0.06, 0);
+  }
+  K.Bs(panels, 3.2, 0.04, 0.05, matte, 0, 2.36, 0);
   K.merge(panels);
   const hemi0 = R.hemi.intensity, sun0 = R.sun.intensity;
-  R.add('g_garagedoor', 'garage-door', gdoor, { open: { type: 'toggle', labels: ['Open', 'Close'], apply(v, o, eng, opts) { snd(eng, opts, 'whoosh'); if (eng && !opts.instant) { sound.loop('drill', true); setTimeout(() => sound.loop('drill', false), 1600); } tw(eng, panels.position, { y: v ? 2.25 : 0 }, 1800, opts); tw(eng, panels.scale, { y: v ? 0.08 : 1 }, 1800, opts); tw(eng, R.hemi, { intensity: v ? hemi0 * 2.4 : hemi0 }, 1800, opts); tw(eng, R.sun, { intensity: v ? sun0 * 3 : sun0 }, 1800, opts); } } }, { say: 'the garage door' });
-  // car facing the camera
+  R.add('g_garagedoor', 'garage-door', gdoor, { open: { type: 'toggle', labels: ['Open', 'Close'], apply(v, o, eng, opts) { snd(eng, opts, 'whoosh'); if (eng && !opts.instant) { sound.loop('drill', true); setTimeout(() => sound.loop('drill', false), 1600); } tw(eng, panels.position, { y: v ? 2.25 : 0 }, 1800, opts); tw(eng, panels.scale, { y: v ? 0.08 : 1 }, 1800, opts); tw(eng, R.hemi, { intensity: v ? hemi0 * 1.45 : hemi0 }, 1800, opts); tw(eng, R.sun, { intensity: v ? sun0 * 2.2 : sun0 }, 1800, opts); } } }, { say: 'the garage door' });
+
+  // ---------------------------------------------------------------- the car: a compact crossover SUV facing the room
   const car = K.G(r, -1.1, 0, -0.6, 0);
-  const paint = K.m('#c0392b', { r: 0.25, mt: 0.6 });
-  K.RB(car, 1.75, 0.55, 4.0, 0.18, paint, 0, 0.3, 0);
-  K.RB(car, 1.5, 0.5, 1.66, 0.2, paint, 0, 0.78, -0.17); // cabin stops behind the slanted windshields, so they (and the wipers) show
-  const glassM = K.m('#20303d', { r: 0.05, mt: 0.6 });
-  K.B(car, 1.4, 0.38, 0.02, glassM, 0, 0.85, -1.16).rotation.x = 0.45; // the front glass is g_windshield's own panel (a second one here sat in front of it and hid the wipers)
-  K.B(car, 0.02, 0.32, 1.56, glassM, -0.76, 0.86, -0.17); K.B(car, 0.02, 0.32, 1.56, glassM, 0.76, 0.86, -0.17);
-  K.B(car, 1.6, 0.12, 0.05, K.m('#2b2b2b', { r: 0.5 }), 0, 0.35, 2.0); K.B(car, 0.5, 0.12, 0.02, K.m('#ddd', { mt: 0.8 }), 0, 0.42, 2.03);
+  const paint = K.m('#f2f3f1', { r: 0.22, mt: 0.15 });
+  const trim = K.m('#18191b', { r: 0.5 }), gloss = K.m('#0e0f11', { r: 0.14, mt: 0.35 });
+  const glassM = K.m('#2a3a48', { r: 0.06, mt: 0.75 });
+  // a side profile (z forward, y up) pushed out across the car's width, with rounded edges
+  const BEV = 0.05;
+  const extrude = (p, draw, width, mat) => {
+    const sh = new THREE.Shape(); draw(sh);
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: width - 2 * BEV, bevelEnabled: true, bevelThickness: BEV, bevelSize: BEV, bevelSegments: K.low ? 1 : 2, curveSegments: K.low ? 5 : 8 });
+    const me = new THREE.Mesh(geo, mat); me.rotation.y = -PI / 2; me.position.x = (width - 2 * BEV) / 2;
+    me.castShadow = K.shadows; me.receiveShadow = K.shadows; p.add(me); return me;
+  };
+  extrude(car, s => {
+    s.moveTo(-2.15, 0.32); s.lineTo(-1.79, 0.32); s.lineTo(-1.79, 0.36); s.absarc(-1.32, 0.36, 0.47, PI, 0, true);
+    s.lineTo(-0.85, 0.32); s.lineTo(0.85, 0.32); s.lineTo(0.85, 0.36); s.absarc(1.32, 0.36, 0.47, PI, 0, true);
+    s.lineTo(1.79, 0.32); s.lineTo(2.12, 0.32); s.quadraticCurveTo(2.22, 0.34, 2.22, 0.48); s.lineTo(2.22, 0.7);
+    s.quadraticCurveTo(2.2, 0.8, 2.06, 0.84); s.lineTo(1.15, 1.0); s.lineTo(0.95, 1.07); s.lineTo(-1.7, 1.18);
+    s.lineTo(-2.08, 1.14); s.quadraticCurveTo(-2.2, 1.02, -2.2, 0.92); s.lineTo(-2.2, 0.5); s.quadraticCurveTo(-2.2, 0.32, -2.15, 0.32);
+  }, 1.8, paint);
+  extrude(car, s => {
+    s.moveTo(1.12, 0.95); s.lineTo(0.22, 1.55); s.quadraticCurveTo(0.12, 1.6, 0.0, 1.6); s.lineTo(-1.45, 1.6);
+    s.quadraticCurveTo(-1.7, 1.59, -1.78, 1.5); s.lineTo(-2.02, 1.1); s.lineTo(-2.0, 0.98); s.lineTo(1.12, 0.95);
+  }, 1.46, glassM);
+  // black roof with rails, pillars, body-coloured rear pillar, door seams and handles
+  K.RB(car, 1.5, 0.035, 1.8, 0.015, gloss, 0, 1.64, -0.62);
+  for (const s of [-1, 1]) {
+    K.B(car, 0.035, 0.04, 1.5, trim, s * 0.6, 1.672, -0.65);
+    K.B(car, 0.03, 0.5, 0.09, trim, s * 0.745, 1.06, -0.45);
+    for (const z of [0.86, -0.45, -1.36]) K.B(car, 0.006, 0.6, 0.006, gapM, s * 0.903, 0.42, z);
+    for (const z of [0.12, -0.98]) K.B(car, 0.025, 0.03, 0.13, trim, s * 0.91, 0.9, z);
+    K.B(car, 0.02, 0.13, 1.66, trim, s * 0.905, 0.3, 0);
+    for (const z of [-1.32, 1.32]) K.T(car, 0.44, 0.045, trim, s * 0.89, 0.36, z, PI, 0, PI / 2);
+  }
+  // front: thin bar between the headlights, wide black grille, black lower bumper; rear: black bumper
+  const gT = K.canvasTex('g-grille', 128, 64, (g, w, h) => { g.fillStyle = '#0d0e10'; g.fillRect(0, 0, w, h); g.strokeStyle = '#3a3d42'; g.lineWidth = 2; for (let y = 4; y < h; y += 10) for (let x = (y / 10 % 2) * 7; x < w; x += 14) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + 5, y + 4); g.lineTo(x + 10, y); g.stroke(); } });
+  K.B(car, 1.34, 0.24, 0.02, K.m('#ffffff', { map: gT, r: 0.35 }), 0, 0.34, 2.272);
+  K.B(car, 0.86, 0.035, 0.02, gloss, 0, 0.69, 2.272);
+  K.B(car, 1.72, 0.12, 0.05, trim, 0, 0.24, 2.25); K.B(car, 1.72, 0.16, 0.05, trim, 0, 0.26, -2.24);
+  for (const s of [-1, 1]) K.B(car, 0.42, 0.1, 0.015, gloss, s * 0.64, 0.62, 2.268);
   K.merge(car);
   R.add('g_car', 'car', car, { honk: A.once('Honk the horn', () => {}, { s: 'honk' }) }, { say: 'the car' });
-  const hlM = K.m('#ffffff', { e: '#fff6d8', ei: 0, r: 0.1 });
-  const hl = K.G(car); K.B(hl, 0.32, 0.12, 0.03, hlM, -0.6, 0.55, 2.0); K.B(hl, 0.32, 0.12, 0.03, hlM, 0.6, 0.55, 2.0);
-  const beamL = new THREE.SpotLight('#fff6d8', 0, 8, 0.45, 0.5, 1.2); beamL.position.set(0, 0.55, 2.05); beamL.target.position.set(0, 0.2, 6); car.add(beamL); car.add(beamL.target);
+  // headlights: slim C-shaped LED strips
+  const hlM = K.m('#d9dee2', { e: '#fff6d8', ei: 0, r: 0.1, mt: 0.5 });
+  const hl = K.G(car);
+  for (const s of [-1, 1]) { K.B(hl, 0.38, 0.04, 0.02, hlM, s * 0.63, 0.67, 2.282); K.B(hl, 0.035, 0.11, 0.02, hlM, s * 0.83, 0.6, 2.28); }
+  const beamL = new THREE.SpotLight('#fff6d8', 0, 8, 0.45, 0.5, 1.2); beamL.position.set(0, 0.66, 2.35); beamL.target.position.set(0, 0.2, 6); car.add(beamL); car.add(beamL.target);
   K.merge(hl);
   R.add('g_headlights', 'headlights', hl, { on: A.power(v => { hlM.emissiveIntensity = v ? 3 : 0; beamL.intensity = v ? 30 : 0; }) }, { say: 'the headlights' });
+  // tires on two-tone alloy wheels
   const tires = K.G(car);
-  for (const [x, z] of [[-0.85, 1.25], [0.85, 1.25], [-0.85, -1.3], [0.85, -1.3]]) { const t = K.C(tires, 0.33, 0.33, 0.24, K.m('#1b1b1b', { r: 0.9 }), x, 0.33, z, 20); t.rotation.z = Math.PI / 2; t.position.set(x, 0.33, z); const hub = K.C(tires, 0.16, 0.16, 0.25, steel, x, 0.33, z); hub.rotation.z = Math.PI / 2; hub.position.set(x, 0.33, z); }
+  const tireM = K.m('#1b1b1b', { r: 0.9 }), rimD = K.m('#3a3d41', { mt: 0.7, r: 0.35 }), rimS = K.m('#d3d7db', { mt: 0.9, r: 0.22 });
+  for (const [x, z] of [[-0.8, 1.32], [0.8, 1.32], [-0.8, -1.32], [0.8, -1.32]]) {
+    const s = Math.sign(x);
+    const t = K.C(tires, 0.36, 0.36, 0.24, tireM, 0, 0, 0, 20); t.rotation.z = PI / 2; t.position.set(x, 0.36, z);
+    const d = K.C(tires, 0.25, 0.25, 0.02, rimD, 0, 0, 0, 16); d.rotation.z = PI / 2; d.position.set(x + s * 0.115, 0.36, z);
+    for (let k = 0; k < 5; k++) { const a = k * 2 * PI / 5; const sp = K.B(tires, 0.014, 0.21, 0.055, rimS, 0, 0, 0); sp.rotation.x = a; sp.position.set(x + s * 0.127, 0.36 + Math.cos(a) * 0.13, z + Math.sin(a) * 0.13); }
+    const cap = K.C(tires, 0.05, 0.05, 0.02, rimS, 0, 0, 0, 16); cap.rotation.z = PI / 2; cap.position.set(x + s * 0.13, 0.36, z);
+  }
   K.merge(tires);
   R.add('g_tire', 'tire', tires, {}, { say: 'the tires' });
-  // workbench (right wall) with pegboard
-  const wb = K.G(r, 2.65, 0, -0.4, -Math.PI / 2);
-  K.B(wb, 2.0, 0.06, 0.65, K.m('#a57b52', { map: K.tex.wood('#a57b52', '#946a43', [1, 1]), r: 0.7 }), 0, 0.88, 0);
-  for (const [a, b] of [[-0.95, -0.28], [0.95, -0.28], [-0.95, 0.28], [0.95, 0.28]]) K.B(wb, 0.06, 0.88, 0.06, K.m('#5a5f66', { mt: 0.5 }), a, 0, b);
-  K.B(wb, 1.9, 0.03, 0.55, K.m('#8b6a48'), 0, 0.2, 0); K.merge(wb);
+
+  // ---------------------------------------------------------------- workbench (right wall): grey cabinets, walnut top, black pegboard, wall cabinet
+  const wb = K.G(r, 2.65, 0, -0.4, -PI / 2);
+  K.RB(wb, 2.0, 0.06, 0.65, 0.012, walnutL, 0, 0.85, 0);
+  for (const cx of [-0.62, 0.62]) {
+    K.B(wb, 0.72, 0.8, 0.6, greyCab, cx, 0.05, -0.01);
+    K.B(wb, 0.7, 0.05, 0.56, matte, cx, 0, -0.01);
+    for (const y of [0.33, 0.6]) K.B(wb, 0.7, 0.004, 0.004, gapM, cx, y, 0.291);
+    for (const y of [0.25, 0.53, 0.78]) pull(wb, 0.16, cx, y, 0.29);
+  }
+  K.B(wb, 0.5, 0.025, 0.55, walnutL, 0, 0.2, 0);
+  K.merge(wb); wb.children.filter(c => c.isGroup && !c.children.some(m => !m.isMesh)).forEach(c => K.merge(c));
   R.add('g_bench', 'workbench', wb, {}, { say: 'the workbench' });
+  const pegT = K.canvasTex('g-peg', 64, 64, (g, w, h) => { g.fillStyle = '#2a2c30'; g.fillRect(0, 0, w, h); g.fillStyle = '#121316'; for (let y = 8; y < h; y += 16) for (let x = 8; x < w; x += 16) { g.beginPath(); g.arc(x, y, 2.4, 0, 7); g.fill(); } });
   const peg = K.G(wb, 0, 1.15, -0.31);
-  K.B(peg, 1.9, 1.0, 0.02, K.m('#c8a77d', { r: 0.9 }), 0, 0, 0);
+  K.B(peg, 1.9, 1.0, 0.02, K.m('#ffffff', { map: pegT, r: 0.7 }), 0, 0, 0);
+  { const pm = peg.children[0]; const uv = pm.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 1.9 / 0.25, uv.getY(i) * 1.0 / 0.25); }
+  const wc = K.G(r, 2.82, 2.22, -0.4, -PI / 2); // the wall cabinet over the bench (its own piece, not part of the workbench's picture)
+  K.B(wc, 1.9, 0.6, 0.34, greyCab, 0, 0, 0); K.B(wc, 0.004, 0.58, 0.004, gapM, 0, 0.01, 0.171); K.B(wc, 0.004, 0.58, 0.004, gapM, -0.48, 0.01, 0.171); K.B(wc, 0.004, 0.58, 0.004, gapM, 0.48, 0.01, 0.171);
+  for (const x of [-0.53, -0.43, 0.43, 0.53]) pull(wc, 0.1, x, 0.06, 0.17);
+  const { led } = glowKit(K);
+  const ledM = led(wc, 1.8, 0.006, 0.012, 0, -0.006, 0.1);
+  K.merge(wc, [ledM]);
   const tools = K.G(peg);
   // hammer
   const ham = K.G(tools, -0.7, 0.55, 0.03); K.B(ham, 0.03, 0.3, 0.03, K.m('#a0522d', { r: 0.6 }), 0, -0.15, 0); K.B(ham, 0.14, 0.05, 0.05, K.m('#4a4e54', { mt: 0.8, r: 0.3 }), 0.02, 0.13, 0);
   R.add('g_hammer', 'hammer', ham, { hit: A.once('Hammer the nail', (o, eng) => { if (eng) wiggle(eng, ham, 'z', 0.5, 4, 90); }, { s: 'staple' }) }, { say: 'the hammer' });
   const sd = K.G(tools, -0.45, 0.55, 0.03); K.C(sd, 0.022, 0.022, 0.12, K.m('#f39c12', { r: 0.4 }), 0, -0.12, 0); K.C(sd, 0.006, 0.006, 0.18, steel, 0, -0.3, 0);
   R.add('g_screwdriver', 'screwdriver', sd, {}, { say: 'the screwdriver' });
-  const pl = K.G(tools, 0.3, 0.55, 0.03); for (let i = 0; i < 4; i++) K.B(pl, 0.02, 0.22, 0.015, K.m(['#2980b9', '#c0392b', '#27ae60', '#8e44ad'][i], { r: 0.5 }), i * 0.08, -0.15, 0); K.merge(pl);
+  const pl = K.G(tools, 0.3, 0.55, 0.03); for (let i = 0; i < 4; i++) K.B(pl, 0.03, 0.24, 0.018, K.m(['#2980b9', '#c0392b', '#27ae60', '#8e44ad'][i], { r: 0.5 }), i * 0.08, -0.15, 0); K.merge(pl);
   R.add('g_tools', 'tools', tools, {}, { say: 'the tools' });
   // toolbox on bench with wrench inside
   const tb = K.G(wb, -0.45, 0.91, 0.05);
   const tbM = K.m('#d63031', { r: 0.4, mt: 0.3 });
   K.B(tb, 0.5, 0.2, 0.25, tbM, 0, 0, 0);
   const tbLid = K.G(tb, 0, 0.2, -0.125); K.B(tbLid, 0.5, 0.06, 0.25, tbM, 0, 0, 0.125); K.B(tbLid, 0.2, 0.03, 0.03, K.m('#2d3436'), 0, 0.06, 0.125);
-  const wr = K.G(tb, 0.05, 0.2, 0, 0); K.B(wr, 0.26, 0.012, 0.03, steel, 0, 0, 0); K.T(wr, 0.025, 0.008, steel, 0.14, 0.006, 0, Math.PI * 1.5, Math.PI / 2);
+  const wr = K.G(tb, 0.05, 0.2, 0, 0); K.B(wr, 0.26, 0.012, 0.03, steel, 0, 0, 0); K.T(wr, 0.025, 0.008, steel, 0.14, 0.006, 0, PI * 1.5, PI / 2);
   const tbo = R.add('g_toolbox', 'toolbox', tb, { open: A.hinge(tbLid, 'x', -1.4, { s: 'click', sc: 'click' }) }, { say: 'the toolbox' });
   R.add('g_wrench', 'wrench', wr, { take: A.take(wr, new THREE.Vector3(0.2, 0.45, 0.45), { labels: ['Take the wrench', 'Put the wrench back'], full: true, rot: { x: 0, y: 0.6, z: 0.6 }, needs: () => tbo.st.open, needsMsg: 'closed' }) }, { say: 'the wrench' });
   // drill, flashlight, nails, screws on the bench
   const dri = K.G(wb, 0.25, 0.91, 0.05, 0.4);
   K.RB(dri, 0.22, 0.09, 0.07, 0.03, K.m('#f1c40f', { r: 0.4 }), 0, 0.14, 0); K.RB(dri, 0.06, 0.16, 0.06, 0.02, K.m('#2d3436', { r: 0.5 }), -0.05, 0, 0);
-  const bit = K.C(dri, 0.006, 0.006, 0.1, steel, 0.16, 0.18, 0); bit.rotation.z = Math.PI / 2; bit.position.set(0.16, 0.185, 0);
+  const bit = K.C(dri, 0.006, 0.006, 0.1, steel, 0.16, 0.18, 0); bit.rotation.z = PI / 2; bit.position.set(0.16, 0.185, 0);
   R.add('g_drill', 'drill', dri, { on: A.power(() => {}, { loop: 'drill' }) }, { say: 'the drill' });
-  R.tick(dt => { const d = R.objects.find(o => o.id === 'g_drill'); if (d.st.on) bit.rotation.x += dt * 40; });
+  R.tick(dt => { const d = byId('g_drill'); if (d.st.on) bit.rotation.x += dt * 40; });
   const fla = K.G(wb, 0.6, 0.91, 0.15, -0.3);
-  K.C(fla, 0.025, 0.025, 0.2, K.m('#2c3e50', { r: 0.4 }), 0, 0.025, 0).rotation.z = Math.PI / 2; fla.children[0].position.set(0, 0.03, 0);
-  K.C(fla, 0.035, 0.025, 0.05, K.m('#95a5a6', { mt: 0.8 }), 0.12, 0.03, 0).rotation.z = Math.PI / 2; fla.children[1].position.set(0.12, 0.03, 0);
-  const flaLens = K.C(fla, 0.03, 0.03, 0.005, K.m('#fff', { e: '#fff6c8', ei: 0 }), 0.145, 0.03, 0); flaLens.rotation.z = Math.PI / 2; flaLens.position.set(0.147, 0.03, 0);
+  K.C(fla, 0.025, 0.025, 0.2, K.m('#2c3e50', { r: 0.4 }), 0, 0.025, 0).rotation.z = PI / 2; fla.children[0].position.set(0, 0.03, 0);
+  K.C(fla, 0.035, 0.025, 0.05, K.m('#95a5a6', { mt: 0.8 }), 0.12, 0.03, 0).rotation.z = PI / 2; fla.children[1].position.set(0.12, 0.03, 0);
+  const flaLens = K.C(fla, 0.03, 0.03, 0.005, K.m('#fff', { e: '#fff6c8', ei: 0 }), 0.145, 0.03, 0); flaLens.rotation.z = PI / 2; flaLens.position.set(0.147, 0.03, 0);
   const flaL = new THREE.SpotLight('#fff6c8', 0, 6, 0.4, 0.5, 1.5); flaL.position.set(0.15, 0.03, 0); flaL.target.position.set(2, -0.4, 0); fla.add(flaL); fla.add(flaL.target);
   R.add('g_flashlight', 'flashlight', fla, { on: A.power(v => { flaL.intensity = v ? 12 : 0; flaLens.material.emissiveIntensity = v ? 3 : 0; }) }, { say: 'the flashlight' });
   const jar = (id, w, x, c) => { const g = K.G(wb, x, 0.91, -0.18); K.C(g, 0.05, 0.05, 0.1, K.m('#e8f4ff', { o: 0.45, r: 0.05 }), 0, 0, 0); K.C(g, 0.052, 0.052, 0.02, K.m(c), 0, 0.1, 0); for (let i = 0; i < 8; i++) K.C(g, 0.003, 0.003, 0.05, steel, (K.rnd() - 0.5) * 0.06, 0.01, (K.rnd() - 0.5) * 0.06).rotation.z = K.rnd(); K.merge(g); R.add(id, w, g, {}, { say: 'the ' + w + 's' }); };
   jar('g_nail', 'nail', 0.75, '#c0392b'); jar('g_screw', 'screw', 0.88, '#2980b9');
-  const cord = K.G(peg, 0.75, 0.3, 0.05); for (let i = 0; i < 4; i++) K.T(cord, 0.12 - i * 0.004, 0.012, K.m('#f39c12', { r: 0.5 }), 0, -0.1, i * 0.012, Math.PI * 2, 0, 0);
+  const cord = K.G(peg, 0.75, 0.3, 0.05); for (let i = 0; i < 4; i++) K.T(cord, 0.12 - i * 0.004, 0.012, K.m('#f39c12', { r: 0.5 }), 0, -0.1, i * 0.012, PI * 2, 0, 0);
   K.merge(cord);
   R.add('g_cord', 'extension-cord', cord, {}, { say: 'the extension cord' });
-  // shelves (left wall) with boxes and paint cans
-  const sh = K.G(r, -2.7, 0, 1.6, Math.PI / 2);
-  const shM = K.m('#5f6b78', { mt: 0.6, r: 0.4 });
-  for (const x of [-0.75, 0.75]) for (const z of [-0.2, 0.2]) K.B(sh, 0.04, 2.0, 0.04, shM, x, 0, z);
-  for (let i = 0; i < 4; i++) K.B(sh, 1.55, 0.03, 0.45, shM, 0, 0.3 + i * 0.5, 0);
+
+  // ---------------------------------------------------------------- shelving (left wall): black frame, walnut shelves, grey bins
+  const sh = K.G(r, -2.7, 0, 1.6, PI / 2);
+  for (const x of [-0.75, 0.75]) for (const z of [-0.2, 0.2]) K.B(sh, 0.035, 2.0, 0.035, matte, x, 0, z);
+  for (let i = 0; i < 4; i++) K.B(sh, 1.55, 0.03, 0.45, walnutL, 0, 0.3 + i * 0.5, 0);
   R.add('g_shelf', 'shelf', sh, {}, { say: 'the shelf' });
-  const boxM = K.m('#c69c6d', { r: 0.95 });
-  K.B(sh, 0.45, 0.3, 0.35, boxM, -0.45, 1.33, 0); K.B(sh, 0.35, 0.25, 0.35, boxM, 0.4, 0.83, 0);
+  const binM = K.m('#a3a8ac', { r: 0.6 }), binL = K.m('#7f8488', { r: 0.6 });
+  K.RB(sh, 0.45, 0.28, 0.36, 0.02, binM, -0.45, 1.33, 0); K.B(sh, 0.46, 0.025, 0.37, binL, -0.45, 1.61, 0);
+  K.RB(sh, 0.36, 0.24, 0.36, 0.02, binM, 0.4, 0.83, 0); K.B(sh, 0.37, 0.025, 0.37, binL, 0.4, 1.07, 0);
+  K.RB(sh, 0.5, 0.22, 0.36, 0.02, binM, -0.35, 0.33, 0); K.B(sh, 0.51, 0.025, 0.37, binL, -0.35, 0.55, 0);
   const cans = K.G(sh, 0.2, 1.83, 0); for (let i = 0; i < 3; i++) { K.C(cans, 0.08, 0.08, 0.16, K.m(['#3498db', '#e74c3c', '#f1c40f'][i], { mt: 0.5, r: 0.4 }), -0.4 + i * 0.2, 0, 0); K.C(cans, 0.081, 0.081, 0.01, steel, -0.4 + i * 0.2, 0.16, 0); }
   K.merge(sh); K.merge(cans);
   R.add('g_paint', 'paint', cans, {}, { say: 'the paint cans' });
+  const boxM = K.m('#c69c6d', { r: 0.95 });
   const box = K.G(r, -1.6, 0, 2.3); K.B(box, 0.45, 0.32, 0.38, boxM, 0, 0, 0); K.B(box, 0.46, 0.02, 0.06, K.m('#d9b98c'), 0, 0.32, 0);
   R.add('g_box', 'box', box, { take: A.take(box, new THREE.Vector3(-2.7, 1.83, 2.05), { labels: ['Put the box on the shelf', 'Take the box down'], full: true }) }, { say: 'the box' });
   // ladder leaning on the left wall
-  const lad = K.G(r, -2.48, 0, -1.6, Math.PI / 2); const ladM = K.m('#bdc3c7', { mt: 0.8, r: 0.3 }); // feet out from the wall, top resting on it
+  const lad = K.G(r, -2.48, 0, -1.6, PI / 2); const ladM = K.m('#c9ced2', { mt: 0.8, r: 0.3 });
   const ladInner = K.G(lad); ladInner.rotation.x = -0.2;
   K.B(ladInner, 0.05, 2.4, 0.03, ladM, -0.22, 0, 0); K.B(ladInner, 0.05, 2.4, 0.03, ladM, 0.22, 0, 0); for (let i = 0; i < 7; i++) K.B(ladInner, 0.44, 0.03, 0.04, ladM, 0, 0.25 + i * 0.32, 0);
   K.merge(ladInner);
   R.add('g_ladder', 'ladder', lad, {}, { say: 'the ladder' });
-  // bike + helmet + pump (front right)
-  const bike = K.G(r, 1.8, 0, 1.9, Math.PI / 2.3);
-  const wheel = (x) => { const w = K.G(bike, x, 0.34, 0); K.T(w, 0.32, 0.025, K.m('#1b1b1b', { r: 0.9 }), 0, 0, 0, Math.PI * 2, 0, 0); for (let i = 0; i < 8; i++) K.B(w, 0.004, 0.6, 0.004, steel, 0, -0.3, 0).rotation.z = (i / 8) * Math.PI; return w; };
+
+  // ---------------------------------------------------------------- bike + helmet + pump (front right)
+  const bike = K.G(r, 1.8, 0, 1.9, PI / 2.3);
+  const wheel = (x) => { const w = K.G(bike, x, 0.34, 0); K.T(w, 0.32, 0.025, K.m('#1b1b1b', { r: 0.9 }), 0, 0, 0, PI * 2, 0, 0); for (let i = 0; i < 8; i++) K.B(w, 0.004, 0.6, 0.004, steel, 0, -0.3, 0).rotation.z = (i / 8) * PI; return w; };
   const w1 = wheel(-0.52), w2 = wheel(0.52);
   w1.children.forEach((c, i) => { if (i > 0) c.position.set(0, 0, 0); }); w2.children.forEach((c, i) => { if (i > 0) c.position.set(0, 0, 0); });
   const fM = K.m('#16a085', { r: 0.35, mt: 0.4 });
-  const bar = (x1, y1, x2, y2) => { const len = Math.hypot(x2 - x1, y2 - y1); const b = K.C(bike, 0.018, 0.018, len, fM, 0, 0, 0); b.position.set((x1 + x2) / 2, (y1 + y2) / 2, 0); b.rotation.z = Math.atan2(y2 - y1, x2 - x1) - Math.PI / 2; };
+  const bar = (x1, y1, x2, y2) => { const len = Math.hypot(x2 - x1, y2 - y1); const b = K.C(bike, 0.018, 0.018, len, fM, 0, 0, 0); b.position.set((x1 + x2) / 2, (y1 + y2) / 2, 0); b.rotation.z = Math.atan2(y2 - y1, x2 - x1) - PI / 2; };
   bar(-0.52, 0.34, -0.05, 0.36); bar(-0.05, 0.36, 0.38, 0.72); bar(-0.05, 0.36, -0.15, 0.75); bar(-0.15, 0.75, 0.38, 0.72); bar(0.38, 0.72, 0.52, 0.34); bar(-0.52, 0.34, -0.15, 0.75);
-  K.RB(bike, 0.2, 0.04, 0.08, 0.02, black, -0.18, 0.78, 0); K.C(bike, 0.012, 0.012, 0.4, black, 0.4, 0.88, 0).rotation.x = Math.PI / 2; bike.children[bike.children.length - 1].position.set(0.4, 0.88, 0);
+  K.RB(bike, 0.2, 0.04, 0.08, 0.02, black, -0.18, 0.78, 0); K.C(bike, 0.012, 0.012, 0.4, black, 0.4, 0.88, 0).rotation.x = PI / 2; bike.children[bike.children.length - 1].position.set(0.4, 0.88, 0);
   K.merge(w1); K.merge(w2); K.merge(bike);
   R.add('g_bike', 'bike', bike, { spin: A.once('Spin the wheel', (o, eng) => { if (eng) eng.tween(w1.rotation, { z: w1.rotation.z - 12 }, 1500); }, { s: 'whoosh' }) }, { say: 'the bike' });
   const pump = K.G(r, 2.35, 0, 1.35);
@@ -4045,59 +4153,69 @@ function garage(K, R) {
   const handle = K.G(pump, 0, 0.62, 0); K.C(handle, 0.008, 0.008, 0.25, steel, 0, 0, 0); K.B(handle, 0.22, 0.03, 0.03, black, 0, 0.25, 0);
   K.merge(pump);
   R.add('g_pump', 'pump-up', pump, { pump: A.once('Pump up the tire', (o, eng) => { if (eng) { let k = 0; const go = () => { if (k++ > 5) return; eng.tween(handle.position, { y: 0.4 }, 160, () => eng.tween(handle.position, { y: 0.62 }, 160, go)); }; go(); } }, { s: 'pump' }) }, { say: 'the bike pump' });
-  const helm = K.G(r, 2.95, 1.6, 1.9, -Math.PI / 2);
-  K.S(helm, 0.15, K.m('#e84393', { r: 0.3 }), 0, 0, 0.12, 1, 0.75, 1.2); K.C(helm, 0.01, 0.01, 0.05, steel, 0, 0, 0).rotation.x = Math.PI / 2;
+  const helm = K.G(r, 2.95, 1.6, 1.9, -PI / 2);
+  K.S(helm, 0.15, K.m('#e84393', { r: 0.3 }), 0, 0, 0.12, 1, 0.75, 1.2); K.C(helm, 0.01, 0.01, 0.05, steel, 0, 0, 0).rotation.x = PI / 2;
   R.add('g_helmet', 'helmet', helm, { take: A.take(helm, new THREE.Vector3(1.9, 1.75, 2.4), { labels: ['Put on your helmet', 'Hang up your helmet'], full: true, hide: true }) }, { say: 'your helmet' });
   // broom
   const br = K.G(r, 2.75, 0, 2.6); const brI = K.G(br); brI.rotation.z = 0.18;
-  K.C(brI, 0.012, 0.012, 1.3, K.m('#c0392b', { r: 0.5 }), 0, 0.12, 0); K.B(brI, 0.3, 0.12, 0.06, K.m('#e1b12c', { r: 1 }), 0, 0, 0);
+  K.C(brI, 0.012, 0.012, 1.3, K.m('#2b2c30', { r: 0.5 }), 0, 0.12, 0); K.B(brI, 0.3, 0.12, 0.06, K.m('#d8b35a', { r: 1 }), 0, 0, 0);
   K.merge(brI);
   R.add('g_broom', 'broom', br, { sweep: A.once('Sweep the floor', (o, eng) => { if (eng) wiggle(eng, brI, 'x', 0.35, 6, 150); }, { s: 'sweep' }) }, { say: 'the broom' });
-  // ---- more detail -------------------------------------------------------
-  const V3 = (px, py, pz) => new THREE.Vector3(px, py, pz);
-  const gdo = R.objects.find(o => o.id === 'g_garagedoor');
+
+  // ---------------------------------------------------------------- more detail
+  const gdo = byId('g_garagedoor');
   const pushDoor = (o, eng) => { if (eng) setTimeout(() => eng.act('g_garagedoor', 'open', !gdo.st.open), 250); };
-  R.outlet(2.995, 1.05, 0.75, -Math.PI / 2, { id: 'g_outlet' });
+  R.outlet(2.995, 1.05, 0.75, -PI / 2, { id: 'g_outlet' });
   const dg = K.G(r); dg.add(drv);
   R.add('g_driveway', 'driveway', dg, {}, { say: 'the driveway', labelY: 0.3 });
-  // car details: windshield + wipers, side mirrors, hood (engine under it), trunk, license plate
-  const ws = K.G(car); const wsp = K.G(ws, 0, 0.85, 0.878); wsp.rotation.x = -0.45;
-  K.B(wsp, 1.42, 0.39, 0.008, K.m('#2a4152', { r: 0.04, mt: 0.7 }), 0, 0, 0);
-  const wip = K.G(wsp, 0, 0, 0.016); const wipers = [];
-  for (const wx of [-0.44, 0.18]) { const w = K.G(wip, wx, 0.025, 0); K.B(w, 0.02, 0.42, 0.02, black, 0, 0, 0); w.rotation.z = -1.35; wipers.push(w); }
-  const wpo = R.add('g_wiper', 'windshield-wiper', wip, { on: A.power(v => { if (!v) wipers.forEach(w => { w.rotation.z = -1.35; }); }, { labels: ['Turn on the wipers', 'Turn off the wipers'], full: true }) }, { say: 'the windshield wipers', front: new K.THREE.Vector3(0, 0.3, 1) });
-  R.tick((dt, t) => { if (wpo.st.on) { const a = -1.35 + (1 - Math.cos(t * 4)) * 0.68; wipers.forEach(w => { w.rotation.z = a; }); } });
+  // car details: windshield + wipers, side mirrors, hood (engine under it), liftgate, license plate
+  const ws = K.G(car); const wsp = K.G(ws, 0, 0.95, 1.12); wsp.rotation.x = -0.983;
+  K.B(wsp, 1.38, 1.04, 0.008, K.m('#2a4152', { r: 0.04, mt: 0.7 }), 0, 0.01, 0.056);
+  for (const s of [-1, 1]) K.B(wsp, 0.07, 1.06, 0.012, trim, s * 0.725, 0, 0.052);
+  const wip = K.G(wsp, 0, 0, 0.068); const wipers = [];
+  for (const wx of [-0.5, 0.16]) { const w = K.G(wip, wx, 0.04, 0); K.B(w, 0.02, 0.52, 0.02, black, 0, 0, 0); w.rotation.z = -1.4; wipers.push(w); }
+  const wpo = R.add('g_wiper', 'windshield-wiper', wip, { on: A.power(v => { if (!v) wipers.forEach(w => { w.rotation.z = -1.4; }); }, { labels: ['Turn on the wipers', 'Turn off the wipers'], full: true }) }, { say: 'the windshield wipers', front: new K.THREE.Vector3(0, 0.3, 1) });
+  R.tick((dt, t) => { if (wpo.st.on) { const a = -1.4 + (1 - Math.cos(t * 4)) * 0.7; wipers.forEach(w => { w.rotation.z = a; }); } });
   R.add('g_windshield', 'windshield', ws, {}, { say: 'the windshield' });
   const mir = K.G(car); const mirs = [];
-  for (const s of [-1, 1]) { const mp = K.G(mir, s * 0.76, 0.9, 0.62); K.B(mp, 0.08, 0.025, 0.03, paint, s * 0.04, 0, 0); K.RB(mp, 0.18, 0.11, 0.07, 0.025, paint, s * 0.15, -0.03, 0); K.B(mp, 0.16, 0.09, 0.004, K.m('#d6e6f2', { r: 0.05, mt: 0.85 }), s * 0.15, -0.02, -0.036); K.merge(mp); mirs.push([mp, s]); }
+  for (const s of [-1, 1]) { const mp = K.G(mir, s * 0.86, 1.04, 0.82); K.B(mp, 0.08, 0.025, 0.03, trim, s * 0.04, 0, 0); K.RB(mp, 0.2, 0.12, 0.08, 0.03, gloss, s * 0.15, -0.03, 0); K.B(mp, 0.17, 0.095, 0.004, K.m('#d6e6f2', { r: 0.05, mt: 0.85 }), s * 0.15, -0.02, -0.042); K.B(mp, 0.12, 0.012, 0.01, K.m('#ffb347', { e: '#ff9f1a', ei: 0.3 }), s * 0.17, 0.06, 0.035); K.merge(mp); mirs.push([mp, s]); }
   R.add('g_mirror', 'side-mirror', mir, { fold: { type: 'toggle', labels: ['Fold the mirrors', 'Unfold the mirrors'], full: true, apply(v, o, eng, opts) { snd(eng, opts, 'click'); mirs.forEach(([mp, s]) => tw(eng, mp.rotation, { y: v ? s * 1.2 : 0 }, 500, opts)); } } }, { say: 'the side mirrors' });
-  const hp = K.G(car, 0, 0.868, 0.92); K.RB(hp, 1.56, 0.03, 0.92, 0.012, paint, 0, 0, 0.46);
-  const eng0 = K.G(car, 0, 0.85, 1.38); eng0.visible = false;
+  const HOOD = 0.163;
+  const hp = K.G(car, 0, 1.065, 1.14); hp.rotation.x = HOOD; K.RB(hp, 1.62, 0.025, 0.93, 0.01, paint, 0, 0, 0.465);
+  const eng0 = K.G(car, 0, 0.9, 1.6); eng0.visible = false;
   K.RB(eng0, 0.72, 0.2, 0.42, 0.03, K.m('#3b3f45', { mt: 0.6, r: 0.4 }), -0.08, 0, 0);
   for (let i = 0; i < 4; i++) K.C(eng0, 0.028, 0.028, 0.04, K.m('#9aa1a8', { mt: 0.6, r: 0.4 }), -0.32 + i * 0.16, 0.2, -0.08);
   K.B(eng0, 0.22, 0.17, 0.16, K.m('#1e1e1e', { r: 0.5 }), 0.52, 0, 0.1); K.C(eng0, 0.02, 0.02, 0.03, K.m('#c0392b', { r: 0.5 }), 0.46, 0.17, 0.14); K.C(eng0, 0.02, 0.02, 0.03, black, 0.58, 0.17, 0.14);
   K.C(eng0, 0.035, 0.035, 0.03, K.m('#f1c40f', { r: 0.4 }), -0.2, 0.2, 0.1); K.C(eng0, 0.06, 0.06, 0.14, K.m('#5dade2', { r: 0.4 }), 0.52, 0, -0.14);
   K.merge(eng0, [], { vc: true });
   R.add('g_engine', 'engine', eng0, {}, { say: 'the engine' });
-  R.add('g_hood', 'hood', hp, { open: { type: 'toggle', labels: ['Open the hood', 'Close the hood'], full: true, apply(v, o, eng, opts) { snd(eng, opts, v ? 'door' : 'doorClose'); if (v) eng0.visible = true; tw(eng, hp.rotation, { x: v ? -1.0 : 0 }, 700, opts, () => { if (!v) eng0.visible = false; }); } } }, { say: 'the hood' });
-  const tp = K.G(car, 0, 0.868, -1.28); K.RB(tp, 1.56, 0.03, 0.58, 0.012, paint, 0, 0, -0.29);
+  R.add('g_hood', 'hood', hp, { open: { type: 'toggle', labels: ['Open the hood', 'Close the hood'], full: true, apply(v, o, eng, opts) { snd(eng, opts, v ? 'door' : 'doorClose'); if (v) eng0.visible = true; tw(eng, hp.rotation, { x: v ? -0.9 : HOOD }, 700, opts, () => { if (!v) eng0.visible = false; }); } } }, { say: 'the hood' });
+  // the liftgate: rear window, then the body-coloured lower panel with the tail lights; hinged at the roof
+  const tp = K.G(car, 0, 1.56, -1.82);
+  const gs = K.G(tp); gs.rotation.x = 0.54;
+  K.B(gs, 1.34, 0.45, 0.012, glassM, 0, -0.46, -0.012); K.B(gs, 1.44, 0.03, 0.12, gloss, 0, -0.02, 0.02);
+  const gl2 = K.G(tp, 0, -0.4, -0.24); gl2.rotation.x = 0.25;
+  K.B(gl2, 1.68, 0.56, 0.03, paint, 0, -0.56, -0.02);
+  const tailM = K.m('#7a0d12', { e: '#ff2a2a', ei: 0.35, r: 0.2 });
+  K.B(gl2, 1.5, 0.035, 0.02, tailM, 0, -0.14, -0.04); for (const s of [-1, 1]) K.B(gl2, 0.04, 0.12, 0.02, tailM, s * 0.73, -0.2, -0.04);
+  K.merge(gs); K.merge(gl2);
   R.add('g_trunk', 'trunk', tp, { open: A.hinge(tp, 'x', 0.95, { labels: ['Open the trunk', 'Close the trunk'] }) }, { say: 'the trunk' });
   const plT = K.canvasTex('plate-eng4d', 256, 64, (g, w, h) => { g.fillStyle = '#f7f7f2'; g.fillRect(0, 0, w, h); g.strokeStyle = '#1d3f8f'; g.lineWidth = 4; g.strokeRect(3, 3, w - 6, h - 6); g.textAlign = 'center'; g.fillStyle = '#c0392b'; g.font = 'bold 12px sans-serif'; g.fillText('HOME SWEET HOME', w / 2, 17); g.fillStyle = '#1d3f8f'; g.font = 'bold 34px monospace'; g.fillText('ENG 4D', w / 2, 53); });
-  const lp = K.G(car, 0, 0.42, 2.045); K.B(lp, 0.52, 0.13, 0.012, K.m('#c9cdd1', { mt: 0.7, r: 0.3 }), 0, 0, 0); K.P(lp, 0.5, 0.12, K.m('#ffffff', { map: plT, r: 0.5 }), 0, 0.065, 0.0065);
+  const lp = K.G(car, 0, 0.38, 2.29); K.B(lp, 0.52, 0.13, 0.012, K.m('#c9cdd1', { mt: 0.7, r: 0.3 }), 0, 0, 0); K.P(lp, 0.5, 0.12, K.m('#ffffff', { map: plT, r: 0.5 }), 0, 0.065, 0.0065);
   R.add('g_plate', 'license-plate', lp, {}, { say: 'the license plate' });
   // by the entry door: key rack with the car keys, garage door button, fire extinguisher, bins
-  const kr = K.G(r, 0.55, 1.5, 3.243, Math.PI); K.RB(kr, 0.3, 0.09, 0.014, 0.01, K.m('#a57b52', { r: 0.6 }), 0, 0, 0);
-  for (const hx of [-0.09, 0, 0.09]) { const hk = K.C(kr, 0.005, 0.005, 0.04, steel, 0, 0, 0); hk.rotation.x = Math.PI / 2; hk.position.set(hx, 0.03, 0.025); }
+  const kr = K.G(r, 0.55, 1.5, 3.243, PI); K.RB(kr, 0.3, 0.09, 0.014, 0.01, walnut, 0, 0, 0);
+  for (const hx of [-0.09, 0, 0.09]) { const hk = K.C(kr, 0.005, 0.005, 0.04, matte, 0, 0, 0); hk.rotation.x = PI / 2; hk.position.set(hx, 0.03, 0.025); }
   K.merge(kr, [], { vc: true });
-  const keys = K.G(r, 0.55, 1.51, 3.215, Math.PI); const kb = K.m('#c9a96a', { mt: 0.9, r: 0.3 });
+  const keys = K.G(r, 0.55, 1.51, 3.215, PI); const kb = K.m('#c9a96a', { mt: 0.9, r: 0.3 });
   K.T(keys, 0.02, 0.003, steel, 0, 0, 0);
   K.RB(keys, 0.024, 0.02, 0.004, 0.004, kb, -0.012, -0.045, 0); K.B(keys, 0.01, 0.05, 0.003, kb, -0.012, -0.095, 0);
   K.RB(keys, 0.024, 0.02, 0.004, 0.004, steel, 0.006, -0.043, 0.004); K.B(keys, 0.01, 0.045, 0.003, steel, 0.006, -0.088, 0.004);
   K.RB(keys, 0.036, 0.056, 0.014, 0.01, K.m('#1e1e1e', { r: 0.5 }), 0.03, -0.076, -0.004);
   K.merge(keys, [], { vc: true }); keys.scale.setScalar(1.6);
   R.add('g_keys', 'keys', keys, { take: A.take(keys, V3(1.7, 1.3, 2.4), { labels: ['Take the car keys', 'Hang up the keys'], full: true, hide: true, s: 'key' }) }, { say: 'the car keys' });
-  const bt = K.G(r, 0.98, 1.22, 3.243, Math.PI); K.RB(bt, 0.08, 0.12, 0.014, 0.008, K.m('#f7f5f0', { r: 0.4 }), 0, 0, 0);
-  const btn = K.C(bt, 0.022, 0.022, 0.012, K.m('#5d6d7e', { r: 0.4 }), 0, 0, 0); btn.rotation.x = Math.PI / 2; btn.position.set(0, 0.07, 0.012);
+  const bt = K.G(r, 0.98, 1.22, 3.243, PI); K.RB(bt, 0.08, 0.12, 0.014, 0.008, K.m('#f7f5f0', { r: 0.4 }), 0, 0, 0);
+  const btn = K.C(bt, 0.022, 0.022, 0.012, K.m('#5d6d7e', { r: 0.4 }), 0, 0, 0); btn.rotation.x = PI / 2; btn.position.set(0, 0.07, 0.012);
   R.add('g_button', 'button', bt, { push: A.once('Push the button', (o, eng) => { pushDoor(o, eng); if (eng) eng.tween(btn.position, { z: 0.004 }, 120, () => eng.tween(btn.position, { z: 0.012 }, 160)); }, { s: 'click' }) }, { say: 'the button' });
   const op = K.G(r, 0, 2.62, -0.75); const opM = K.m('#ecebe6', { r: 0.5 }), railM = K.m('#8d939a', { mt: 0.7, r: 0.4 });
   K.RB(op, 0.34, 0.17, 0.46, 0.03, opM, 0, 0, 0);
@@ -4105,7 +4223,7 @@ function garage(K, R) {
   K.B(op, 0.06, 0.045, 2.35, railM, 0, 0.2, -1.3); K.B(op, 0.03, 0.21, 0.03, railM, 0, 0.17, 0);
   K.merge(op, [opLight], { vc: true });
   R.add('g_opener', 'garage-door-opener', op, { push: A.once('Open or close the garage door', (o, eng) => { pushDoor(o, eng); if (eng) { opLight.material.emissiveIntensity = 2; setTimeout(() => { opLight.material.emissiveIntensity = 0; }, 2600); } }, { s: 'click' }) }, { say: 'the garage door opener' });
-  const fe = K.G(r, 0.7, 0.32, 3.155, Math.PI); const feR = K.m('#d63031', { r: 0.35, mt: 0.2 }), feD = K.m('#2d3436', { r: 0.5 });
+  const fe = K.G(r, 0.7, 0.32, 3.155, PI); const feR = K.m('#d63031', { r: 0.35, mt: 0.2 }), feD = K.m('#2d3436', { r: 0.5 });
   K.B(fe, 0.05, 0.34, 0.02, feD, 0, 0.04, -0.085);
   K.C(fe, 0.075, 0.075, 0.42, feR, 0, 0, 0); K.S(fe, 0.075, feR, 0, 0.42, 0, 1, 0.5, 1);
   K.C(fe, 0.02, 0.02, 0.06, feD, 0, 0.44, 0); K.B(fe, 0.13, 0.015, 0.03, feD, 0.03, 0.5, 0);
@@ -4123,47 +4241,47 @@ function garage(K, R) {
   const bin = (id, w, bx, col, say, fill) => {
     const g = K.G(r, bx, 0, 2.97); const M = K.m(col, { r: 0.55 });
     K.B(g, 0.44, 0.03, 0.44, M, 0, 0, 0); K.B(g, 0.44, 0.68, 0.03, M, 0, 0, 0.205); K.B(g, 0.44, 0.68, 0.03, M, 0, 0, -0.205); K.B(g, 0.03, 0.68, 0.44, M, -0.205, 0, 0); K.B(g, 0.03, 0.68, 0.44, M, 0.205, 0, 0);
-    for (const sx of [-0.16, 0.16]) { const wh = K.C(g, 0.045, 0.045, 0.03, black, 0, 0, 0); wh.rotation.z = Math.PI / 2; wh.position.set(sx, 0.04, 0.2); }
+    for (const sx of [-0.16, 0.16]) { const wh = K.C(g, 0.045, 0.045, 0.03, black, 0, 0, 0); wh.rotation.z = PI / 2; wh.position.set(sx, 0.04, 0.2); }
     fill(g); K.merge(g, [], { vc: true });
     const lid = K.G(g, 0, 0.68, 0.22); K.RB(lid, 0.47, 0.04, 0.47, 0.012, M, 0, 0, -0.235); K.B(lid, 0.16, 0.03, 0.04, M, 0, 0.02, -0.45); K.merge(lid);
     R.add(id, w, g, { open: A.hinge(lid, 'x', 1.5, { s: 'click', sc: 'doorClose', labels: ['Open the lid', 'Close the lid'] }) }, { say });
   };
   bin('g_recycling', 'recycling-bin', -0.55, '#2e86de', 'the recycling bin', g => {
-    K.P(g, 0.24, 0.24, K.m('#ffffff', { map: recT, r: 0.6 }), 0, 0.38, -0.222, Math.PI);
+    K.P(g, 0.24, 0.24, K.m('#ffffff', { map: recT, r: 0.6 }), 0, 0.38, -0.222, PI);
     bottle(K, g, -0.1, 0.03, 0.05, '#27ae60', 0.3, 0.05); bottle(K, g, 0.08, 0.03, -0.06, '#7fc8f8', 0.28, 0.045);
     for (let i = 0; i < 4; i++) K.C(g, 0.035, 0.035, 0.12, K.m(['#e74c3c', '#bdc3c7', '#f1c40f', '#bdc3c7'][i], { mt: 0.6, r: 0.35 }), -0.12 + i * 0.08, 0.45, 0.1 - (i % 2) * 0.12);
     K.B(g, 0.3, 0.3, 0.12, K.m('#c69c6d', { r: 0.95 }), 0.02, 0.3, -0.1);
   });
-  bin('g_trash', 'trash-can', 0.0, '#3d5a40', 'the trash can', g => { K.B(g, 0.38, 0.62, 0.38, K.m('#1e1e1e', { r: 0.7 }), 0, 0.03, 0); });
+  bin('g_trash', 'trash-can', 0.0, '#3b3f44', 'the trash can', g => { K.B(g, 0.38, 0.62, 0.38, K.m('#1e1e1e', { r: 0.7 }), 0, 0.03, 0); });
   // workbench extras: vise, tape measure, safety goggles; pliers and saw on the pegboard
   const vs = K.G(wb, -0.8, 0.91, 0.2); const vsM = K.m('#34617f', { mt: 0.5, r: 0.45 });
   K.B(vs, 0.18, 0.05, 0.14, vsM, 0.02, 0, 0); K.B(vs, 0.05, 0.12, 0.14, vsM, -0.06, 0.05, 0);
   K.B(vs, 0.065, 0.05, 0.1, K.m('#d4a373', { r: 0.8 }), -0.0025, 0.1, 0);
   const jaw = K.G(vs, 0.1, 0.05, 0); K.B(jaw, 0.05, 0.12, 0.14, vsM, 0, 0, 0);
-  const rod = K.C(jaw, 0.012, 0.012, 0.16, steel, 0, 0, 0); rod.rotation.z = Math.PI / 2; rod.position.set(0.1, 0.06, 0);
-  const crank = K.C(jaw, 0.006, 0.006, 0.16, steel, 0, 0, 0); crank.rotation.x = Math.PI / 2; crank.position.set(0.18, 0.06, 0);
+  const rod = K.C(jaw, 0.012, 0.012, 0.16, steel, 0, 0, 0); rod.rotation.z = PI / 2; rod.position.set(0.1, 0.06, 0);
+  const crank = K.C(jaw, 0.006, 0.006, 0.16, steel, 0, 0, 0); crank.rotation.x = PI / 2; crank.position.set(0.18, 0.06, 0);
   K.merge(vs, [], { vc: true }); K.merge(jaw);
   R.add('g_vise', 'vise', vs, { tight: A.slide(jaw, 'x', -0.045, { labels: ['Tighten the vise', 'Loosen the vise'], s: 'click' }) }, { say: 'the vise' });
   const tm = K.G(wb, -0.08, 0.91, 0.16, -0.25);
   K.RB(tm, 0.075, 0.075, 0.04, 0.015, K.m('#f1c40f', { r: 0.4 }), 0, 0, 0); K.C(tm, 0.02, 0.02, 0.006, black, 0, 0, 0).position.set(0, 0.0375, 0.022);
-  tm.children[1].rotation.x = Math.PI / 2;
+  tm.children[1].rotation.x = PI / 2;
   const tBlade = K.G(tm, 0.035, 0.004, 0); K.B(tBlade, 0.5, 0.003, 0.018, K.m('#f7dc6f', { r: 0.5 }), 0.25, 0, 0); tBlade.scale.x = 0.04;
   K.merge(tm);
   R.add('g_tape', 'tape-measure', tm, { pull: { type: 'toggle', labels: ['Pull out the tape', 'Let the tape go back'], full: true, apply(v, o, eng, opts) { snd(eng, opts, 'zip'); tw(eng, tBlade.scale, { x: v ? 1 : 0.04 }, v ? 600 : 260, opts); } } }, { say: 'the tape measure' });
   const gg = K.G(wb, 0.02, 0.91, -0.17, 0.2);
   K.RB(gg, 0.17, 0.06, 0.035, 0.02, K.m('#dff3ff', { o: 0.5, r: 0.05 }), 0, 0, 0); K.B(gg, 0.175, 0.012, 0.038, K.m('#f39c12', { r: 0.5 }), 0, 0.054, 0);
-  K.T(gg, 0.085, 0.006, black, 0, 0.03, 0, Math.PI, -Math.PI / 2, 0);
+  K.T(gg, 0.085, 0.006, black, 0, 0.03, 0, PI, -PI / 2, 0);
   R.add('g_goggles', 'safety-goggles', gg, { take: A.take(gg, V3(0.1, 1.45, 0.6), { labels: ['Put on the safety goggles', 'Take off the safety goggles'], full: true, hide: true }) }, { say: 'the safety goggles' });
   const pli = K.G(tools, -0.2, 0.42, 0.03); const pliM = K.m('#c0392b', { r: 0.5 });
   K.B(pli, 0.012, 0.07, 0.01, steel, -0.006, 0, 0); K.B(pli, 0.012, 0.07, 0.01, steel, 0.006, 0, 0);
-  const pv = K.C(pli, 0.012, 0.012, 0.014, steel, 0, 0, 0); pv.rotation.x = Math.PI / 2; pv.position.set(0, 0, 0);
+  const pv = K.C(pli, 0.012, 0.012, 0.014, steel, 0, 0, 0); pv.rotation.x = PI / 2; pv.position.set(0, 0, 0);
   const h1 = K.B(pli, 0.016, 0.16, 0.012, pliM, 0, 0, 0); h1.position.set(-0.016, -0.08, 0); h1.rotation.z = -0.18;
   const h2 = K.B(pli, 0.016, 0.16, 0.012, pliM, 0, 0, 0); h2.position.set(0.016, -0.08, 0); h2.rotation.z = 0.18;
   K.merge(pli, [], { vc: true });
   R.add('g_pliers', 'pliers', pli, {}, { say: 'the pliers' });
   const saw = K.G(peg, -0.15, 0.1, 0.025);
   K.B(saw, 0.42, 0.1, 0.004, steel, 0, 0, 0); K.B(saw, 0.08, 0.07, 0.004, steel, -0.25, 0.03, 0);
-  for (let i = 0; i < 16; i++) K.B(saw, 0.012, 0.012, 0.004, steel, -0.27 + i * 0.03, -0.006, 0).rotation.z = Math.PI / 4;
+  for (let i = 0; i < 16; i++) K.B(saw, 0.012, 0.012, 0.004, steel, -0.27 + i * 0.03, -0.006, 0).rotation.z = PI / 4;
   K.RB(saw, 0.13, 0.12, 0.028, 0.025, K.m('#a0522d', { r: 0.6 }), 0.27, -0.01, 0); K.B(saw, 0.06, 0.04, 0.03, K.m('#1c1d20', { r: 0.9 }), 0.27, 0.03, 0.001);
   K.merge(saw, [], { vc: true });
   const sawX = saw.position.x;
@@ -4173,12 +4291,12 @@ function garage(K, R) {
   K.merge(bottle(K, oil, 0.1, 0, 0, '#f1c40f', 0.24, 0.055, '#1e1e1e'), [], { vc: true }); K.merge(bottle(K, oil, 0.26, 0, 0.03, '#1e1e1e', 0.24, 0.055, '#c0392b'), [], { vc: true });
   R.add('g_oil', 'motor-oil', oil, {}, { say: 'the motor oil' });
   const pb = K.G(sh, 0.55, 1.33, 0.02, 0.3);
-  const ph = K.C(pb, 0.012, 0.015, 0.18, K.m('#b5651d', { r: 0.6 }), 0, 0, 0); ph.rotation.x = Math.PI / 2; ph.position.set(0, 0.016, 0.06);
+  const ph = K.C(pb, 0.012, 0.015, 0.18, K.m('#b5651d', { r: 0.6 }), 0, 0, 0); ph.rotation.x = PI / 2; ph.position.set(0, 0.016, 0.06);
   K.B(pb, 0.05, 0.018, 0.035, steel, 0, 0.007, -0.045); K.B(pb, 0.048, 0.014, 0.05, K.m('#e1b12c', { r: 1 }), 0, 0.009, -0.088); K.B(pb, 0.049, 0.0145, 0.016, K.m('#3498db', { r: 0.6 }), 0, 0.009, -0.112);
   K.merge(pb, [], { vc: true });
   R.add('g_paintbrush', 'paintbrush', pb, {}, { say: 'the paintbrush' });
   // left wall: gas can, spare tire, fishing rod; cooler by the shelves
-  const gc = K.G(r, -2.6, 0, -0.5, Math.PI / 2); const gcM = K.m('#c0392b', { r: 0.4 });
+  const gc = K.G(r, -2.6, 0, -0.5, PI / 2); const gcM = K.m('#c0392b', { r: 0.4 });
   K.RB(gc, 0.34, 0.4, 0.17, 0.04, gcM, 0, 0, 0);
   K.B(gc, 0.2, 0.035, 0.05, black, -0.04, 0.43, 0); K.B(gc, 0.03, 0.04, 0.04, black, -0.13, 0.39, 0); K.B(gc, 0.03, 0.04, 0.04, black, 0.05, 0.39, 0);
   const spout = K.C(gc, 0.022, 0.03, 0.18, K.m('#f1c40f', { r: 0.4 }), 0, 0, 0); spout.rotation.z = -0.7; spout.position.set(0.16, 0.46, 0);
@@ -4186,14 +4304,14 @@ function garage(K, R) {
   K.merge(gc, [], { vc: true });
   R.add('g_gascan', 'gas-can', gc, {}, { say: 'the gas can' });
   const st = K.G(r, -2.86, 0, 0.35); st.rotation.z = 0.12;
-  K.T(st, 0.24, 0.09, K.m('#1b1b1b', { r: 0.9 }), 0, 0.34, 0, Math.PI * 2, 0, Math.PI / 2);
-  const rim = K.C(st, 0.16, 0.16, 0.1, steel, 0, 0, 0); rim.rotation.z = Math.PI / 2; rim.position.set(0, 0.34, 0);
+  K.T(st, 0.24, 0.09, K.m('#1b1b1b', { r: 0.9 }), 0, 0.34, 0, PI * 2, 0, PI / 2);
+  const rim = K.C(st, 0.16, 0.16, 0.1, steel, 0, 0, 0); rim.rotation.z = PI / 2; rim.position.set(0, 0.34, 0);
   R.add('g_sparetire', 'spare-tire', st, {}, { say: 'the spare tire' });
   const fr = K.G(r, -2.75, 0, -1.02); const frI = K.G(fr); frI.rotation.z = 0.1;
   K.C(frI, 0.006, 0.014, 1.9, K.m('#2c3e50', { r: 0.4 }), 0, 0.02, 0); K.C(frI, 0.018, 0.018, 0.3, K.m('#c8a26a', { r: 0.9 }), 0, 0.05, 0);
-  const reel = K.C(frI, 0.035, 0.035, 0.03, K.m('#bdc3c7', { mt: 0.7, r: 0.35 }), 0, 0, 0); reel.rotation.z = Math.PI / 2; reel.position.set(0.05, 0.42, 0);
+  const reel = K.C(frI, 0.035, 0.035, 0.03, K.m('#bdc3c7', { mt: 0.7, r: 0.35 }), 0, 0, 0); reel.rotation.z = PI / 2; reel.position.set(0.05, 0.42, 0);
   K.B(frI, 0.03, 0.012, 0.012, steel, 0.02, 0.415, 0);
-  for (let i = 0; i < 4; i++) K.T(frI, 0.009, 0.0016, steel, 0.014, 0.75 + i * 0.3, 0, Math.PI * 2, 0, Math.PI / 2);
+  for (let i = 0; i < 4; i++) K.T(frI, 0.009, 0.0016, steel, 0.014, 0.75 + i * 0.3, 0, PI * 2, 0, PI / 2);
   K.merge(frI, [], { vc: true });
   R.add('g_fishingrod', 'fishing-rod', fr, {}, { say: 'the fishing rod' });
   const co = K.G(r, -2.17, 0, 1.78, 0.15); const coM = K.m('#2e86de', { r: 0.45 }), coW = K.m('#f5f6f7', { r: 0.5 });
@@ -4207,33 +4325,33 @@ function garage(K, R) {
   const skb = K.G(r, 0.5, 0, 2.0, 0.5); const deck = K.m('#2d3436', { r: 0.85 });
   K.RB(skb, 0.62, 0.022, 0.21, 0.01, deck, 0, 0.085, 0); K.RB(skb, 0.61, 0.008, 0.2, 0.004, K.m('#e17055', { r: 0.6 }), 0, 0.078, 0);
   for (const s of [-1, 1]) { const tail = K.RB(skb, 0.14, 0.022, 0.21, 0.01, deck, 0, 0, 0); tail.position.set(s * 0.37, 0.115, 0); tail.rotation.z = s * 0.35; }
-  for (const tx of [-0.22, 0.22]) { K.B(skb, 0.04, 0.03, 0.16, steel, tx, 0.05, 0); for (const tz of [-0.085, 0.085]) { const wh = K.C(skb, 0.028, 0.028, 0.03, K.m('#f5f6f7', { r: 0.4 }), 0, 0, 0); wh.rotation.x = Math.PI / 2; wh.position.set(tx, 0.028, tz); } }
+  for (const tx of [-0.22, 0.22]) { K.B(skb, 0.04, 0.03, 0.16, steel, tx, 0.05, 0); for (const tz of [-0.085, 0.085]) { const wh = K.C(skb, 0.028, 0.028, 0.03, K.m('#f5f6f7', { r: 0.4 }), 0, 0, 0); wh.rotation.x = PI / 2; wh.position.set(tx, 0.028, tz); } }
   K.merge(skb, [], { vc: true });
   const skH = skb.position.clone();
   R.add('g_skateboard', 'skateboard', skb, { roll: A.once('Roll the skateboard', (o, eng) => { if (!eng) return; eng.tween(skb.position, { x: skH.x + Math.cos(0.5) * 0.8, z: skH.z - Math.sin(0.5) * 0.8 }, 700, () => eng.tween(skb.position, { x: skH.x, z: skH.z }, 900)); }, { s: 'whoosh' }) }, { say: 'the skateboard' });
-  const sc = K.G(r, 2.62, 0, -2.35, Math.PI / 2); const scM = K.m('#00b894', { r: 0.4, mt: 0.3 });
+  const sc = K.G(r, 2.62, 0, -2.35, PI / 2); const scM = K.m('#00b894', { r: 0.4, mt: 0.3 });
   K.RB(sc, 0.55, 0.035, 0.12, 0.012, scM, 0, 0.07, 0);
-  for (const wx of [-0.3, 0.3]) { const wh = K.C(sc, 0.06, 0.06, 0.03, K.m('#2d3436', { r: 0.7 }), 0, 0, 0); wh.rotation.x = Math.PI / 2; wh.position.set(wx, 0.06, 0); }
+  for (const wx of [-0.3, 0.3]) { const wh = K.C(sc, 0.06, 0.06, 0.03, K.m('#2d3436', { r: 0.7 }), 0, 0, 0); wh.rotation.x = PI / 2; wh.position.set(wx, 0.06, 0); }
   const stem = K.C(sc, 0.016, 0.016, 0.78, steel, 0, 0, 0); stem.rotation.z = 0.12; stem.position.set(0.27, 0.46, 0);
-  const hbar = K.C(sc, 0.014, 0.014, 0.34, black, 0, 0, 0); hbar.rotation.x = Math.PI / 2; hbar.position.set(0.223, 0.85, 0);
-  for (const gz of [-0.14, 0.14]) { const gr = K.C(sc, 0.019, 0.019, 0.07, K.m('#e17055', { r: 0.6 }), 0, 0, 0); gr.rotation.x = Math.PI / 2; gr.position.set(0.223, 0.85, gz); }
+  const hbar = K.C(sc, 0.014, 0.014, 0.34, black, 0, 0, 0); hbar.rotation.x = PI / 2; hbar.position.set(0.223, 0.85, 0);
+  for (const gz of [-0.14, 0.14]) { const gr = K.C(sc, 0.019, 0.019, 0.07, K.m('#e17055', { r: 0.6 }), 0, 0, 0); gr.rotation.x = PI / 2; gr.position.set(0.223, 0.85, gz); }
   K.merge(sc, [], { vc: true });
   R.add('g_scooter', 'scooter', sc, {}, { say: 'the scooter' });
   const bbg = K.G(r, 2.05, 0, -2.8); const ball = K.G(bbg, 0, 0.12, 0);
   K.S(ball, 0.12, K.m('#e67e22', { r: 0.75 }), 0, 0, 0);
-  K.T(ball, 0.121, 0.003, black, 0, 0, 0); K.T(ball, 0.121, 0.003, black, 0, 0, 0, Math.PI * 2, Math.PI / 2, 0); K.T(ball, 0.121, 0.003, black, 0, 0, 0, Math.PI * 2, 0, Math.PI / 2);
+  K.T(ball, 0.121, 0.003, black, 0, 0, 0); K.T(ball, 0.121, 0.003, black, 0, 0, 0, PI * 2, PI / 2, 0); K.T(ball, 0.121, 0.003, black, 0, 0, 0, PI * 2, 0, PI / 2);
   K.merge(ball, [], { vc: true });
   R.add('g_basketball', 'basketball', bbg, { bounce: A.once('Bounce the ball', (o, eng) => { if (!eng) return; let k = 0; const go = () => { if (k++ >= 4) return; eng.tween(ball.position, { y: 0.12 + 0.55 / k }, 220, () => eng.tween(ball.position, { y: 0.12 }, 200, () => { sound.one('kick'); go(); })); }; go(); }, { s: 'kick' }) }, { say: 'the basketball' });
   // dustpan next to the broom
-  const dp = K.G(r, 2.72, 0, 2.15, -Math.PI / 2); const dpM = K.m('#8e44ad', { r: 0.5 });
+  const dp = K.G(r, 2.72, 0, 2.15, -PI / 2); const dpM = K.m('#3b3f44', { r: 0.5 });
   K.B(dp, 0.3, 0.008, 0.24, dpM, 0, 0, 0); K.B(dp, 0.3, 0.07, 0.012, dpM, 0, 0, -0.114); K.B(dp, 0.012, 0.06, 0.24, dpM, -0.144, 0, 0); K.B(dp, 0.012, 0.06, 0.24, dpM, 0.144, 0, 0);
   const dph = K.B(dp, 0.035, 0.025, 0.2, dpM, 0, 0, 0); dph.position.set(0, 0.06, -0.2); dph.rotation.x = 0.35;
   K.merge(dp);
   R.add('g_dustpan', 'dustpan', dp, {}, { say: 'the dustpan' });
   // a cobweb in the back corner, with a spider on a thread
   const webM = K.m('#eef2f4', { o: 0.5, r: 1 });
-  const cw = K.G(r, -2.78, 2.78, -3.03, Math.PI / 4);
-  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + 0.2, len = 0.3 + (i % 3) * 0.05; const sp = K.B(cw, 0.004, len, 0.002, webM, 0, 0, 0); sp.rotation.z = a; sp.position.set(-Math.sin(a) * len / 2, Math.cos(a) * len / 2, 0); }
+  const cw = K.G(r, -2.78, 2.78, -3.03, PI / 4);
+  for (let i = 0; i < 8; i++) { const a = i * PI / 4 + 0.2, len = 0.3 + (i % 3) * 0.05; const sp = K.B(cw, 0.004, len, 0.002, webM, 0, 0, 0); sp.rotation.z = a; sp.position.set(-Math.sin(a) * len / 2, Math.cos(a) * len / 2, 0); }
   for (const rr of [0.08, 0.16, 0.24]) K.T(cw, rr, 0.0018, webM, 0, 0, 0);
   const thread = K.C(cw, 0.0012, 0.0012, 1, webM, 0.05, -1, 0.03);
   K.merge(cw, [thread]);
@@ -4245,9 +4363,28 @@ function garage(K, R) {
   R.add('g_spider', 'spider', spG, { scare: A.once('Scare the spider', (o, eng) => { if (eng) eng.tween(spS, { L: 0.08 }, 450, () => setTimeout(() => eng.tween(spS, { L: 0.6 }, 2600), 1800)); }, { s: 'squeak' }) }, { say: 'the spider' });
   R.add('g_cobweb', 'cobweb', cw, {}, { say: 'the cobweb' });
   R.tick((dt, t) => { const L = spS.L + Math.sin(t * 1.3) * 0.02; spG.position.y = -L; thread.scale.y = L; thread.position.y = -L / 2; });
+
+  // ---------------------------------------------------------------- the light: two linear LED fixtures; the switch by the door
   R.cfg.p = 'g';
-  R.ceilingLight(0, 0.5, { i: 22, tube: true, dist: 14, color: '#f4f8ff' });
+  const lg = K.G(r, 0, H, 0);
+  const fixM = K.m('#f2f2f0', { r: 0.5 });
+  const panelM = K.m('#ffffff', { basic: true, tm: false }).clone();
+  const pls = [];
+  for (const [x, z, len] of [[-1.1, -0.6, 3.6], [1.35, -0.1, 3.0]]) {
+    K.B(lg, 0.14, 0.05, len, fixM, x, -0.05, z);
+    const pn = new THREE.Mesh(new THREE.PlaneGeometry(0.1, len - 0.04), panelM); pn.rotation.x = PI / 2; pn.position.set(x, -0.0505, z); lg.add(pn);
+    for (const dz of [-len / 4, len / 4]) { const L = new THREE.PointLight('#f4f8ff', 0, 9, 1.5); L.position.set(x, -0.35, z + dz); lg.add(L); pls.push(L); }
+  }
+  K.merge(lg);
+  const LI = 5;
+  R.add('g_light', 'ceiling-light', lg, { on: A.power((v, ob, eng, opts) => {
+    const set = on => { pls.forEach(L => { L.intensity = on ? LI : 0; }); if (on) panelM.color.setRGB(2.4, 2.4, 2.35); else panelM.color.set('#8d8c89'); };
+    if (v && eng && !opts.instant) { let k = 0; const fl = () => { k++; set(k % 2 === 1); if (k < 5) setTimeout(fl, 70 + Math.random() * 90); else set(true); }; fl(); }
+    else set(v);
+    const sw = byId('g_switch'); if (sw) { sw.st.on = v; sw.flip && sw.flip(v); }
+  }) }, { say: 'the light', labelY: H - 0.35 });
   R.lightSwitch(1.2, 1.15, 3.19);
+  R.startStates = { g_light: { on: true } };
   R.start.pos = [1.9, 1.6, 2.2];
   R.eye = 1.6;
 }
