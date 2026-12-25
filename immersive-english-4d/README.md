@@ -73,7 +73,7 @@ vendor/anthropic.min.js  SDK oficial da Anthropic (@anthropic-ai/sdk 1.21.0, emp
 A cozinha, o quarto, a sala, o escritório e a lavanderia usam quatro fotos como textura, todas em domínio público (CC0, sem exigência de crédito; o crédito
 fica aqui por transparência). Elas foram reduzidas e comprimidas para o celular:
 
-- `assets/tex/oak.jpg`: carvalho (na sala, no escritório, na lavanderia e na garagem, tingido de nogueira), "White Oak Veneer", Poly Haven (polyhaven.com), CC0.
+- `assets/tex/oak.jpg`: carvalho (na sala, no escritório, na lavanderia, na garagem e no jardim, tingido de nogueira), "White Oak Veneer", Poly Haven (polyhaven.com), CC0.
 - `assets/tex/marble.jpg`: mármore branco da bancada (e do tanque e dos rodapés da lavanderia), "Marble005", ambientCG (ambientcg.com), CC0.
 - `assets/tex/floor.jpg`: piso de mármore cinza, "Marble012", ambientCG (ambientcg.com), CC0, com as juntas desenhadas.
 - `assets/tex/woodfloor.jpg`: piso de madeira do quarto, "WoodFloor062", ambientCG (ambientcg.com), CC0.
