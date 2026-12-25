@@ -3405,33 +3405,264 @@ function office(K, R) {
 }
 
 // ================================================================ LAUNDRY
+// A modern laundry room laid out after a reference picture: matte grey cabinets on a marble plinth along the left
+// wall with a marble tank sink, a black wall faucet and an open walnut niche; glossy white subway tiles; a walnut
+// upper cabinet with an LED strip and grey cubbies; a front-loading washer and dryer side by side under a grey
+// counter; a walnut shelf with two lit hanging rails and shirts on wooden hangers; a tall grey two-door cabinet;
+// a walnut wall above; large light grey floor tiles; a glass sliding wall onto the garden with big plants.
+// Every object, word and action of the earlier laundry is still here.
 function laundry(K, R) {
-  const { THREE } = K;
-  R.lights('day', [-5, 4, 2]);
-  R.shell({ w: 4.2, d: 4, h: 2.6, yaw: 0.42, door: 1.2, floor: K.m('#ffffff', { map: K.tex.tiles('#c9d3dc', '#aeb9c4', 2, [4, 4]), r: 0.45 }),
-    wall: K.m('#dbe8f2', { map: K.tex.noise('#dbe8f2', [3, 2], 0.02), r: 0.9 }),
-    windows: [{ side: 'left', c: 0.2, y: 1.2, w: 1.0, h: 0.9, view: 'day', id: 'la_window' }] });
-  const r = R.root, white = K.m('#f6f7f8', { r: 0.3 }), chrome = K.m('#cfd5da', { mt: 0.9, r: 0.2 });
-  const machine = (id, w, x, label) => {
-    const g = K.G(r, x, 0, -1.67);
-    K.RB(g, 0.66, 0.86, 0.62, 0.03, white, 0, 0, 0);
-    K.B(g, 0.64, 0.12, 0.02, K.m('#e7eaee', { r: 0.3 }), 0, 0.72, 0.31);
-    const knob = K.C(g, 0.035, 0.035, 0.03, chrome, 0.2, 0.78, 0.33); knob.rotation.x = Math.PI / 2;
-    const led = K.B(g, 0.06, 0.02, 0.005, K.m('#222', { e: '#22dd77', ei: 0 }), -0.15, 0.77, 0.322);
-    const drum = K.G(g, 0, 0.38, 0.2); K.C(drum, 0.2, 0.2, 0.14, K.m('#9aa3ab', { mt: 0.9, r: 0.35 }), 0, -0.07, 0, 24, true).rotation.x = Math.PI / 2;
-    drum.children[0].position.set(0, 0, 0);
-    const clothesIn = K.G(drum); for (let i = 0; i < 4; i++) K.S(clothesIn, 0.07, K.m(['#e07a5f', '#3d5a80', '#f2cc8f', '#81b29a'][i], { r: 1 }), Math.cos(i * 1.6) * 0.08, Math.sin(i * 1.6) * 0.08, -0.02);
-    clothesIn.visible = false;
-    const door = K.G(g, -0.22, 0.38, 0.32);
-    K.T(door, 0.21, 0.035, chrome, 0.22, 0, 0.02, Math.PI * 2, 0, 0);
-    K.C(door, 0.19, 0.19, 0.02, K.m('#bcd7e6', { o: 0.45, r: 0.05 }), 0.22, -0.01, 0.02).rotation.x = Math.PI / 2;
-    door.children[1].position.set(0.22, 0, 0.02);
-    K.merge(g, [led]);
-    return { g, door, drum, led, clothesIn };
+  const { THREE } = K, PI = Math.PI, rnd = K.rnd;
+  const H = 2.7, W = 3.4, D = 4.4, LX = -W / 2, RX = W / 2, BZ = -D / 2, FZ = D / 2;
+  const CT = 0.92;                 // counter top
+  const CF = LX + 0.62;            // front face of the left cabinets (they face +x)
+  const ZE = 0.5;                  // where the left cabinets end
+  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  const byId = id => R.objects.find(o => o.id === id);
+  const { glowTex, down, glow, led } = glowKit(K);
+  // a plane whose texture keeps its real size: one copy of the texture every `tile` metres
+  const sheet = (p, w, h, mat, x, y, z, ry = 0, tile = 0.6) => {
+    const me = K.P(p, w, h, mat, x, y, z, ry); const uv = me.geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / tile, uv.getY(i) * h / tile);
+    return me;
   };
-  const wa = machine('la_washer', 'washing-machine', -0.4);
-  const dr = machine('la_dryer', 'dryer', 0.35);
-  let spinW = 0, spinD = 0;
+  // move the meshes of nested groups up into g (same place in the world), so K.merge can join them
+  const flatten = g => {
+    g.updateMatrixWorld(true); const ms = [];
+    g.traverse(o => { if (o.isMesh && o.parent !== g) ms.push(o); });
+    for (const me of ms) g.attach(me);
+    for (const c of [...g.children]) if (!c.isMesh && !c.isLight && !c.children.length) g.remove(c);
+    return g;
+  };
+
+  // ---------------------------------------------------------------- textures
+  // large light grey porcelain tiles (one 1.4 m tile per texture)
+  const floorTex = K.canvasTex('la-tile', 512, 512, (g, w, h) => {
+    g.fillStyle = '#bab9b5'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 260; i++) { const x = rnd() * w, y = rnd() * h, rr = 10 + rnd() * 40; g.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(90,90,88,0.035)'; g.beginPath(); g.arc(x, y, rr, 0, 7); g.fill(); }
+    for (let i = 0; i < 9000; i++) { g.fillStyle = rnd() > 0.5 ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.05)'; g.fillRect(rnd() * w, rnd() * h, 1, 1); }
+    g.fillStyle = '#a3a29d'; g.fillRect(0, 0, w, 1.5); g.fillRect(0, 0, 1.5, h);
+  });
+  // glossy white subway tiles, 15 x 7.5 cm, half-offset rows, bevelled edges; one texture = 60 x 60 cm
+  const tileTex = K.canvasTex('la-subway', 512, 512, (g, w, h) => {
+    g.fillStyle = '#d4d3cf'; g.fillRect(0, 0, w, h);
+    const tw_ = w / 4, th = h / 8;
+    for (let row = 0; row < 8; row++) for (let col = -1; col < 5; col++) {
+      const x = col * tw_ + (row % 2 ? tw_ / 2 : 0) + 1.5, y = row * th + 1.5, ww = tw_ - 3, hh = th - 3;
+      const gr = g.createLinearGradient(0, y, 0, y + hh); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.14, '#f7f7f5'); gr.addColorStop(0.82, '#efefec'); gr.addColorStop(1, '#d9d8d4');
+      g.fillStyle = gr; g.fillRect(x, y, ww, hh);
+      g.fillStyle = 'rgba(255,255,255,0.8)'; g.fillRect(x + 3, y + 3, ww - 6, 2);
+      g.fillStyle = 'rgba(0,0,0,0.06)'; g.fillRect(x + ww - 3, y + 2, 2, hh - 4);
+    }
+  });
+  // woven wicker for the hamper, the baskets and the laundry basket
+  const weaveTex = K.canvasTex('la-weave', 128, 128, (g, w, h) => {
+    g.fillStyle = '#9c7c55'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 8) for (let x = 0; x < w; x += 8) {
+      const a = ((x + y) / 8) % 2; const gr = a ? g.createLinearGradient(x, 0, x + 8, 0) : g.createLinearGradient(0, y, 0, y + 8);
+      gr.addColorStop(0, '#8a6b46'); gr.addColorStop(0.5, '#c9a77b'); gr.addColorStop(1, '#8a6b46'); g.fillStyle = gr; g.fillRect(x + 0.5, y + 0.5, 7, 7);
+    }
+  }, [3, 2]);
+
+  // ---------------------------------------------------------------- shell, the glass wall onto the garden, light
+  R.lights('day', [5, 4, 1]);
+  R.shell({ w: W, d: D, h: H, yaw: 0.12, door: 0.1,
+    floor: K.m('#ffffff', { map: floorTex, r: 0.3 }),
+    wall: K.m('#ffffff', { map: K.tex.noise('#dcd8d1', [3, 2], 0.01), r: 0.9 }),
+    ceil: K.m('#ffffff', { map: K.tex.noise('#f1f0ed', [3, 2], 0.006), r: 0.95 }),
+    base: '#d8d5cf',
+    openings: [{ side: 'right', a: 0.1 - 1.5, b: 0.1 + 1.5, lo: 0.14, hi: 2.4 }] });
+  R.ambient = ['birds'];
+  R.hemi.intensity *= 0.72; R.sun.intensity *= 0.7; R.envIntensity = 0.35;
+  const r = R.root;
+  const glassWall = R.window({ side: 'right', c: 0.1, y: 0.14, w: 3.0, h: 2.26, view: 'garden', id: 'la_window' });
+  {
+    // black aluminium frames and a grey stone threshold instead of the white window frame
+    const frameOld = K.m('#f7f5f0', { r: 0.4 }), sillOld = K.m('#f3f0ea', { r: 0.35 });
+    const frameNew = K.m('#25262a', { r: 0.45, mt: 0.4 }), sillNew = K.m('#a19f9a', { r: 0.45 });
+    glassWall.traverse(o => { if (!o.isMesh) return; if (o.material === frameOld) o.material = frameNew; else if (o.material === sillOld) o.material = sillNew; });
+    // outside: a light paved strip, then the lawn up to the garden picture
+    const pave = K.P(r, 1.0, 9, K.m('#d9d6cf', { basic: true }), RX + 0.56, 0.002, 0.1, 0, -PI / 2);
+    const lawn = K.P(r, 1.3, 9, K.m('#ffffff', { basic: true, map: K.tex.noise('#86b35c', [4, 8], 0.14) }), RX + 1.7, 0.001, 0.1, 0, -PI / 2);
+    pave.receiveShadow = lawn.receiveShadow = false; pave.castShadow = lawn.castShadow = false;
+  }
+
+  // ---------------------------------------------------------------- materials
+  const greyCab = K.m('#ffffff', { map: K.tex.noise('#7b7f80', [2, 2], 0.012), r: 0.78 });
+  const greyTop = K.m('#787c7e', { r: 0.6 });
+  const gapM = K.m('#55595b', { r: 0.8 });
+  const black = K.m('#1c1c1e', { r: 0.4, mt: 0.35 });
+  const walnut = K.m('#5c4637', { map: K.photo('assets/tex/oak.jpg', [1, 1], '#917962'), r: 0.55 });
+  const walnutL = K.m('#9a7656', { map: K.photo('assets/tex/oak.jpg', [1, 1], '#917962'), r: 0.55 });
+  const marble = K.m('#e6e4e0', { map: K.photo('assets/tex/marble.jpg', [1, 1], '#d9d7d3'), r: 0.25 });
+  const tiles = K.m('#ffffff', { map: tileTex, r: 0.12 });
+  const white = K.m('#f6f7f8', { r: 0.3 });
+  const chrome = K.m('#cfd5da', { mt: 0.9, r: 0.2 });
+  const wicker = K.m('#ffffff', { map: weaveTex, r: 1 });
+  const pull = (p, w, x, y, z, ry = 0) => { const g = K.G(p, x, y, z, ry); K.B(g, w, 0.012, 0.03, black, 0, 0, 0.012); K.B(g, w, 0.03, 0.006, black, 0, -0.018, 0.024); return g; };
+
+  // ---------------------------------------------------------------- walls: subway tiles, walnut above, the walnut shelf
+  const wallG = K.G(r);
+  sheet(wallG, 0.36 - LX, 1.9 - CT, tiles, (LX + 0.36) / 2, (CT + 1.9) / 2, BZ + 0.003);
+  sheet(wallG, ZE - BZ, 1.95 - CT, tiles, LX + 0.003, (CT + 1.95) / 2, (BZ + ZE) / 2, PI / 2);
+  K.B(wallG, 1.24 - LX, H - 1.94, 0.02, walnut, (LX + 1.24) / 2, 1.94, BZ + 0.012);
+  for (let x = LX + 0.25; x < 1.24; x += 0.25) K.B(wallG, 0.003, H - 1.94, 0.022, K.m('#3a271b'), x, 1.94, BZ + 0.013);
+  K.B(wallG, 0.36 - (LX + 0.35), 0.04, 0.3, walnut, (LX + 0.35 + 0.36) / 2, 1.9, BZ + 0.15);
+  K.merge(wallG);
+
+  // ---------------------------------------------------------------- left wall: grey cabinets, marble sink, open walnut niche
+  const lc = K.G(r);
+  const SZ0 = -1.52, SZ1 = -0.96, NZ0 = -0.86;      // sink from SZ0 to SZ1, niche from NZ0 to ZE
+  const body = (z0, z1, y0, y1) => K.B(lc, CF - LX, y1 - y0, z1 - z0, greyCab, (LX + CF) / 2, y0, (z0 + z1) / 2);
+  K.B(lc, CF - LX - 0.04, 0.1, ZE - BZ, marble, (LX + CF - 0.04) / 2, 0, (BZ + ZE) / 2);
+  body(BZ, SZ0, 0.1, 0.88); body(SZ0, SZ1, 0.1, 0.55); body(SZ1, ZE, 0.1, 0.42); body(SZ1, ZE, 0.72, 0.88); body(SZ1, NZ0, 0.42, 0.72);
+  K.B(lc, CF - LX + 0.015, 0.04, SZ0 - BZ, greyTop, (LX + CF + 0.015) / 2, 0.88, (BZ + SZ0) / 2);
+  K.B(lc, CF - LX + 0.015, 0.04, ZE - SZ1, greyTop, (LX + CF + 0.015) / 2, 0.88, (SZ1 + ZE) / 2);
+  // the niche: walnut bottom, top and back, deep enough for the bottles
+  const NB = LX + 0.28;
+  K.B(lc, CF - NB, 0.02, ZE - NZ0, walnutL, (NB + CF) / 2, 0.42, (NZ0 + ZE) / 2);
+  K.B(lc, CF - NB, 0.02, ZE - NZ0, walnutL, (NB + CF) / 2, 0.70, (NZ0 + ZE) / 2);
+  K.B(lc, 0.02, 0.3, ZE - NZ0, walnutL, NB + 0.01, 0.42, (NZ0 + ZE) / 2);
+  K.B(lc, CF - LX, 0.3, 0.02, greyCab, (LX + CF) / 2, 0.42, ZE - 0.01);
+  // door and drawer gaps, black flat pulls
+  const fx = CF + 0.0015;
+  const seam = (z, y0, y1) => K.B(lc, 0.003, y1 - y0, 0.004, gapM, fx, y0, z);
+  const hseam = (z0, z1, y) => K.B(lc, 0.003, 0.004, z1 - z0, gapM, fx, y, (z0 + z1) / 2);
+  hseam(BZ, SZ0, 0.55); seam(SZ0, 0.1, 0.88); seam((SZ0 + SZ1) / 2, 0.1, 0.55); seam(SZ1, 0.1, 0.88);
+  const nz = [NZ0, NZ0 + (ZE - NZ0) / 3, NZ0 + 2 * (ZE - NZ0) / 3, ZE];
+  for (const z of nz.slice(1, 3)) { seam(z, 0.1, 0.42); seam(z, 0.72, 0.88); }
+  for (let i = 0; i < 3; i++) { const zc = (nz[i] + nz[i + 1]) / 2; pull(lc, 0.12, fx, 0.4, zc, PI / 2); pull(lc, 0.12, fx, 0.86, zc, PI / 2); }
+  pull(lc, 0.12, fx, 0.86, (BZ + SZ0) / 2 + 0.1, PI / 2); pull(lc, 0.12, fx, 0.53, (BZ + SZ0) / 2 + 0.1, PI / 2);
+  pull(lc, 0.08, fx, 0.53, (SZ0 + SZ1) / 2 - 0.08, PI / 2); pull(lc, 0.08, fx, 0.53, (SZ0 + SZ1) / 2 + 0.08, PI / 2);
+  flatten(lc); K.merge(lc);
+  // two stoneware vases with eucalyptus branches at the front of the counter
+  const vs = K.G(r, LX + 0.32, CT, 0.22);
+  const stone = K.m('#c9bba4', { r: 0.9 });
+  K.C(vs, 0.075, 0.08, 0.26, stone, 0, 0, 0, 24); K.C(vs, 0.05, 0.075, 0.05, stone, 0, 0.26, 0, 24); K.C(vs, 0.045, 0.05, 0.03, stone, 0, 0.31, 0, 24);
+  K.C(vs, 0.06, 0.065, 0.18, stone, 0.02, 0, 0.22, 24); K.C(vs, 0.04, 0.06, 0.04, stone, 0.02, 0.18, 0.22, 24);
+  const leafM = K.m('#6f8f6a', { r: 0.7 }), stemM = K.m('#7a5a3c');
+  for (let i = 0; i < 4; i++) {
+    const st = K.G(vs, 0, 0.3, 0); st.rotation.set((i - 1.5) * 0.18, i * 1.3, (i % 2 ? 0.2 : -0.15));
+    K.C(st, 0.004, 0.005, 0.5 + i * 0.05, stemM, 0, 0, 0);
+    for (let k = 0; k < 7; k++) { const lf = K.S(st, 0.03, leafM, (k % 2 ? 0.025 : -0.025), 0.18 + k * 0.05, 0, 1, 0.55, 0.15, 6); lf.rotation.z = k % 2 ? -0.6 : 0.6; }
+  }
+  flatten(vs); K.merge(vs, [], { vc: true });
+
+  // ---------------------------------------------------------------- the marble tank sink, black wall faucet, brush, gloves, rag
+  const SZc = (SZ0 + SZ1) / 2, SW = SZ1 - SZ0;
+  const us = K.G(r, 0, 0, SZc);
+  K.B(us, CF + 0.015 - (LX + 0.02), 0.15, SW, marble, (LX + 0.02 + CF + 0.015) / 2, 0.55, 0);
+  K.B(us, 0.05, 0.28, SW, marble, CF - 0.01, 0.7, 0); K.B(us, 0.05, 0.28, SW, marble, LX + 0.045, 0.7, 0);
+  K.B(us, CF - LX - 0.1, 0.28, 0.05, marble, (LX + CF) / 2, 0.7, -SW / 2 + 0.025); K.B(us, CF - LX - 0.1, 0.28, 0.05, marble, (LX + CF) / 2, 0.7, SW / 2 - 0.025);
+  K.C(us, 0.03, 0.03, 0.004, K.m('#55585c', { mt: 0.8, r: 0.3 }), (LX + CF) / 2 + 0.02, 0.7, 0);
+  const uf = K.G(us, LX, 1.2, 0);
+  K.C(uf, 0.03, 0.03, 0.012, black, 0.006, -0.03, 0).rotation.z = PI / 2;
+  K.B(uf, 0.3, 0.024, 0.024, black, 0.15, -0.012, 0); K.B(uf, 0.024, 0.07, 0.024, black, 0.29, -0.08, 0);
+  for (const s of [-1, 1]) { K.C(uf, 0.022, 0.022, 0.012, black, 0.006, -0.03, s * 0.16).rotation.z = PI / 2; K.B(uf, 0.07, 0.014, 0.014, black, 0.04, 0, s * 0.16); }
+  const uStream = K.C(uf, 0.008, 0.012, 0.43, K.m('#bfe3ff', { o: 0.55, r: 0.05 }), 0.29, -0.51, 0); uStream.visible = false;
+  K.merge(uf, [uStream]); K.merge(us);
+  R.add('la_utilsink', 'utility-sink', us, { on: A.power(v => { uStream.visible = v; }, { loop: 'water', labels: ['Turn on the faucet', 'Turn off the faucet'], full: true }) }, { say: 'the utility sink' });
+  const sb = K.G(r, LX + 0.4, CT, -1.78, 0.5);
+  K.RB(sb, 0.16, 0.03, 0.07, 0.012, K.m('#b08a62', { r: 0.6 }), 0, 0.025, 0); for (let i = 0; i < 12; i++) K.C(sb, 0.006, 0.006, 0.025, K.m('#ece6da'), -0.06 + (i % 6) * 0.024, 0.0, (i < 6 ? -0.018 : 0.018));
+  K.merge(sb, [], { vc: true });
+  R.add('la_brush', 'scrub-brush', sb, { scrub: A.once('Scrub the stain', (o, eng) => { if (eng) wiggle(eng, sb, 'y', 0.3, 4, 70); }, { s: 'sweep' }) }, { say: 'the scrub brush' });
+  // rubber gloves draped over the front edge of the counter
+  const gl = K.G(r, CF - 0.04, CT, -0.72); const glM = K.m('#f0c93f', { r: 0.6 });
+  for (const s of [-1, 1]) { K.RB(gl, 0.12, 0.025, 0.1, 0.01, glM, 0, 0, s * 0.06); K.RB(gl, 0.022, 0.17, 0.1, 0.01, glM, 0.07, -0.16, s * 0.06); }
+  K.merge(gl);
+  R.add('la_gloves', 'rubber-gloves', gl, { take: A.take(gl, V3(-0.5, 1.35, 0.4), { labels: ['Put on the rubber gloves', 'Take off the rubber gloves'], full: true, hide: true }) }, { say: 'the rubber gloves' });
+  // a grey rag folded over the front wall of the sink
+  const rag = K.G(r, CF - 0.01, 0.98, SZc + 0.12); const ragM = K.m('#a7aeb4', { r: 1 });
+  K.B(rag, 0.07, 0.012, 0.16, ragM, 0, 0, 0); K.B(rag, 0.012, 0.2, 0.15, ragM, 0.04, -0.19, 0);
+  R.add('la_rag', 'rag', rag, { wipe: A.once('Wipe it with a rag', (o, eng) => { if (eng) wiggle(eng, rag, 'x', 0.2, 2, 90); }, { s: 'sweep' }) }, { say: 'the rag' });
+
+  // ---------------------------------------------------------------- products in the niche (they face the room)
+  const NY = 0.44, NX = CF - 0.16;
+  const det = K.G(r, NX, NY, -0.7, PI / 2);
+  K.RB(det, 0.17, 0.2, 0.11, 0.025, K.m('#f2f3f1', { r: 0.4 }), 0, 0, 0); K.C(det, 0.035, 0.035, 0.035, K.m('#2f7fd6', { r: 0.4 }), 0.045, 0.2, 0);
+  K.B(det, 0.03, 0.09, 0.05, K.m('#f2f3f1', { r: 0.4 }), -0.075, 0.08, 0); K.B(det, 0.12, 0.09, 0.004, K.m('#2f7fd6', { r: 0.5 }), 0.01, 0.06, 0.056);
+  K.merge(det);
+  R.add('la_detergent', 'detergent', det, { pour: A.once('Add the detergent', (o, eng) => {
+    if (eng) { const home = det.position.clone(); eng.tween(det.position, { x: -0.84, y: 0.6, z: -1.3 }, 500, () => { eng.tween(det.rotation, { z: -1.1 }, 300, () => { sound.one('pour'); setTimeout(() => { eng.tween(det.rotation, { z: 0 }, 300); eng.tween(det.position, { x: home.x, y: home.y, z: home.z }, 500); }, 700); }); }); }
+  }, { s: 'whoosh' }) }, { say: 'the detergent' });
+  const sof = bottle(K, r, NX, NY, -0.5, '#a88fc9', 0.22, 0.05); R.add('la_softener', 'fabric-softener', sof, {}, { say: 'the fabric softener' });
+  const ble = bottle(K, r, NX, NY, -0.36, '#f4f4f2', 0.22, 0.05, '#2e86de'); ble.rotation.y = PI / 2; K.B(ble, 0.07, 0.07, 0.004, K.m('#2e86de'), 0, 0.08, 0.051); R.add('la_bleach', 'bleach', ble, {}, { say: 'the bleach' });
+  const srm = K.G(r, NX, NY, -0.22, PI / 2);
+  K.C(srm, 0.035, 0.04, 0.17, K.m('#7fbf9a', { r: 0.35 }), 0, 0, 0); K.RB(srm, 0.04, 0.06, 0.05, 0.01, K.m('#f4f4f1', { r: 0.4 }), 0, 0.17, 0.0); K.B(srm, 0.012, 0.015, 0.04, K.m('#f4f4f1'), 0, 0.2, 0.04); K.B(srm, 0.012, 0.04, 0.012, K.m('#f4f4f1'), 0, 0.14, 0.035);
+  K.merge(srm, [], { vc: true });
+  const dsb = K.G(r, NX, NY, -0.06, PI / 2);
+  K.RB(dsb, 0.12, 0.16, 0.08, 0.01, K.m('#9fd3e3', { r: 0.6 }), 0, 0, 0); K.B(dsb, 0.08, 0.04, 0.004, K.m('#ffffff', { r: 1 }), 0, 0.16, 0); K.B(dsb, 0.07, 0.05, 0.004, K.m('#ffffff'), 0, 0.06, 0.041);
+  K.merge(dsb, [], { vc: true });
+  R.add('la_dryersheets', 'dryer-sheet', dsb, { take: A.once('Toss a dryer sheet in the dryer', (o, eng) => bob(eng, dsb, 0.03, 1), { s: 'whoosh' }) }, { say: 'the dryer sheets' });
+  // glass jars with cork lids and a wire basket of cloths
+  const jr = K.G(r, NX, NY, 0.12);
+  const glassM = K.m('#e8f1f4', { o: 0.35, r: 0.05 });
+  for (const [z, h] of [[0, 0.16], [0.09, 0.12]]) { K.C(jr, 0.04, 0.04, h, glassM, 0, 0, z); K.C(jr, 0.037, 0.037, h * 0.55, K.m('#f7f4ec', { r: 1 }), 0, 0.004, z); K.C(jr, 0.036, 0.036, 0.03, K.m('#c49a6c', { r: 0.9 }), 0, h, z); }
+  const wb = K.G(r, NX + 0.01, NY, 0.36); const wireM = K.m('#2a2a2c', { mt: 0.6, r: 0.4 });
+  for (const s of [-1, 1]) { K.B(wb, 0.004, 0.12, 0.2, wireM, s * 0.1, 0, 0); K.B(wb, 0.2, 0.12, 0.004, wireM, 0, 0, s * 0.1); }
+  for (let i = 0; i < 4; i++) K.B(wb, 0.2, 0.004, 0.2, wireM, 0, 0.03 * i, 0);
+  K.RB(wb, 0.18, 0.08, 0.18, 0.02, K.m('#eae6dc', { r: 1 }), 0, 0.06, 0);
+  K.merge(wb, [], { vc: true });
+
+  // ---------------------------------------------------------------- upper walnut cabinet with an LED strip, grey cubbies, baskets, a trailing pothos
+  const up = K.G(r);
+  K.B(up, 0.35, 0.32, ZE - BZ, walnut, LX + 0.175, 1.95, (BZ + ZE) / 2);
+  led(up, 0.012, 0.006, ZE - BZ - 0.06, LX + 0.3, 1.942, (BZ + ZE) / 2);
+  const cubM = K.m('#7b7f80', { r: 0.75 });
+  const CZ1 = BZ + 1.0;
+  K.B(up, 0.02, H - 2.27, CZ1 - BZ, cubM, LX + 0.01, 2.27, (BZ + CZ1) / 2);
+  for (const y of [2.27, 2.47, H - 0.02]) K.B(up, 0.33, 0.02, CZ1 - BZ, cubM, LX + 0.165, y, (BZ + CZ1) / 2);
+  for (let i = 0; i <= 3; i++) K.B(up, 0.33, H - 2.27, 0.02, cubM, LX + 0.165, 2.27, BZ + 0.01 + i * (CZ1 - BZ - 0.02) / 3);
+  K.merge(up);
+  const tileGlow = glow(r, ZE - BZ - 0.1, 1.0, glowTex('la-down', down(4.2)), '#ffd9a8', 0.75, LX + 0.006, 1.45, (BZ + ZE) / 2, 0, PI / 2);
+  for (const [z, w] of [[-0.85, 0.34], [-0.4, 0.3]]) { const bk = K.G(r, LX + 0.17, 2.27, z); K.RB(bk, 0.3, 0.22, w, 0.02, wicker, 0, 0, 0); K.T(bk, w / 2 - 0.02, 0.008, wicker, 0, 0.22, 0, PI * 2, PI / 2); K.merge(bk); }
+  const pot = K.G(r, LX + 0.17, 2.29, BZ + 0.5);
+  K.C(pot, 0.07, 0.06, 0.11, K.m('#ece8df', { r: 0.8 }), 0, 0, 0);
+  const potL = K.m('#4f8a3e', { r: 0.6 }), potL2 = K.m('#6aa84f', { r: 0.6 });
+  for (let s = 0; s < 5; s++) {
+    const len = 0.45 + s * 0.12, ang = -0.6 + s * 0.3;
+    for (let k = 0; k < 9; k++) { const t = k / 8; const lf = K.S(pot, 0.028, k % 2 ? potL : potL2, 0.1 + Math.min(t * 4, 1) * 0.1 + t * 0.04, 0.1 - t * len, Math.sin(ang) * (0.06 + t * 0.12), 1, 0.7, 0.25, 6); lf.rotation.set(0.3, ang + k, 0.5); }
+  }
+  K.merge(pot, [], { vc: true });
+
+  // ---------------------------------------------------------------- back: washer and dryer under a grey counter
+  const MZ = BZ + 0.33;
+  const bc = K.G(r);
+  K.B(bc, 0.34 - CF, 0.04, 0.66, greyTop, (CF + 0.34) / 2, 0.88, BZ + 0.33);
+  K.B(bc, 0.03, 0.78, 0.64, greyCab, 0.325, 0.1, BZ + 0.32); K.B(bc, 0.028, 0.1, 0.6, marble, 0.325, 0, BZ + 0.3);
+  K.merge(bc);
+  const machine = (x, isDryer) => {
+    const g = K.G(r, x, 0, MZ);
+    K.RB(g, 0.6, 0.85, 0.6, 0.02, white, 0, 0, 0);
+    K.B(g, 0.58, 0.004, 0.006, K.m('#d8dbde'), 0, 0.69, 0.301);
+    const panel = K.m('#16171a', { r: 0.25 });
+    K.B(g, 0.12, 0.05, 0.006, panel, 0.09, 0.74, 0.302);
+    const ledM = K.m('#16171a', { e: '#8fd8ff', ei: 0 }).clone();
+    const ledBar = K.B(g, 0.08, 0.018, 0.004, ledM, 0.09, 0.756, 0.306);
+    const knob = K.C(g, 0.035, 0.035, 0.022, K.m('#2b2c30', { r: 0.35 }), -0.07, 0.765, 0.31); knob.rotation.x = PI / 2; knob.position.set(-0.07, 0.765, 0.31);
+    for (let i = 0; i < 4; i++) K.B(g, 0.014, 0.008, 0.004, K.m('#9aa0a6'), 0.19, 0.725 + i * 0.012, 0.302);
+    if (!isDryer) K.B(g, 0.15, 0.07, 0.006, K.m('#eef0f2', { r: 0.3 }), -0.2, 0.735, 0.302);
+    // drum seen through the door
+    const drum = K.G(g, 0, 0.4, 0.17);
+    const dc = K.C(drum, 0.19, 0.19, 0.14, K.m(isDryer ? '#3a3c40' : '#9aa3ab', { mt: 0.8, r: 0.35 }), 0, 0, 0, 28, true); dc.rotation.x = PI / 2; dc.position.set(0, 0, 0);
+    const back = K.C(drum, 0.19, 0.19, 0.004, K.m(isDryer ? '#2c2e31' : '#7f878e', { mt: 0.7, r: 0.4 }), 0, 0, 0); back.rotation.x = PI / 2; back.position.set(0, 0, -0.07);
+    for (let i = 0; i < 3; i++) { const lf = K.B(drum, 0.03, 0.05, 0.13, K.m(isDryer ? '#55585d' : '#b9c0c6', { mt: 0.6, r: 0.4 }), 0, 0, 0); const a = i * 2.094; lf.position.set(Math.cos(a) * 0.16, Math.sin(a) * 0.16, 0); lf.rotation.z = a + PI / 2; }
+    const clothesIn = K.G(drum); for (let i = 0; i < 4; i++) K.S(clothesIn, 0.07, K.m(['#5b7fa6', '#f4f2ee', '#b5654a', '#6f8f6a'][i], { r: 1 }), Math.cos(i * 1.6) * 0.08, Math.sin(i * 1.6) * 0.08 - 0.05, -0.02);
+    clothesIn.visible = false;
+    // the door: a black ring around tinted glass, hinged on the left
+    const door = K.G(g, -0.215, 0.4, 0.305);
+    K.T(door, 0.2, 0.04, K.m('#151618', { r: 0.3 }), 0.215, 0, 0.02);
+    const gl_ = K.C(door, 0.17, 0.17, 0.02, K.m(isDryer ? '#3c4046' : '#a9c3d3', { o: isDryer ? 0.7 : 0.4, r: 0.05 }), 0, 0, 0); gl_.rotation.x = PI / 2; gl_.position.set(0.215, 0, 0.02);
+    K.T(door, 0.165, 0.012, K.m('#8a9096', { mt: 0.7, r: 0.3 }), 0.215, 0, 0.012);
+    // kick panel; the dryer has a vent grille
+    K.B(g, 0.58, 0.004, 0.006, K.m('#dcdfe2'), 0, 0.12, 0.301);
+    if (isDryer) for (let i = 0; i < 6; i++) K.B(g, 0.14, 0.006, 0.006, K.m('#c9cdd1'), 0.17, 0.03 + i * 0.014, 0.302);
+    K.merge(g, [ledBar]);
+    return { g, door, drum, led: ledBar, clothesIn, x };
+  };
+  const wa = machine(-0.68, false);
+  const dr = machine(-0.02, true);
+  let spinW = 0;
   const washer = R.add('la_washer', 'washing-machine', wa.g, {
     open: A.hinge(wa.door, 'y', -1.7, { s: 'click', sc: 'doorClose' }),
     on: A.power(v => { wa.led.material.emissiveIntensity = v ? 2 : 0; }, { loop: 'washer', labels: ['Start the washing machine', 'Stop the washing machine'], full: true }),
@@ -3442,64 +3673,179 @@ function laundry(K, R) {
     on: A.power(v => { dr.led.material.emissiveIntensity = v ? 2 : 0; dr.clothesIn.visible = v; }, { loop: 'dryer' }),
   }, { say: 'the dryer' });
   R.tick((dt, t) => {
-    if (washer.st.on) { wa.drum.rotation.z += dt * (spinW > 0 ? 18 : 3); wa.g.position.x = -0.4 + Math.sin(t * 40) * 0.002 * (spinW > 0 ? 3 : 1); spinW -= dt; }
-    const d = R.objects.find(o => o.id === 'la_dryer'); if (d.st.on) dr.drum.rotation.z += dt * 4;
+    if (washer.st.on) { wa.drum.rotation.z += dt * (spinW > 0 ? 18 : 3); wa.g.position.x = wa.x + Math.sin(t * 40) * 0.002 * (spinW > 0 ? 3 : 1); spinW -= dt; }
+    const d = byId('la_dryer'); if (d.st.on) dr.drum.rotation.z += dt * 4;
   });
-  // lint trap on the dryer top
-  const lint = K.G(dr.g, 0.12, 0.86, 0.15); K.B(lint, 0.24, 0.012, 0.06, K.m('#b9c0c7', { mt: 0.6 }), 0, 0, 0);
-  const fluff = K.B(lint, 0.2, 0.012, 0.04, K.m('#cfd8e3', { r: 1 }), 0, 0.01, 0);
+  // the dryer's lint filter: a slot at the bottom of the front, full of fluff
+  const lint = K.G(dr.g, -0.12, 0.03, 0.302);
+  K.B(lint, 0.2, 0.07, 0.006, K.m('#b4bac0', { mt: 0.5, r: 0.4 }), 0, 0, 0);
+  for (let i = 0; i < 5; i++) K.B(lint, 0.17, 0.003, 0.003, K.m('#7f868d'), 0, 0.012 + i * 0.012, 0.004);
+  const fluff = K.B(lint, 0.17, 0.05, 0.01, K.m('#d3d9e1', { r: 1 }), 0, 0.01, 0.008);
   R.add('la_lint', 'lint', lint, { clean: A.once('Clean the lint trap', (o, eng) => { if (eng) eng.tween(fluff.scale, { x: 0.01, y: 0.01 }, 500); else fluff.visible = false; }, { s: 'whoosh', reset: () => { fluff.scale.set(1, 1, 1); fluff.visible = true; } }) }, { say: 'the lint trap' });
-  // towels stacked on the dryer
-  const tow = K.G(dr.g, -0.12, 0.86, -0.05);
-  const towelPieces = []; for (let i = 0; i < 3; i++) towelPieces.push(K.RB(tow, 0.32, 0.05, 0.24, 0.02, K.m(['#8ecae6', '#ffb703', '#ffffff'][i], { r: 1 }), 0, i * 0.052, 0));
+  // towels on the counter, by the corner
+  const tow = K.G(r, -0.86, CT, BZ + 0.34);
+  const towelPieces = []; for (let i = 0; i < 3; i++) towelPieces.push(K.RB(tow, 0.32, 0.05, 0.24, 0.02, K.m(['#d9d4ca', '#f4f2ee', '#ffffff'][i], { r: 1 }), 0, i * 0.052, 0));
   const messyRot = [0.5, -0.4, 0.8];
   towelPieces.forEach((p, i) => { p.rotation.y = messyRot[i]; p.position.x = (i - 1) * 0.06; });
   R.add('la_towels', 'towel', tow, { fold: { type: 'toggle', labels: ['Fold the towels', 'Unfold the towels'], full: true, apply(v, o, eng, opts) { snd(eng, opts, 'whoosh'); towelPieces.forEach((p, i) => { tw(eng, p.rotation, { y: v ? 0 : messyRot[i] }, 500, opts); tw(eng, p.position, { x: v ? 0 : (i - 1) * 0.06 }, 500, opts); }); } } }, { say: 'the towels' });
-  // shelf above with detergent, softener, bleach
-  const sh = K.G(r, -0.05, 1.45, -1.87); K.B(sh, 1.6, 0.03, 0.26, K.m('#f3efe8', { r: 0.5 }), 0, 0, 0);
-  const det = K.G(sh, -0.5, 0.03, 0); K.RB(det, 0.2, 0.28, 0.12, 0.03, K.m('#ff6b35', { r: 0.35 }), 0, 0, 0); K.C(det, 0.04, 0.04, 0.04, K.m('#1e6fd9'), 0.05, 0.28, 0);
-  K.B(det, 0.12, 0.1, 0.005, K.m('#ffffff'), 0, 0.1, 0.062);
-  R.add('la_detergent', 'detergent', det, { pour: A.once('Add the detergent', (o, eng) => { if (eng) { const home = det.position.clone(); eng.tween(det.position, { x: -0.35, y: -0.4, z: 0.25 }, 500, () => { eng.tween(det.rotation, { z: -1.2 }, 300, () => { sound.one('pour'); setTimeout(() => { eng.tween(det.rotation, { z: 0 }, 300); eng.tween(det.position, { x: home.x, y: home.y, z: home.z }, 500); }, 700); }); }); } }, { s: 'whoosh' }) }, { say: 'the detergent' });
-  const sof = bottle(K, sh, -0.15, 0.03, 0, '#8e6ccf', 0.3, 0.06); R.add('la_softener', 'fabric-softener', sof, {}, { say: 'the fabric softener' });
-  const ble = bottle(K, sh, 0.15, 0.03, 0, '#f4f4f4', 0.3, 0.055, '#2e86de'); K.B(ble, 0.08, 0.08, 0.005, K.m('#2e86de'), 0, 0.1, 0.056); R.add('la_bleach', 'bleach', ble, {}, { say: 'the bleach' });
-  // laundry basket with clothes (in front of the washer)
-  const bk = K.G(r, -0.55, 0, -0.85);
-  const basketM = K.m('#d7b98a', { r: 0.9 });
-  K.C(bk, 0.3, 0.25, 0.36, basketM, 0, 0, 0, 20, true); K.C(bk, 0.25, 0.25, 0.01, basketM, 0, 0.005, 0); K.T(bk, 0.3, 0.015, basketM, 0, 0.36, 0, Math.PI * 2, Math.PI / 2);
+  // folded jeans on the counter, waiting for the clothesline
+  const jeans = K.G(r, 0.02, CT, BZ + 0.36, 0.1);
+  const jm = K.m('#4a6a96', { r: 1 });
+  K.RB(jeans, 0.36, 0.05, 0.3, 0.02, jm, 0, 0, 0); K.RB(jeans, 0.34, 0.04, 0.28, 0.02, jm, 0, 0.05, 0.005); K.B(jeans, 0.3, 0.004, 0.006, K.m('#c9a45a'), 0, 0.09, 0.14);
+  K.merge(jeans);
+  R.add('la_jeans', 'jeans', jeans, { take: A.take(jeans, V3(0.2, 2.16, 1.15), { labels: ['Hang the jeans on the clothesline', 'Take the jeans down'], full: true, rot: { x: PI / 2, y: 0, z: 0 } }) }, { say: 'the jeans' });
+
+  // ---------------------------------------------------------------- walnut shelf above: towels, plants, two lit hanging rails with shirts
+  const sh = K.G(r);
+  for (const [z0, n, cols] of [[-0.55, 4, ['#f4f2ee', '#ece8e0', '#f4f2ee', '#d9cfbf']]]) for (let i = 0; i < n; i++) K.RB(sh, 0.34, 0.045, 0.22, 0.015, K.m(cols[i], { r: 1 }), z0, 1.94 + i * 0.047, BZ + 0.14);
+  K.merge(sh, [], { vc: true });
+  for (const x of [-0.12, 0.17]) {
+    const pp = K.G(r, x, 1.94, BZ + 0.15);
+    const ringM = K.m('#b88a62', { r: 0.8 });
+    for (let i = 0; i < 4; i++) K.C(pp, 0.085 - i * 0.004, 0.08 - i * 0.004, 0.035, ringM, 0, i * 0.035, 0, 24);
+    const fl = K.m('#4e8a3c', { r: 0.6 }), fl2 = K.m('#6a9f4f', { r: 0.6 });
+    for (let i = 0; i < 12; i++) { const a = i * 0.52; const lf = K.S(pp, 0.06, i % 2 ? fl : fl2, Math.cos(a) * 0.06, 0.2 + (i % 3) * 0.04, Math.sin(a) * 0.05, 0.35, 1.5, 0.2, 6); lf.rotation.set(Math.sin(a) * 0.7, -a, Math.cos(a) * 0.7); }
+    flatten(pp); K.merge(pp, [], { vc: true });
+  }
+  const rails = K.G(r);
+  const railLed = [];
+  for (const x of [-0.68, -0.02]) {
+    K.B(rails, 0.55, 0.02, 0.025, black, x, 1.78, BZ + 0.2);
+    for (const s of [-1, 1]) K.B(rails, 0.012, 0.11, 0.012, black, x + s * 0.26, 1.79, BZ + 0.2);
+    railLed.push(led(rails, 0.5, 0.004, 0.01, x, 1.776, BZ + 0.2));
+  }
+  K.merge(rails, railLed);
+  const railGlow = glow(r, 1.5, 0.75, glowTex('la-rail', down(4.5)), '#ffe2bc', 0.7, -0.35, 1.42, BZ + 0.004);
+  const hangers = K.G(r); const hangM = K.m('#c08a5e', { r: 0.55 });
+  const shirtAt = (x, col, withShirt) => {
+    const hg = K.G(hangers, x, 1.66, BZ + 0.2);
+    K.T(hg, 0.012, 0.003, hangM, 0, 0.11, 0, PI * 1.4, 0, 0);
+    for (const s of [-1, 1]) { const a = K.B(hg, 0.2, 0.012, 0.008, hangM, s * 0.09, 0.05, 0); a.rotation.z = -s * 0.45; }
+    K.B(hg, 0.36, 0.008, 0.008, hangM, 0, 0.0, 0);
+    if (withShirt) {
+      const sm = K.m(col, { r: 1 });
+      K.RB(hg, 0.34, 0.58, 0.04, 0.02, sm, 0, -0.56, 0);
+      for (const s of [-1, 1]) { const sl = K.RB(hg, 0.08, 0.5, 0.035, 0.015, sm, s * 0.17, -0.5, 0); sl.rotation.z = s * 0.06; }
+      K.B(hg, 0.12, 0.04, 0.045, K.m(col, { r: 0.9 }), 0, 0.0, 0);
+      K.B(hg, 0.006, 0.5, 0.042, K.m('#ffffff', { r: 0.9 }), 0, -0.5, 0.001);
+    }
+  };
+  shirtAt(-0.85, '#d6d3cb', false); shirtAt(-0.76, '#d6d3cb', false); shirtAt(-0.6, '#e4e1da', true);
+  shirtAt(-0.12, '#a8bdd3', true); shirtAt(0.0, '#dad7cf', true); shirtAt(0.1, '#c9c2b4', true); shirtAt(0.18, '#d6d3cb', false);
+  flatten(hangers); K.merge(hangers, [], { vc: true });
+
+  // ---------------------------------------------------------------- tall grey cabinet; the cleaning nook beside it
+  const tc = K.G(r, 0.8, 0, BZ + 0.3);
+  K.B(tc, 0.88, 0.12, 0.56, marble, 0, 0, 0.01);
+  K.B(tc, 0.88, 2.23, 0.6, greyCab, 0, 0.12, 0);
+  K.B(tc, 0.004, 2.21, 0.004, gapM, 0, 0.13, 0.301);
+  for (const s of [-1, 1]) { K.B(tc, 0.012, 0.22, 0.03, black, s * 0.05, 0.95, 0.312); }
+  K.merge(tc);
+  const bu = K.G(r, 1.47, 0, -1.84); const buM = K.m('#8c9499', { r: 0.45 });
+  K.C(bu, 0.16, 0.13, 0.3, buM, 0, 0, 0, 20, true); K.C(bu, 0.13, 0.13, 0.01, buM, 0, 0.005, 0); K.T(bu, 0.16, 0.012, buM, 0, 0.3, 0, PI * 2, PI / 2);
+  K.T(bu, 0.15, 0.006, K.m('#c9ced3', { mt: 0.8 }), 0, 0.3, 0, PI, 0, 0);
+  const water = K.C(bu, 0.145, 0.145, 0.01, K.m('#9fd2ff', { o: 0.6, r: 0.05 }), 0, 0.2, 0); water.visible = false;
+  K.merge(bu, [water]);
+  R.add('la_bucket', 'bucket', bu, { fill: A.power(v => { water.visible = v; }, { labels: ['Fill the bucket with water', 'Empty the bucket'], full: true, s: 'pour' }) }, { say: 'the bucket' });
+  const mop = K.G(bu, 0.02, 0.05, 0.02); const mopT = K.G(mop); mopT.rotation.x = -0.18;
+  K.C(mopT, 0.014, 0.014, 1.35, K.m('#b08a62', { r: 0.6 }), 0, 0.05, 0);
+  for (let i = 0; i < 10; i++) { const a = i * 0.63; const st = K.C(mopT, 0.012, 0.012, 0.2, K.m('#f1ede4', { r: 1 }), Math.cos(a) * 0.04, 0, Math.sin(a) * 0.04); st.rotation.set(Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3); }
+  K.merge(mopT, [], { vc: true });
+  R.add('la_mop', 'mop', mop, { mop: A.once('Mop the floor', (o, eng) => { if (eng) wiggle(eng, mopT, 'z', 0.2, 4, 120); }, { s: 'sweep' }) }, { say: 'the mop' });
+  const sq = K.G(r, 1.47, 0, -2.05); const sqT = K.G(sq); sqT.rotation.x = -0.12;
+  K.C(sqT, 0.016, 0.016, 1.2, K.m('#c9ced3', { mt: 0.7, r: 0.3 }), 0, 0.05, 0); K.B(sqT, 0.4, 0.06, 0.04, K.m('#2b2c30', { r: 0.5 }), 0, 0.0, 0); K.B(sqT, 0.4, 0.035, 0.012, K.m('#1d1d1f', { r: 0.9 }), 0, -0.02, 0.0);
+  K.merge(sqT, [], { vc: true });
+  R.add('la_squeegee', 'squeegee', sq, { use: A.once('Squeegee the water', (o, eng) => { if (eng) wiggle(eng, sqT, 'z', 0.15, 2, 120); }, { s: 'sweep' }) }, { say: 'the squeegee' });
+  // a cordless stick vacuum leaning on the wall by the glass
+  const VZ = -1.48;
+  const vc = K.G(r, RX - 0.14, 0, VZ, -PI / 2); const vcT = K.G(vc); vcT.rotation.x = -0.09;
+  const vcD = K.m('#2e3034', { r: 0.45 }), vcC = K.m('#b87a4b', { mt: 0.7, r: 0.35 });
+  K.RB(vcT, 0.26, 0.05, 0.11, 0.02, vcD, 0, 0, 0.02); K.B(vcT, 0.22, 0.012, 0.012, vcC, 0, 0.02, 0.08);
+  K.C(vcT, 0.016, 0.016, 0.85, vcC, 0, 0.05, 0);
+  K.C(vcT, 0.055, 0.055, 0.2, vcD, 0, 0.88, 0.02); K.C(vcT, 0.05, 0.05, 0.16, K.m('#cfd8e3', { o: 0.5, r: 0.1 }), 0, 0.9, 0.09);
+  K.B(vcT, 0.03, 0.18, 0.04, vcD, 0, 1.06, -0.04); K.B(vcT, 0.03, 0.03, 0.12, vcD, 0, 1.22, 0.0);
+  K.merge(vcT, [], { vc: true });
+  const vac = R.add('la_vacuum', 'vacuum-cleaner', vc, { on: A.power(() => {}, { loop: 'vacuum' }) }, { say: 'the vacuum cleaner' });
+  R.tick((dt, t) => { if (vac.st.on) vc.position.z = VZ + Math.sin(t * 3) * 0.06; });
+
+  // ---------------------------------------------------------------- laundry basket with clothes (in front of the washer)
+  const bk = K.G(r, -0.45, 0, -0.95);
+  K.C(bk, 0.3, 0.25, 0.36, wicker, 0, 0, 0, 20, true); K.C(bk, 0.25, 0.25, 0.01, wicker, 0, 0.005, 0); K.T(bk, 0.3, 0.015, K.m('#8a6b46', { r: 0.9 }), 0, 0.36, 0, PI * 2, PI / 2);
   const pile = K.G(bk, 0, 0.28, 0);
-  const pieceCols = ['#ffffff', '#e63946', '#f1faee', '#457b9d', '#ffffff', '#2a9d8f'];
+  const pieceCols = ['#ffffff', '#b5654a', '#f1efe9', '#5b7fa6', '#ffffff', '#6f8f6a'];
+  const isWhite = c => c === '#ffffff' || c === '#f1efe9';
   const pieces = pieceCols.map((c, i) => K.S(pile, 0.11, K.m(c, { r: 1 }), Math.cos(i) * 0.12, (i % 2) * 0.05, Math.sin(i) * 0.12, 1, 0.55, 1));
-  const sortedPos = pieces.map((p, i) => new THREE.Vector3(pieceCols[i] === '#ffffff' || pieceCols[i] === '#f1faee' ? -0.13 : 0.13, (i % 3) * 0.06, (i % 2 ? 0.07 : -0.07)));
+  const sortedPos = pieces.map((p, i) => new THREE.Vector3(isWhite(pieceCols[i]) ? -0.13 : 0.13, (i % 3) * 0.06, (i % 2 ? 0.07 : -0.07)));
   const homePos = pieces.map(p => p.position.clone());
   K.merge(bk);
   R.add('la_basket', 'laundry-basket', bk, { sort: { type: 'toggle', labels: ['Sort the laundry', 'Mix it up'], full: true, apply(v, o, eng, opts) { snd(eng, opts, 'whoosh'); pieces.forEach((p, i) => tw(eng, p.position, (v ? sortedPos : homePos)[i], 600, opts)); } } }, { say: 'the laundry basket' });
-  R.add('la_clothes', 'clothes', pile, { take: A.take(pile, new THREE.Vector3(0.15, 0.25, -0.75), { labels: ['Load the washing machine', 'Take the clothes out'], full: true, hide: true, needs: () => washer.st.open, needsMsg: 'closed', after: v => { wa.clothesIn.visible = v; } }) }, { say: 'the clothes' });
-  // hamper with lid (front-left)
-  const hm = K.G(r, -1.7, 0, 1.3);
-  K.RB(hm, 0.45, 0.6, 0.38, 0.04, K.m('#5e8c6a', { map: K.tex.stripes('#5e8c6a', '#6f9e7b', [3, 3]), r: 1 }), 0, 0, 0);
-  const hlid = K.G(hm, 0, 0.6, -0.19); K.RB(hlid, 0.47, 0.04, 0.4, 0.02, K.m('#4f7a5b', { r: 0.8 }), 0, 0, 0.19);
-  K.S(hm, 0.1, K.m('#c1121f', { r: 1 }), 0.05, 0.55, 0.02, 1, 0.5, 1);
+  R.add('la_clothes', 'clothes', pile, { take: A.take(pile, V3(-0.23, 0.15, -0.55), { labels: ['Load the washing machine', 'Take the clothes out'], full: true, hide: true, needs: () => washer.st.open, needsMsg: 'closed', after: v => { wa.clothesIn.visible = v; } }) }, { say: 'the clothes' });
+
+  // ---------------------------------------------------------------- walnut folding table at the front of the left wall; the hamper in the corner
+  const ft = K.G(r, LX + 0.3, 0, 1.18);
+  K.RB(ft, 0.55, 0.04, 1.1, 0.01, walnutL, 0, 0.86, 0);
+  for (const z of [-0.5, 0.5]) { K.B(ft, 0.5, 0.025, 0.025, black, 0, 0, z); K.B(ft, 0.025, 0.84, 0.025, black, 0.22, 0.02, z); K.B(ft, 0.025, 0.84, 0.025, black, -0.22, 0.02, z); K.B(ft, 0.5, 0.025, 0.025, black, 0, 0.82, z); }
+  K.merge(ft);
+  R.add('la_table', 'folding-table', ft, {}, { say: 'the folding table' });
+  const TY = 0.9;
+  const sw = K.G(ft, 0.02, TY, -0.36); const swM = K.m('#a9573f', { r: 1 });
+  K.RB(sw, 0.32, 0.08, 0.27, 0.025, swM, 0, 0, 0); K.B(sw, 0.33, 0.02, 0.27, K.m('#8f4a36', { r: 1 }), 0, 0.03, 0);
+  K.merge(sw);
+  R.add('la_sweater', 'sweater', sw, { take: A.take(sw, V3(0.6, 0.9, 0.3), { labels: ['Put on the sweater', 'Take off the sweater'], full: true, hide: true }) }, { say: 'the sweater' });
+  const ts = K.G(ft, 0.02, TY, -0.04, 0.05);
+  const tsT = K.canvasTex('tshirt', 64, 64, (g, w, h) => { g.fillStyle = '#3d8b5a'; g.fillRect(0, 0, w, h); g.fillStyle = '#f1faee'; g.font = 'bold 22px sans-serif'; g.textAlign = 'center'; g.fillText('★', w / 2, h / 2 + 8); });
+  K.RB(ts, 0.3, 0.035, 0.26, 0.012, K.m('#3d8b5a', { r: 1 }), 0, 0, 0); K.P(ts, 0.14, 0.14, K.m('#ffffff', { map: tsT, r: 1 }), 0, 0.036, 0, 0, -PI / 2);
+  R.add('la_tshirt', 't-shirt', ts, { fold: A.once('Fold the T-shirt', (o, eng) => bob(eng, ts, 0.05, 1), { s: 'whoosh' }) }, { say: 'the T-shirt' });
+  const pn = K.G(ft, 0.02, TY, 0.29); K.RB(pn, 0.3, 0.06, 0.32, 0.02, K.m('#6b5b45', { r: 1 }), 0, 0, 0); K.B(pn, 0.3, 0.004, 0.006, K.m('#5a4a36'), 0, 0.06, 0.0);
+  K.merge(pn);
+  R.add('la_pants', 'pants', pn, { take: A.take(pn, V3(0.6, 0.9, 0.3), { labels: ['Put the pants away', 'Take the pants out'], full: true, hide: true }) }, { say: 'the pants' });
+  const shs = K.G(pn, 0, 0.06, 0.02, 0.2); K.RB(shs, 0.24, 0.035, 0.2, 0.012, K.m('#e2c27a', { r: 1 }), 0, 0, 0); K.B(shs, 0.006, 0.036, 0.16, K.m('#cdae64'), 0, 0, 0.0);
+  R.add('la_shorts', 'shorts', shs, { take: A.take(shs, V3(0.6, 0.5, 0.3), { labels: ['Put on your shorts', 'Take off your shorts'], full: true, hide: true }) }, { say: 'the shorts' });
+  const lr = K.G(ft, 0.15, TY, 0.1, 0.2);
+  K.C(lr, 0.035, 0.035, 0.1, K.m('#f4f4f1', { r: 0.9 }), 0, 0, 0).rotation.z = PI / 2; lr.children[0].position.set(0, 0.035, 0);
+  K.B(lr, 0.012, 0.012, 0.13, K.m('#2b2b2b'), 0, 0.035, 0.07); K.C(lr, 0.014, 0.014, 0.1, K.m('#c46a4a', { r: 0.5 }), 0, 0.035, 0.13).rotation.x = PI / 2; lr.children[2].position.set(0, 0.035, 0.18);
+  R.add('la_lintroller', 'lint-roller', lr, { roll: A.once('Use the lint roller', (o, eng) => { if (eng) { const hz = lr.position.z; eng.tween(lr.position, { z: hz - 0.12 }, 200, () => eng.tween(lr.position, { z: hz }, 250)); } }, { s: 'zip' }) }, { say: 'the lint roller' });
+  const sk = K.G(ft, -0.08, TY, 0.47); const skM = K.m('#c98a7a', { r: 0.5 });
+  K.B(sk, 0.18, 0.01, 0.12, skM, 0, 0, 0); K.B(sk, 0.18, 0.06, 0.01, skM, 0, 0, -0.055); K.B(sk, 0.18, 0.06, 0.01, skM, 0, 0, 0.055); K.B(sk, 0.01, 0.06, 0.12, skM, -0.085, 0, 0); K.B(sk, 0.01, 0.06, 0.12, skM, 0.085, 0, 0);
+  for (let i = 0; i < 4; i++) K.C(sk, 0.012, 0.012, 0.03, K.m(['#3498db', '#e74c3c', '#f1c40f', '#2ecc71'][i], { r: 0.8 }), -0.055 + i * 0.035, 0.01, -0.02);
+  K.merge(sk, [], { vc: true });
+  const skLid = K.G(sk, 0, 0.06, -0.06); K.B(skLid, 0.185, 0.012, 0.125, skM, 0, 0, 0.0625);
+  R.add('la_sewingkit', 'sewing-kit', sk, { open: A.hinge(skLid, 'x', -1.6, { s: 'click', sc: 'click' }) }, { say: 'the sewing kit', focus: skLid });
+  const th = K.G(ft, 0.16, TY, 0.5);
+  K.C(th, 0.022, 0.022, 0.008, K.m('#c99a62', { r: 0.6 }), 0, 0, 0); K.C(th, 0.018, 0.018, 0.05, K.m('#3498db', { r: 0.9 }), 0, 0.008, 0); K.C(th, 0.022, 0.022, 0.008, K.m('#c99a62', { r: 0.6 }), 0, 0.058, 0);
+  K.merge(th, [], { vc: true });
+  R.add('la_thread', 'thread', th, { pull: A.once('Pull some thread', (o, eng) => { if (eng) wiggle(eng, th, 'y', 0.8, 2, 100); }, { s: 'zip' }) }, { say: 'the thread' });
+  const nd = K.G(ft, 0.17, TY, 0.37);
+  K.S(nd, 0.035, K.m('#e74c3c', { r: 0.9 }), 0, 0.025, 0, 1, 0.75, 1); const ndl = K.C(nd, 0.0025, 0.0025, 0.08, K.m('#d9dde1', { mt: 0.9, r: 0.2 }), 0, 0, 0); ndl.position.set(0.01, 0.06, 0); ndl.rotation.z = -0.4;
+  K.S(nd, 0.006, K.m('#f1c40f'), -0.012, 0.055, 0.015);
+  R.add('la_needle', 'needle', nd, { sew: A.once('Sew on a button', (o, eng) => { if (eng) wiggle(eng, ndl, 'z', 0.3, 3, 80); }, { s: 'tick' }) }, { say: 'the needle' });
+  const hm = K.G(r, LX + 0.25, 0, 1.965, PI / 2);
+  K.RB(hm, 0.45, 0.6, 0.38, 0.04, wicker, 0, 0, 0);
+  const hlid = K.G(hm, 0, 0.6, -0.19); K.RB(hlid, 0.47, 0.04, 0.4, 0.02, K.m('#8a6b46', { r: 0.9 }), 0, 0, 0.19);
+  K.S(hm, 0.1, K.m('#b5654a', { r: 1 }), 0.05, 0.55, 0.02, 1, 0.5, 1);
   K.merge(hm);
   R.add('la_hamper', 'hamper', hm, { open: A.hinge(hlid, 'x', -1.3, { s: 'click', sc: 'click' }) }, { say: 'the hamper' });
-  // ironing board + iron (right side)
-  const ib = K.G(r, 1.3, 0, 0.2, -Math.PI / 2);
-  K.RB(ib, 1.25, 0.03, 0.36, 0.08, K.m('#a8d8ea', { map: K.tex.stripes('#a8d8ea', '#cbe8f2', [8, 2]), r: 1 }), 0, 0.85, 0);
-  const legM = K.m('#9aa3ab', { mt: 0.8, r: 0.3 });
+
+  // ---------------------------------------------------------------- ironing board and iron, in the light by the glass
+  const ib = K.G(r, 0.74, 0, 0.78, -PI / 2);
+  K.RB(ib, 1.25, 0.03, 0.36, 0.08, K.m('#ffffff', { map: K.tex.stripes('#d9d6cf', '#e6e3dc', [8, 2]), r: 1 }), 0, 0.85, 0);
+  const legM = K.m('#2b2c30', { mt: 0.5, r: 0.4 });
   K.B(ib, 0.03, 0.95, 0.03, legM, -0.25, 0, 0).rotation.z = 0.45; K.B(ib, 0.03, 0.95, 0.03, legM, 0.25, 0, 0).rotation.z = -0.45;
   K.merge(ib);
   R.add('la_board', 'ironing-board', ib, {}, { say: 'the ironing board' });
   const iron = K.G(ib, 0.42, 0.88, 0, 0);
-  K.RB(iron, 0.24, 0.06, 0.12, 0.03, K.m('#4d96ff', { r: 0.3 }), 0, 0, 0); K.B(iron, 0.24, 0.015, 0.12, chrome, 0, 0, 0);
-  K.T(iron, 0.07, 0.015, K.m('#2d3436'), -0.02, 0.1, 0, Math.PI, 0, 0);
+  K.RB(iron, 0.24, 0.06, 0.12, 0.03, K.m('#eef0f2', { r: 0.3 }), 0, 0, 0); K.B(iron, 0.24, 0.015, 0.12, chrome, 0, 0, 0); K.B(iron, 0.16, 0.012, 0.1, K.m('#5fa8c4', { r: 0.35 }), -0.02, 0.058, 0);
+  K.T(iron, 0.07, 0.015, K.m('#2d3436'), -0.02, 0.1, 0, PI, 0, 0);
   const ironLed = K.S(iron, 0.01, K.m('#333', { e: '#ff3b30', ei: 0 }), 0.06, 0.065, 0.05);
   const ironSteam = K.G(iron, 0, 0, 0); for (let i = 0; i < 4; i++) K.S(ironSteam, 0.025, K.m('#ffffff', { o: 0.3 }), -0.05 + i * 0.04, 0.02, 0.08); ironSteam.visible = false;
   const ironObj = R.add('la_iron', 'iron', iron, { on: A.power(v => { ironLed.material.emissiveIntensity = v ? 2 : 0; ironSteam.visible = v; }) }, { say: 'the iron' });
   R.tick((dt, t) => { if (ironSteam.visible) ironSteam.children.forEach((s, i) => { const k = (t * 0.8 + i / 4) % 1; s.position.y = 0.02 + k * 0.15; s.material.opacity = 0.3 * (1 - k); }); });
   const shirt = K.G(ib, -0.15, 0.88, 0);
   const shirtM = K.m('#f1f1f1', { r: 1 });
-  const body = K.RB(shirt, 0.5, 0.02, 0.32, 0.01, shirtM, 0, 0.0, 0);
-  const wrinkles = K.G(shirt); for (let i = 0; i < 5; i++) K.C(wrinkles, 0.008, 0.008, 0.25, K.m('#d6d6d6', { r: 1 }), -0.2 + i * 0.1, 0.02, 0).rotation.set(Math.PI / 2, 0, 0.4 * (i % 2 ? 1 : -1));
-  const stain = K.C(shirt, 0.035, 0.035, 0.004, K.m('#8b5a2b', { r: 1 }), 0.12, 0.02, 0.05);
+  K.RB(shirt, 0.5, 0.02, 0.32, 0.01, shirtM, 0, 0.0, 0);
+  const wrinkles = K.G(shirt); for (let i = 0; i < 5; i++) { const wr = K.C(wrinkles, 0.005, 0.005, 0.22, K.m('#cfcfcf', { r: 1 }), 0, 0, 0); wr.rotation.set(PI / 2, 0, 0.4 * (i % 2 ? 1 : -1)); wr.position.set(-0.2 + i * 0.1, 0.022, 0); }
+  const stainG = K.G(shirt);
+  const stain = K.C(stainG, 0.035, 0.035, 0.004, K.m('#8b5a2b', { r: 1 }), 0.12, 0.02, 0.05);
   R.add('la_shirt', 'shirt', shirt, {
     wrinkled: A.flag(v => { wrinkles.visible = v; }),
     iron: A.once('Iron the shirt', (o, eng) => {
@@ -3507,140 +3853,81 @@ function laundry(K, R) {
       else wrinkles.visible = false;
     }, { s: 'whoosh', needs: () => ironObj.st.on, needsMsg: 'off' }),
   }, { say: 'the shirt' });
-  R.add('la_stain', 'stain', K.G(shirt).add(stain) && shirt.children[shirt.children.length - 1], {}, { say: 'the stain' });
-  // clothesline across the room with clothespins, jeans to hang; drying rack with socks
-  const cl = K.G(r, 0, 2.05, 1.0);
-  K.C(cl, 0.005, 0.005, 4.1, K.m('#f1f1f1'), 0, 0, 0).rotation.z = Math.PI / 2; cl.children[0].position.set(0, 0, 0);
-  const pins = K.G(cl); const pinM = K.m('#c89f6b', { r: 0.7 });
-  const hanging = [['#e76f51', -1.3], ['#2a9d8f', -0.85], ['#e9c46a', 0.6]];
-  for (const [c, x] of hanging) { K.RB(cl, 0.38, 0.5, 0.02, 0.02, K.m(c, { r: 1 }), x, -0.52, 0); K.B(pins, 0.015, 0.06, 0.02, pinM, x - 0.12, -0.04, 0); K.B(pins, 0.015, 0.06, 0.02, pinM, x + 0.12, -0.04, 0); }
-  K.merge(pins);
-  R.add('la_line', 'clothesline', cl, {}, { say: 'the clothesline', labelY: 2.15 });
-  R.add('la_pin', 'clothespin', pins, {}, { say: 'the clothespins', labelY: 2.15 });
-  R.tick((dt, t) => { cl.children.forEach((c, i) => { if (i > 0 && c.isMesh && c.geometry.parameters?.height === 0.5) c.rotation.x = Math.sin(t * 1.3 + i) * 0.06; }); });
-  const jeans = K.G(r, 1.55, 0, 1.55, -0.5);
-  const jm = K.m('#3a5a8c', { r: 1 });
-  K.RB(jeans, 0.36, 0.06, 0.5, 0.02, jm, 0, 0.0, 0); K.RB(jeans, 0.34, 0.05, 0.3, 0.02, jm, 0, 0.06, -0.05);
-  R.add('la_jeans', 'jeans', jeans, { take: A.take(jeans, new THREE.Vector3(0.2, 1.3, 1.0), { labels: ['Hang the jeans on the clothesline', 'Take the jeans down'], full: true, rot: { x: Math.PI / 2, y: 0, z: 0 } }) }, { say: 'the jeans' });
-  const rk = K.G(r, 1.35, 0, -0.95, -0.3); const rkM = K.m('#e8e8e8', { mt: 0.6, r: 0.3 });
-  K.B(rk, 0.03, 1.0, 0.03, rkM, -0.4, 0, 0).rotation.x = 0.25; K.B(rk, 0.03, 1.0, 0.03, rkM, 0.4, 0, 0).rotation.x = 0.25;
-  K.B(rk, 0.03, 1.0, 0.03, rkM, -0.4, 0, 0.3).rotation.x = -0.25; K.B(rk, 0.03, 1.0, 0.03, rkM, 0.4, 0, 0.3).rotation.x = -0.25;
-  for (let i = 0; i < 4; i++) K.C(rk, 0.008, 0.008, 0.8, rkM, 0, 0.6 + i * 0.1, 0.15 + (i % 2 ? 0.08 : -0.08)).rotation.z = Math.PI / 2;
+  R.add('la_stain', 'stain', stainG, {}, { say: 'the stain' });
+  R.add('la_stainremover', 'stain-remover', srm, { spray: A.once('Spray the stain remover on the stain', (o, eng) => { if (eng) eng.tween(stain.scale, { x: 0.01, z: 0.01 }, 600); else stain.visible = false; }, { s: 'spray', reset: () => { stain.scale.set(1, 1, 1); stain.visible = true; } }) }, { say: 'the stain remover' });
+
+  // ---------------------------------------------------------------- drying rack with socks, by the glass
+  const rk = K.G(r, 1.02, 0, -0.95); const rkM = K.m('#eef0f1', { mt: 0.4, r: 0.35 });
+  K.B(rk, 0.025, 1.0, 0.025, rkM, -0.4, 0, 0).rotation.x = 0.25; K.B(rk, 0.025, 1.0, 0.025, rkM, 0.4, 0, 0).rotation.x = 0.25;
+  K.B(rk, 0.025, 1.0, 0.025, rkM, -0.4, 0, 0.3).rotation.x = -0.25; K.B(rk, 0.025, 1.0, 0.025, rkM, 0.4, 0, 0.3).rotation.x = -0.25;
+  for (let i = 0; i < 4; i++) { const bar = K.C(rk, 0.007, 0.007, 0.8, rkM, 0, 0, 0); bar.rotation.z = PI / 2; bar.position.set(0, 0.62 + i * 0.1, 0.15 + (i % 2 ? 0.08 : -0.08)); }
   K.merge(rk);
   R.add('la_rack', 'drying-rack', rk, {}, { say: 'the drying rack' });
-  const socks = K.G(rk, -0.15, 0.85, 0.15); for (let i = 0; i < 3; i++) { const sg = K.G(socks, i * 0.15, 0, 0); K.B(sg, 0.06, 0.16, 0.01, K.m(['#ffd166', '#ef476f', '#06d6a0'][i], { r: 1 }), 0, -0.16, 0); K.B(sg, 0.06, 0.01, 0.09, K.m(['#ffd166', '#ef476f', '#06d6a0'][i], { r: 1 }), 0, -0.17, 0.04); K.merge(sg); }
+  const socks = K.G(rk, -0.15, 0.93, 0.07); for (let i = 0; i < 3; i++) { const sg = K.G(socks, i * 0.15, 0, 0); const c = ['#e2c27a', '#c98a7a', '#7fae9a'][i]; K.B(sg, 0.06, 0.16, 0.01, K.m(c, { r: 1 }), 0, -0.16, 0); K.B(sg, 0.06, 0.01, 0.09, K.m(c, { r: 1 }), 0, -0.17, 0.04); K.merge(sg); }
   R.add('la_socks', 'socks', socks, {}, { say: 'the socks' });
-  // ---- more detail -------------------------------------------------------
-  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
-  R.outlet(2.095, 0.3, 0.95, -Math.PI / 2, { id: 'la_outlet' });
-  // utility sink (back-right) with faucet, scrub brush, rubber gloves and a rag
-  const us = K.G(r, 1.45, 0, -1.72); const usM = K.m('#eef1f3', { r: 0.35 });
-  K.B(us, 0.6, 0.03, 0.5, usM, 0, 0.55, 0); K.B(us, 0.6, 0.35, 0.03, usM, 0, 0.55, -0.235); K.B(us, 0.6, 0.35, 0.03, usM, 0, 0.55, 0.235); K.B(us, 0.03, 0.35, 0.5, usM, -0.285, 0.55, 0); K.B(us, 0.03, 0.35, 0.5, usM, 0.285, 0.55, 0);
-  for (const [lx, lz] of [[-0.26, -0.21], [0.26, -0.21], [-0.26, 0.21], [0.26, 0.21]]) K.C(us, 0.018, 0.018, 0.55, usM, lx, 0, lz);
-  K.C(us, 0.03, 0.03, 0.005, K.m('#8a8f96', { mt: 0.8 }), 0, 0.582, 0);
-  const uf = K.G(us, 0, 0.9, -0.24); K.C(uf, 0.012, 0.012, 0.3, chrome, 0, 0, 0); const ufs = K.C(uf, 0.012, 0.012, 0.16, chrome, 0, 0, 0); ufs.rotation.x = Math.PI / 2; ufs.position.set(0, 0.3, 0.08);
-  K.C(uf, 0.025, 0.025, 0.02, K.m('#2e86de'), -0.05, 0.22, 0); K.C(uf, 0.025, 0.025, 0.02, K.m('#e74c3c'), 0.05, 0.22, 0);
-  const uStream = K.C(uf, 0.01, 0.014, 0.6, K.m('#bfe3ff', { o: 0.55, r: 0.05 }), 0, -0.3, 0.16); uStream.visible = false;
-  K.merge(uf, [uStream]); K.merge(us, [], { vc: true });
-  R.add('la_utilsink', 'utility-sink', us, { on: A.power(v => { uStream.visible = v; }, { loop: 'water', labels: ['Turn on the faucet', 'Turn off the faucet'], full: true }) }, { say: 'the utility sink' });
-  const sb = K.G(us, 0.18, 0.9, -0.1, 0.4);
-  K.RB(sb, 0.16, 0.03, 0.07, 0.012, K.m('#a77a52', { r: 0.6 }), 0, 0.025, 0); for (let i = 0; i < 12; i++) K.C(sb, 0.006, 0.006, 0.025, K.m('#f2c14e'), -0.06 + (i % 6) * 0.024, 0.0, (i < 6 ? -0.018 : 0.018));
-  K.merge(sb, [], { vc: true });
-  R.add('la_brush', 'scrub-brush', sb, { scrub: A.once('Scrub the stain', (o, eng) => { if (eng) wiggle(eng, sb, 'y', 0.3, 4, 70); }, { s: 'sweep' }) }, { say: 'the scrub brush' });
-  const gl = K.G(us, -0.08, 0.9, 0.25); const glM = K.m('#f5d547', { r: 0.6 });
-  for (const s of [-1, 1]) { K.RB(gl, 0.1, 0.03, 0.12, 0.012, glM, s * 0.06, 0, -0.03); K.RB(gl, 0.1, 0.18, 0.025, 0.012, glM, s * 0.06, -0.17, 0.03); }
-  K.merge(gl);
-  R.add('la_gloves', 'rubber-gloves', gl, { take: A.take(gl, V3(-0.08, 1.4, 1.2), { labels: ['Put on the rubber gloves', 'Take off the rubber gloves'], full: true, hide: true }) }, { say: 'the rubber gloves' });
-  const rag = K.G(us, -0.3, 0.9, 0.05); K.B(rag, 0.04, 0.012, 0.18, K.m('#9aa8b4', { r: 1 }), 0, 0, 0); K.B(rag, 0.012, 0.2, 0.17, K.m('#9aa8b4', { r: 1 }), -0.026, -0.2, 0);
-  R.add('la_rag', 'rag', rag, { wipe: A.once('Wipe it with a rag', (o, eng) => { if (eng) wiggle(eng, rag, 'x', 0.2, 2, 90); }, { s: 'sweep' }) }, { say: 'the rag' });
-  // shelf: stain remover and dryer sheets
-  const srm = K.G(sh, 0.4, 0.03, 0.0);
-  K.C(srm, 0.035, 0.04, 0.17, K.m('#2ecc71', { r: 0.35 }), 0, 0, 0); K.RB(srm, 0.04, 0.06, 0.05, 0.01, K.m('#f4f4f1', { r: 0.4 }), 0, 0.17, 0.0); K.B(srm, 0.012, 0.015, 0.04, K.m('#f4f4f1'), 0, 0.2, 0.04); K.B(srm, 0.012, 0.04, 0.012, K.m('#f4f4f1'), 0, 0.14, 0.035);
-  K.merge(srm, [], { vc: true });
-  R.add('la_stainremover', 'stain-remover', srm, { spray: A.once('Spray the stain remover on the stain', (o, eng) => { if (eng) eng.tween(stain.scale, { x: 0.01, z: 0.01 }, 600); else stain.visible = false; }, { s: 'spray', reset: () => { stain.scale.set(1, 1, 1); stain.visible = true; } }) }, { say: 'the stain remover' });
-  const dsb = K.G(sh, 0.62, 0.03, 0.0);
-  K.RB(dsb, 0.12, 0.16, 0.08, 0.01, K.m('#7fd1e8', { r: 0.6 }), 0, 0, 0); K.B(dsb, 0.08, 0.04, 0.004, K.m('#ffffff', { r: 1 }), 0, 0.16, 0); K.B(dsb, 0.07, 0.05, 0.004, K.m('#ffffff'), 0, 0.06, 0.041);
-  K.merge(dsb, [], { vc: true });
-  R.add('la_dryersheets', 'dryer-sheet', dsb, { take: A.once('Toss a dryer sheet in the dryer', (o, eng) => bob(eng, dsb, 0.03, 1), { s: 'whoosh' }) }, { say: 'the dryer sheets' });
-  // folding table under the window (left wall) with folded clothes and a sewing kit
-  const ft = K.G(r, -1.78, 0, 0.2); const ftM = K.m('#e9e4da', { r: 0.5 }), ftL = K.m('#8a8f96', { mt: 0.6, r: 0.35 });
-  K.RB(ft, 0.5, 0.03, 1.2, 0.01, ftM, 0, 0.84, 0);
-  for (const [lx, lz] of [[-0.21, -0.55], [0.21, -0.55], [-0.21, 0.55], [0.21, 0.55]]) K.B(ft, 0.03, 0.84, 0.03, ftL, lx, 0, lz);
-  K.B(ft, 0.44, 0.02, 0.02, ftL, 0, 0.2, -0.55); K.B(ft, 0.44, 0.02, 0.02, ftL, 0, 0.2, 0.55);
-  K.merge(ft);
-  R.add('la_table', 'folding-table', ft, {}, { say: 'the folding table' });
-  const sw = K.G(ft, 0.02, 0.87, -0.35); const swM = K.m('#b5432f', { r: 1 });
-  K.RB(sw, 0.32, 0.08, 0.27, 0.025, swM, 0, 0, 0); K.B(sw, 0.33, 0.02, 0.27, K.m('#9c3a28', { r: 1 }), 0, 0.03, 0);
-  K.merge(sw);
-  R.add('la_sweater', 'sweater', sw, { take: A.take(sw, V3(0.6, 0.9, 0.3), { labels: ['Put on the sweater', 'Take off the sweater'], full: true, hide: true }) }, { say: 'the sweater' });
-  const ts = K.G(ft, 0.02, 0.87, -0.02, 0.05);
-  const tsT = K.canvasTex('tshirt', 64, 64, (g, w, h) => { g.fillStyle = '#3d8b5a'; g.fillRect(0, 0, w, h); g.fillStyle = '#f1faee'; g.font = 'bold 22px sans-serif'; g.textAlign = 'center'; g.fillText('★', w / 2, h / 2 + 8); });
-  K.RB(ts, 0.3, 0.035, 0.26, 0.012, K.m('#3d8b5a', { r: 1 }), 0, 0, 0); K.P(ts, 0.14, 0.14, K.m('#ffffff', { map: tsT, r: 1 }), 0, 0.036, 0, 0, -Math.PI / 2);
-  R.add('la_tshirt', 't-shirt', ts, { fold: A.once('Fold the T-shirt', (o, eng) => bob(eng, ts, 0.05, 1), { s: 'whoosh' }) }, { say: 'the T-shirt' });
-  const pn = K.G(ft, 0.02, 0.87, 0.33); K.RB(pn, 0.3, 0.06, 0.34, 0.02, K.m('#6b5b45', { r: 1 }), 0, 0, 0); K.B(pn, 0.3, 0.004, 0.006, K.m('#5a4a36'), 0, 0.06, 0.0);
-  K.merge(pn);
-  R.add('la_pants', 'pants', pn, { take: A.take(pn, V3(0.6, 0.9, 0.3), { labels: ['Put the pants away', 'Take the pants out'], full: true, hide: true }) }, { say: 'the pants' });
-  const shs = K.G(pn, 0, 0.06, 0.02, 0.2); K.RB(shs, 0.24, 0.035, 0.2, 0.012, K.m('#e9c46a', { r: 1 }), 0, 0, 0); K.B(shs, 0.006, 0.036, 0.16, K.m('#d6b25a'), 0, 0, 0.0);
-  R.add('la_shorts', 'shorts', shs, { take: A.take(shs, V3(0.6, 0.5, 0.3), { labels: ['Put on your shorts', 'Take off your shorts'], full: true, hide: true }) }, { say: 'the shorts' });
-  const lr = K.G(ft, 0.12, 0.87, 0.14, 0.2);
-  K.C(lr, 0.035, 0.035, 0.1, K.m('#f4f4f1', { r: 0.9 }), 0, 0, 0).rotation.z = Math.PI / 2; lr.children[0].position.set(0, 0.035, 0);
-  K.B(lr, 0.012, 0.012, 0.13, K.m('#2b2b2b'), 0, 0.035, 0.07); K.C(lr, 0.014, 0.014, 0.1, K.m('#e4572e', { r: 0.5 }), 0, 0.035, 0.13).rotation.x = Math.PI / 2; lr.children[2].position.set(0, 0.035, 0.18);
-  R.add('la_lintroller', 'lint-roller', lr, { roll: A.once('Use the lint roller', (o, eng) => { if (eng) { const hz = lr.position.z; eng.tween(lr.position, { z: hz - 0.12 }, 200, () => eng.tween(lr.position, { z: hz }, 250)); } }, { s: 'zip' }) }, { say: 'the lint roller' });
-  const sk = K.G(ft, -0.05, 0.87, 0.47); const skM = K.m('#d86f8e', { r: 0.5 });
-  K.B(sk, 0.18, 0.01, 0.12, skM, 0, 0, 0); K.B(sk, 0.18, 0.06, 0.01, skM, 0, 0, -0.055); K.B(sk, 0.18, 0.06, 0.01, skM, 0, 0, 0.055); K.B(sk, 0.01, 0.06, 0.12, skM, -0.085, 0, 0); K.B(sk, 0.01, 0.06, 0.12, skM, 0.085, 0, 0);
-  for (let i = 0; i < 4; i++) K.C(sk, 0.012, 0.012, 0.03, K.m(['#3498db', '#e74c3c', '#f1c40f', '#2ecc71'][i], { r: 0.8 }), -0.055 + i * 0.035, 0.01, -0.02);
-  K.merge(sk, [], { vc: true });
-  const skLid = K.G(sk, 0, 0.06, -0.06); K.B(skLid, 0.185, 0.012, 0.125, skM, 0, 0, 0.0625);
-  R.add('la_sewingkit', 'sewing-kit', sk, { open: A.hinge(skLid, 'x', -1.6, { s: 'click', sc: 'click' }) }, { say: 'the sewing kit', focus: skLid });
-  const th = K.G(ft, 0.15, 0.87, 0.5);
-  K.C(th, 0.022, 0.022, 0.008, K.m('#c99a62', { r: 0.6 }), 0, 0, 0); K.C(th, 0.018, 0.018, 0.05, K.m('#3498db', { r: 0.9 }), 0, 0.008, 0); K.C(th, 0.022, 0.022, 0.008, K.m('#c99a62', { r: 0.6 }), 0, 0.058, 0);
-  K.merge(th, [], { vc: true });
-  R.add('la_thread', 'thread', th, { pull: A.once('Pull some thread', (o, eng) => { if (eng) wiggle(eng, th, 'y', 0.8, 2, 100); }, { s: 'zip' }) }, { say: 'the thread' });
-  const nd = K.G(ft, 0.16, 0.87, 0.36);
-  K.S(nd, 0.035, K.m('#e74c3c', { r: 0.9 }), 0, 0.025, 0, 1, 0.75, 1); const ndl = K.C(nd, 0.0025, 0.0025, 0.08, K.m('#d9dde1', { mt: 0.9, r: 0.2 }), 0, 0, 0); ndl.position.set(0.01, 0.06, 0); ndl.rotation.z = -0.4;
-  K.S(nd, 0.006, K.m('#f1c40f'), -0.012, 0.055, 0.015);
-  R.add('la_needle', 'needle', nd, { sew: A.once('Sew on a button', (o, eng) => { if (eng) wiggle(eng, ndl, 'z', 0.3, 3, 80); }, { s: 'tick' }) }, { say: 'the needle' });
-  // water heater and breaker box (back-left)
-  const wh = K.G(r, -1.76, 0, -1.68);
-  K.C(wh, 0.27, 0.27, 1.45, K.m('#f2f2ef', { r: 0.4 }), 0, 0.04, 0); K.C(wh, 0.24, 0.27, 0.06, K.m('#e2e2de', { r: 0.4 }), 0, 1.49, 0);
-  for (const s of [-1, 1]) K.C(wh, 0.025, 0.025, 1.1, K.m('#b87333', { mt: 0.8, r: 0.35 }), s * 0.1, 1.5, -0.05);
-  K.B(wh, 0.14, 0.1, 0.06, K.m('#3a3d44', { r: 0.4 }), 0, 0.2, 0.26); K.B(wh, 0.16, 0.12, 0.005, K.m('#ffd166'), 0, 0.85, 0.27);
-  for (const [lx, lz] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) K.C(wh, 0.02, 0.02, 0.04, K.m('#8a8f96'), lx, 0, lz);
+
+  // ---------------------------------------------------------------- retractable clothesline across the front of the room
+  const CLZ = 1.15;
+  const cl = K.G(r, 0, 2.32, CLZ);
+  const lineMesh = K.C(cl, 0.004, 0.004, W, K.m('#f1f1f1'), 0, 0, 0); lineMesh.rotation.z = PI / 2; lineMesh.position.set(0, 0, 0);
+  K.RB(cl, 0.05, 0.12, 0.16, 0.02, K.m('#f4f4f2', { r: 0.4 }), LX + 0.025, -0.06, 0); K.C(cl, 0.012, 0.012, 0.03, K.m('#9aa0a6'), RX - 0.015, -0.015, 0).rotation.z = PI / 2;
+  const pins = K.G(cl); const pinM = K.m('#c89f6b', { r: 0.7 });
+  const hanging = [];
+  for (const [c, x] of [['#e4e1da', -1.3], ['#a8bdd3', -0.9], ['#c9c2b4', 1.3]]) { hanging.push(K.RB(cl, 0.34, 0.34, 0.02, 0.02, K.m(c, { r: 1 }), x, -0.36, 0)); K.B(pins, 0.015, 0.06, 0.02, pinM, x - 0.12, -0.04, 0); K.B(pins, 0.015, 0.06, 0.02, pinM, x + 0.12, -0.04, 0); }
+  K.merge(pins);
+  R.add('la_line', 'clothesline', cl, {}, { say: 'the clothesline', labelY: 2.27 });
+  R.add('la_pin', 'clothespin', pins, {}, { say: 'the clothespins', labelY: 2.27 });
+  R.tick((dt, t) => { hanging.forEach((c, i) => { c.rotation.x = Math.sin(t * 1.3 + i) * 0.06; }); });
+
+  // ---------------------------------------------------------------- front wall: breaker box, tankless water heater; outlet on the back tiles
+  R.outlet(0.2, 0.97, BZ + 0.006, 0, { id: 'la_outlet' });
+  const wh = K.G(r, 1.15, 0, FZ - 0.08, PI);
+  K.RB(wh, 0.34, 0.52, 0.14, 0.02, K.m('#f4f4f2', { r: 0.4 }), 0, 1.15, 0);
+  K.B(wh, 0.1, 0.05, 0.006, K.m('#16171a', { r: 0.25 }), 0, 1.45, 0.071); K.B(wh, 0.05, 0.014, 0.004, K.m('#16171a', { e: '#66d9ff', ei: 1.2 }), 0, 1.468, 0.075);
+  for (const s of [-1, 1]) K.C(wh, 0.014, 0.014, 0.85, K.m('#b87333', { mt: 0.8, r: 0.35 }), s * 0.09, 0.3, -0.01);
+  K.C(wh, 0.01, 0.01, 0.95, K.m('#d9d9d6', { r: 0.5 }), 0.0, 0.2, -0.03);
   K.merge(wh, [], { vc: true });
   R.add('la_waterheater', 'water-heater', wh, {}, { say: 'the water heater' });
-  const bx = K.G(r, -2.08, 1.3, -0.86, Math.PI / 2);
-  K.B(bx, 0.36, 0.5, 0.05, K.m('#9aa3ab', { mt: 0.5, r: 0.4 }), 0, 0, 0.0);
+  const bx = K.G(r, -0.82, 1.02, FZ - 0.03, PI);
+  K.B(bx, 0.36, 0.5, 0.05, K.m('#d9dcdf', { mt: 0.3, r: 0.45 }), 0, 0, 0.0);
   for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) K.B(bx, 0.09, 0.03, 0.02, K.m('#2b2b2b'), -0.07 + j * 0.14, 0.08 + i * 0.065, 0.03);
   K.merge(bx, [], { vc: true });
-  const bxDoor = K.G(bx, -0.18, 0, 0.03); K.B(bxDoor, 0.36, 0.5, 0.012, K.m('#a9b1b8', { mt: 0.5, r: 0.4 }), 0.18, 0, 0.006); K.B(bxDoor, 0.04, 0.012, 0.012, K.m('#2b2b2b'), 0.33, 0.25, 0.015);
+  const bxDoor = K.G(bx, -0.18, 0, 0.03); K.B(bxDoor, 0.36, 0.5, 0.012, K.m('#e6e8ea', { mt: 0.3, r: 0.45 }), 0.18, 0, 0.006); K.B(bxDoor, 0.04, 0.012, 0.012, K.m('#2b2b2b'), 0.33, 0.25, 0.015);
   R.add('la_breaker', 'breaker-box', bx, { open: A.hinge(bxDoor, 'y', -1.8, { s: 'click', sc: 'doorClose' }) }, { say: 'the breaker box', focus: bxDoor });
-  // bucket and mop, squeegee, vacuum cleaner
-  const bu = K.G(r, -1.12, 0, -1.55); const buM = K.m('#2e86de', { r: 0.45 });
-  K.C(bu, 0.16, 0.13, 0.3, buM, 0, 0, 0, 20, true); K.C(bu, 0.13, 0.13, 0.01, buM, 0, 0.005, 0); K.T(bu, 0.16, 0.012, buM, 0, 0.3, 0, Math.PI * 2, Math.PI / 2);
-  K.T(bu, 0.15, 0.006, K.m('#c9ced3', { mt: 0.8 }), 0, 0.3, 0, Math.PI, 0, 0);
-  const water = K.C(bu, 0.145, 0.145, 0.01, K.m('#9fd2ff', { o: 0.6, r: 0.05 }), 0, 0.2, 0); water.visible = false;
-  K.merge(bu, [water]);
-  R.add('la_bucket', 'bucket', bu, { fill: A.power(v => { water.visible = v; }, { labels: ['Fill the bucket with water', 'Empty the bucket'], full: true, s: 'pour' }) }, { say: 'the bucket' });
-  const mop = K.G(bu, 0.02, 0.05, 0.02); const mopT = K.G(mop); mopT.rotation.x = -0.22;
-  K.C(mopT, 0.014, 0.014, 1.35, K.m('#a77a52', { r: 0.6 }), 0, 0.05, 0);
-  for (let i = 0; i < 10; i++) { const a = i * 0.63; const st = K.C(mopT, 0.012, 0.012, 0.2, K.m('#f1ede4', { r: 1 }), Math.cos(a) * 0.04, 0, Math.sin(a) * 0.04); st.rotation.set(Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3); }
-  K.merge(mopT, [], { vc: true });
-  R.add('la_mop', 'mop', mop, { mop: A.once('Mop the floor', (o, eng) => { if (eng) wiggle(eng, mopT, 'z', 0.2, 4, 120); }, { s: 'sweep' }) }, { say: 'the mop' });
-  const sq = K.G(r, 0.915, 0, -1.45); const sqT = K.G(sq); sqT.rotation.x = -0.12; // at the front of the gap between dryer and sink, so its blade shows
-  K.C(sqT, 0.013, 0.013, 1.2, K.m('#c9ced3', { mt: 0.7, r: 0.3 }), 0, 0.05, 0); K.B(sqT, 0.42, 0.05, 0.04, K.m('#e74c3c', { r: 0.5 }), 0, 0.0, 0); K.B(sqT, 0.42, 0.03, 0.012, K.m('#1d1d1f', { r: 0.9 }), 0, -0.02, 0.0);
-  K.merge(sqT, [], { vc: true });
-  R.add('la_squeegee', 'squeegee', sq, { use: A.once('Squeegee the water', (o, eng) => { if (eng) wiggle(eng, sqT, 'z', 0.15, 2, 120); }, { s: 'sweep' }) }, { say: 'the squeegee' });
-  const vc = K.G(r, -0.6, 0, 1.68, 0.35); const vcM = K.m('#7b4fc9', { r: 0.4 }), vcD = K.m('#2b2b2b', { r: 0.5 });
-  K.RB(vc, 0.36, 0.07, 0.2, 0.03, vcD, 0, 0.02, 0.1); K.B(vc, 0.3, 0.012, 0.03, K.m('#e74c3c'), 0, 0.03, 0.2); K.RB(vc, 0.2, 0.5, 0.15, 0.05, vcM, 0, 0.1, -0.04); K.C(vc, 0.055, 0.055, 0.26, K.m('#cfd8e3', { o: 0.5, r: 0.1 }), 0, 0.22, 0.05);
-  const hose = K.T(vc, 0.2, 0.018, vcD, 0, 0.42, -0.12, Math.PI, 0, Math.PI / 2); hose.rotation.set(0, Math.PI / 2, Math.PI / 2);
-  K.C(vc, 0.016, 0.016, 0.45, vcD, 0, 0.64, -0.06); K.B(vc, 0.14, 0.03, 0.03, vcD, 0, 1.08, -0.06);
-  for (const s of [-1, 1]) { const wl = K.C(vc, 0.035, 0.035, 0.03, vcD, 0, 0, 0); wl.rotation.z = Math.PI / 2; wl.position.set(s * 0.13, 0.035, -0.08); }
-  K.merge(vc, [], { vc: true });
-  const vac = R.add('la_vacuum', 'vacuum-cleaner', vc, { on: A.power(() => {}, { loop: 'vacuum' }) }, { say: 'the vacuum cleaner' });
-  R.tick((dt, t) => { if (vac.st.on) vc.position.z = 1.68 + Math.sin(t * 3) * 0.06; });
+
+  // ---------------------------------------------------------------- big plants by the glass
+  const frond = (p, x, y, z, len, ang, tilt, mA, mB) => {
+    const f = K.G(p, x, y, z); f.rotation.set(0, ang, 0);
+    const n = 9; for (let k = 0; k < n; k++) { const t = k / (n - 1); const lf = K.S(f, 0.05 * (1 - t * 0.5), k % 2 ? mA : mB, t * len, Math.sin(t * 1.7) * len * tilt, 0, 1.3, 0.12, 0.5, 6); lf.rotation.z = Math.cos(t * 1.7) * tilt; }
+    return f;
+  };
+  const fernA = K.m('#4b8a3e', { r: 0.65 }), fernB = K.m('#6ba653', { r: 0.65 });
+  const st1 = K.G(r, 1.36, 0, 1.55);
+  for (let i = 0; i < 3; i++) { const a = i * 2.09; const lg = K.B(st1, 0.015, 0.62, 0.015, black, Math.cos(a) * 0.17, 0, Math.sin(a) * 0.17); lg.rotation.set(Math.sin(a) * 0.08, 0, -Math.cos(a) * 0.08); }
+  K.T(st1, 0.2, 0.008, black, 0, 0.6, 0, PI * 2, PI / 2); K.T(st1, 0.18, 0.006, black, 0, 0.12, 0, PI * 2, PI / 2);
+  K.C(st1, 0.2, 0.16, 0.26, K.m('#a57a52', { r: 0.7 }), 0, 0.6, 0, 24);
+  for (let i = 0; i < 14; i++) frond(st1, 0, 0.84, 0, 0.38 + (i % 3) * 0.09, i * 0.45, 0.9 - (i % 4) * 0.25, fernA, fernB);
+  flatten(st1); K.merge(st1, [], { vc: true });
+  const fl1 = K.G(r, 1.4, 0, -0.33);
+  K.C(fl1, 0.17, 0.13, 0.34, K.m('#2b2c2e', { r: 0.6 }), 0, 0, 0, 24);
+  for (let i = 0; i < 14; i++) frond(fl1, 0, 0.34, 0, 0.36 + (i % 3) * 0.1, i * 0.4, 1.2 - (i % 4) * 0.25, fernA, fernB);
+  flatten(fl1); K.merge(fl1, [], { vc: true });
+
+  // ---------------------------------------------------------------- the light: a flush square LED panel; the switch by the door
+  R.lightSwitch(0.75, 1.15, FZ - 0.006, PI);
+  const lp = K.G(r, 0, H, -0.35);
+  K.B(lp, 0.64, 0.02, 0.64, K.m('#f2f2f0', { r: 0.5 }), 0, -0.02, 0);
+  const panelM = K.m('#ffffff', { basic: true, tm: false }).clone();
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.58), panelM); panel.rotation.x = PI / 2; panel.position.set(0, -0.0205, 0); lp.add(panel);
+  const mainL = new THREE.PointLight('#fff3e2', 0, 8, 1.5); mainL.position.set(0, H - 0.45, -0.3); r.add(mainL);
+  const hemi = R.hemi, hemiBase = hemi.intensity;
+  R.add('la_light', 'ceiling-light', lp, { on: A.power(v => {
+    mainL.intensity = v ? 6 : 0; hemi.intensity = hemiBase * (v ? 1.2 : 1);
+    tileGlow.visible = railGlow.visible = v;
+    if (v) panelM.color.setRGB(2.4, 2.3, 2.15); else panelM.color.set('#8d8c89');
+    const sw = byId('la_switch'); if (sw) { sw.st.on = v; sw.flip && sw.flip(v); }
+  }) }, { say: 'the light', labelY: H - 0.35 });
   R.cfg.p = 'la';
-  R.ceilingLight(0, 0.3, { i: 12, tube: true });
-  R.lightSwitch(0.55, 1.15, 1.94);
   R.startStates = { la_light: { on: true } };
 }
 
