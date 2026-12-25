@@ -51,7 +51,7 @@ js/scoring.js         correção de digitação, frases e fala (funções puras,
 js/didsay.js          Faça e diga: frases por cômodo, correção do passado e escolha da rodada (funções puras, com testes)
 js/engine.js          motor 3D: câmera em primeira pessoa por toque, seleção, animações, miniaturas
 js/models.js          os 13 ambientes e seus objetos (geometria procedural, sem arquivos 3D)
-assets/tex/           fotos usadas como textura na cozinha, no quarto e na sala (madeira, mármore da bancada, pisos); créditos abaixo
+assets/tex/           fotos usadas como textura na cozinha, no quarto, na sala e no escritório (madeira, mármore da bancada, pisos); créditos abaixo
 js/rooms.js           dados dos ambientes e missões
 js/tutor.js           tutor (Claude `sample` ou API com chave própria)
 js/speech.js          voz gravada, voz do aparelho (TTS) e reconhecimento de fala, com as alternativas
@@ -70,10 +70,10 @@ vendor/anthropic.min.js  SDK oficial da Anthropic (@anthropic-ai/sdk 1.21.0, emp
 
 ### Texturas fotográficas
 
-A cozinha, o quarto e a sala usam quatro fotos como textura, todas em domínio público (CC0, sem exigência de crédito; o crédito
+A cozinha, o quarto, a sala e o escritório usam quatro fotos como textura, todas em domínio público (CC0, sem exigência de crédito; o crédito
 fica aqui por transparência). Elas foram reduzidas e comprimidas para o celular:
 
-- `assets/tex/oak.jpg`: carvalho (na sala, tingido de nogueira), "White Oak Veneer", Poly Haven (polyhaven.com), CC0.
+- `assets/tex/oak.jpg`: carvalho (na sala e no escritório, tingido de nogueira), "White Oak Veneer", Poly Haven (polyhaven.com), CC0.
 - `assets/tex/marble.jpg`: mármore branco da bancada, "Marble005", ambientCG (ambientcg.com), CC0.
 - `assets/tex/floor.jpg`: piso de mármore cinza, "Marble012", ambientCG (ambientcg.com), CC0, com as juntas desenhadas.
 - `assets/tex/woodfloor.jpg`: piso de madeira do quarto, "WoodFloor062", ambientCG (ambientcg.com), CC0.

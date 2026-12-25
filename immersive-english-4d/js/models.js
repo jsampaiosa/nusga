@@ -2907,32 +2907,139 @@ function living(K, R) {
 }
 
 // ================================================================ HOME OFFICE
+// A home office laid out after two reference pictures: a thick white marble desk on a marble pedestal in the middle,
+// a white high-back chair with a tan leather headrest behind it and two grey guest chairs on tan wooden star bases in
+// front; along the left wall a black-framed shelf unit with marble backs, walnut doors and LED strips over a black base
+// with a marble top; along the back wall walnut paneling, white blinds over a wide window and a floating marble counter
+// (the computer corner) with a black cabinet and walnut drawers under it; a linear black LED pendant over the desk,
+// square double spotlights in the ceiling and large grey porcelain floor tiles. What the pictures do not show (the
+// whiteboard, the calendar, the bulletin board, the diploma, the fan) is on the side and front walls, in the same style.
+// Every object, word and action of the earlier office is still here.
 function office(K, R) {
-  const { THREE } = K;
-  R.lights('day', [6, 4, 1]);
-  R.shell({ w: 4.6, d: 4.4, h: 2.7, yaw: -0.37, door: -1.2, floor: K.m('#c9a37c', { map: K.tex.wood('#c9a37c', '#bb9570'), r: 0.6 }),
-    wall: K.m('#d6e2dd', { map: K.tex.noise('#d6e2dd', [3, 2], 0.02), r: 0.9 }),
-    windows: [{ side: 'right', c: -0.6, y: 0.95, w: 1.3, h: 1.25, view: 'city', id: 'o_window' }] });
+  const { THREE } = K, PI = Math.PI, rnd = K.rnd;
+  const H = 2.7, W = 4.6, D = 4.4, LX = -W / 2, RX = W / 2, BZ = -D / 2, FZ = D / 2;
+  const CT = 0.78;                          // top of the marble counter and of the base under the shelves
+  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  const byId = id => R.objects.find(o => o.id === id);
+  const { glowTex, down, glow, led } = glowKit(K);
+  const flatten = (g, skip = []) => {
+    g.updateMatrixWorld(true); const ms = [];
+    g.traverse(o => { if (o.isMesh && o.parent !== g && !skip.includes(o.parent)) ms.push(o); });
+    for (const me of ms) g.attach(me);
+    for (const c of [...g.children]) if (!c.isMesh && !c.isLight && !skip.includes(c) && !c.children.length) g.remove(c);
+    return g;
+  };
+
+  // ---------------------------------------------------------------- textures
+  // large light grey porcelain tiles, one 1.4 m tile per texture, a soft cloudy surface, thin grout
+  const floorTex = K.canvasTex('o-tile', 512, 512, (g, w, h) => {
+    g.fillStyle = '#8e8d89'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 260; i++) { const x = rnd() * w, y = rnd() * h, rr = 10 + rnd() * 40, c = rnd() > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(80,80,78,0.035)'; g.fillStyle = c; g.beginPath(); g.arc(x, y, rr, 0, 7); g.fill(); }
+    for (let i = 0; i < 9000; i++) { g.fillStyle = rnd() > 0.5 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)'; g.fillRect(rnd() * w, rnd() * h, 1, 1); }
+    g.fillStyle = '#76756f'; g.fillRect(0, 0, w, 1.5); g.fillRect(0, 0, 1.5, h);
+  }, [4, 4]);
+  
+  // grey geometric wallpaper (quarter circles), above the shelves
+  const geoTex = K.canvasTex('o-geo', 256, 256, (g, w, h) => {
+    const s = w / 4, cols = ['#7b7a77', '#8e8d8a', '#a3a29f', '#6c6b69', '#b3b2af'];
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+      const k = (x * 7 + y * 3) % 5; g.fillStyle = cols[k]; g.fillRect(x * s, y * s, s, s);
+      g.fillStyle = cols[(k + 2) % 5]; const q = (x + y * 3) % 4, cx = x * s + (q % 2) * s, cy = y * s + (q > 1 ? s : 0);
+      g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, s, 0, PI * 2); g.save(); g.clip(new Path2D(`M${x * s} ${y * s}h${s}v${s}h${-s}z`)); g.fill(); g.restore();
+    }
+    for (let i = 0; i < 5000; i++) { g.fillStyle = rnd() > 0.5 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.05)'; g.fillRect(rnd() * w, rnd() * h, 1, 1); }
+  }, [8, 0.5]);
+  // white calacatta marble: wandering grey veins, a wide soft stroke under a thin dark one
+  const marbleTex = K.canvasTex('o-marble', 1024, 1024, (g, w, h) => {
+    g.fillStyle = '#f3f2ef'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 90; i++) { g.fillStyle = 'rgba(200,200,204,0.05)'; g.beginPath(); g.arc(rnd() * w, rnd() * h, 30 + rnd() * 90, 0, 7); g.fill(); }
+    const vein = (x, y, a, len, wd, depth) => {
+      const pts = [[x, y]];
+      for (let i = 0; i < len; i++) { a += (rnd() - 0.5) * 0.22 + (rnd() < 0.08 ? (rnd() - 0.5) * 0.9 : 0); x += Math.cos(a) * 12; y += Math.sin(a) * 12; pts.push([x, y]);
+        if (depth < 1 && rnd() < 0.03) vein(x, y, a + (rnd() - 0.5) * 1.6, len * 0.35, wd * 0.6, depth + 1); }
+      for (const [lw, c] of [[wd * 5, 'rgba(150,150,156,0.10)'], [wd * 2.2, 'rgba(125,125,132,0.22)'], [wd, 'rgba(95,96,104,0.55)']]) {
+        g.lineWidth = lw; g.strokeStyle = c; g.lineJoin = g.lineCap = 'round'; g.beginPath(); pts.forEach(([px, py], i) => i ? g.lineTo(px, py) : g.moveTo(px, py)); g.stroke(); }
+    };
+    for (let i = 0; i < 3; i++) vein(-30, h * (0.15 + i * 0.3 + rnd() * 0.1), -0.5 + rnd() * 0.5, 110, 1.6 + rnd() * 1.4, 0);
+    for (let i = 0; i < 3; i++) vein(rnd() * w, -20, 1.0 + rnd() * 0.5, 60, 0.7 + rnd() * 0.6, 1);
+    for (let i = 0; i < 4000; i++) { g.fillStyle = 'rgba(0,0,0,0.03)'; g.fillRect(rnd() * w, rnd() * h, 1, 1); }
+  });
+  // white venetian blinds, light coming through between the slats
+  const blindTex = K.canvasTex('o-blinds', 64, 512, (g, w, h) => {
+    for (let y = 0; y < h; y += 16) { const gr = g.createLinearGradient(0, y, 0, y + 16); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.55, '#ecebe7'); gr.addColorStop(0.8, '#bdbcb8'); gr.addColorStop(0.86, '#77767a'); gr.addColorStop(0.92, '#fffdf6'); gr.addColorStop(1, '#ffffff'); g.fillStyle = gr; g.fillRect(0, y, w, 16); }
+  }, [1, 2]);
+
+  // ---------------------------------------------------------------- shell, light
+  R.lights('day', [-3, 5, 4]);
+  R.shell({ w: W, d: D, h: H, yaw: 0.2, door: 0.75,
+    floor: K.m('#ffffff', { map: floorTex, r: 0.35 }),
+    wall: K.m('#ffffff', { map: K.tex.noise('#d6d4d0', [3, 2], 0.012), r: 0.9 }),
+    ceil: K.m('#ffffff', { map: K.tex.noise('#e4e3e0', [3, 2], 0.008), r: 0.95 }),
+    base: '#dcdad5',
+    windows: [{ side: 'back', c: 0.95, y: 0.85, w: 2.3, h: 1.45, view: 'city', id: 'o_window' }] });
   R.ambient = ['clock', 'city'];
+  R.hemi.color.set('#fff1e0'); R.hemi.groundColor.set('#6a645c'); R.hemi.intensity = 0.34; R.sun.intensity = 0.18; R.envIntensity = 0.24;   // softer than daylight: the LED strips and the pendant carry the room
   const r = R.root;
+  const blackM = K.m('#1b1b1d', { r: 0.45, mt: 0.3 });
   const steel = K.m('#c9ced3', { mt: 0.85, r: 0.3 }), black = K.m('#1e1f22', { r: 0.4 });
-  // desk on the back wall
-  const desk = K.G(r, 0, 0, -1.85);
-  const dtop = K.m('#e8dcc8', { map: K.tex.wood('#e5d6bd', '#dccbae', [1, 1]), r: 0.5 });
-  K.RB(desk, 1.7, 0.04, 0.75, 0.01, dtop, 0, 0.72, 0); // top surface at 0.76, where the things on the desk sit
-  K.B(desk, 0.04, 0.74, 0.7, K.m('#ece7df'), -0.82, 0, 0); K.B(desk, 0.45, 0.74, 0.7, K.m('#ece7df'), 0.6, 0, 0); K.merge(desk);
-  const dDraw = K.G(desk, 0.6, 0.5, 0.36); K.B(dDraw, 0.42, 0.2, 0.02, K.m('#f4f0e8'), 0, 0, 0); K.B(dDraw, 0.08, 0.02, 0.02, steel, 0, 0.14, 0.015); // open-top tray behind the front, so the eraser inside shows when the drawer slides out
-  { const trM = K.m('#ece7df'); K.B(dDraw, 0.4, 0.01, 0.58, trM, 0, 0.02, -0.3); for (const sx of [-0.195, 0.195]) K.B(dDraw, 0.01, 0.14, 0.58, trM, sx, 0.02, -0.3); K.B(dDraw, 0.4, 0.14, 0.01, trM, 0, 0.02, -0.585); }
-  K.merge(dDraw, [], { vc: true, rm: true });
-  const eraser = K.G(dDraw, -0.04, 0.03, -0.22, 0.3); K.RB(eraser, 0.08, 0.03, 0.04, 0.007, K.m('#f39ab1', { r: 0.8 }), 0, 0, 0);
-  R.add('o_desk', 'desk', desk, { open: A.slide(dDraw, 'z', 0.3) }, { say: 'the desk' });
-  R.objects.find(o => o.id === 'o_desk').acts.open.labels = ['Open the desk drawer', 'Close the desk drawer'];
-  R.objects.find(o => o.id === 'o_desk').acts.open.full = true;
-  R.add('o_eraser', 'eraser', eraser, {}, { say: 'the eraser' });
-  // monitor + computer tower
-  const mon = K.G(desk, -0.15, 0.76, -0.15);
-  K.B(mon, 0.24, 0.015, 0.16, black, 0, 0, 0); K.B(mon, 0.04, 0.22, 0.03, black, 0, 0.01, -0.03);
-  K.RB(mon, 0.78, 0.46, 0.035, 0.01, black, 0, 0.18, 0);
+  const walnut = K.m('#a2826a', { map: K.photo('assets/tex/oak.jpg', [1, 1], '#917962'), r: 0.5 });
+  const marble = K.m('#ffffff', { map: marbleTex, r: 0.2 });
+  const tanWood = K.m('#b9814f', { r: 0.5 });
+  const tanLeather = K.m('#b68a63', { r: 0.55 });
+  const whiteFab = K.m('#ffffff', { map: K.tex.noise('#ebe8e2', [3, 3], 0.05), r: 1 });
+  const greyFab = K.m('#ffffff', { map: K.tex.noise('#a8a6a2', [3, 3], 0.06), r: 1 });
+
+  // ---------------------------------------------------------------- back wall: walnut paneling around the window, white blinds, lit soffit
+  const WX0 = 0.95 - 1.15 - 0.07, WX1 = 0.95 + 1.15 + 0.07, WY1 = 0.85 + 1.45 + 0.06, SOF = 2.48;
+  const pan = K.G(r);
+  for (const [x0, x1, y0, y1] of [[LX, WX0, 0, SOF], [WX1, RX, 0, SOF], [WX0, WX1, 0, 0.79], [WX0, WX1, WY1, SOF]]) K.B(pan, x1 - x0, y1 - y0, 0.02, walnut, (x0 + x1) / 2, y0, BZ + 0.01);
+  for (let x = LX + 0.3; x < RX; x += 0.3) if (x < WX0 || x > WX1) K.B(pan, 0.004, SOF, 0.022, K.m('#3e2516'), x, 0, BZ + 0.011);
+  K.merge(pan);
+  const sof = K.G(r); K.B(sof, W, H - SOF, 0.34, K.m('#f3f2ef', { r: 0.9 }), 0, SOF, BZ + 0.17);
+  led(sof, W - 0.1, 0.008, 0.02, 0, SOF - 0.004, BZ + 0.33); K.merge(sof);
+  const bl = K.G(r, 0.95, 0, BZ + 0.11);
+  const blindM = K.m('#ffffff', { map: blindTex, e: '#fff7ea', ei: 0.12, r: 0.7 });
+  K.B(bl, 2.46, 0.06, 0.06, K.m('#f4f3ef', { r: 0.5 }), 0, SOF - 0.06, 0);
+  const blinds = K.P(bl, 2.4, SOF - 0.06 - 0.84, blindM, 0, 0.84 + (SOF - 0.06 - 0.84) / 2, 0);
+  blinds.raycast = () => {};   // taps go through the blinds to the window
+  K.B(bl, 2.4, 0.02, 0.04, K.m('#f4f3ef', { r: 0.5 }), 0, 0.83, 0);
+  // a narrow second window by the corner, its blinds down
+  K.B(bl, 0.5, 0.06, 0.06, K.m('#f4f3ef', { r: 0.5 }), -2.62, SOF - 0.06, 0);
+  K.P(bl, 0.46, SOF - 0.06 - 0.84, blindM, -2.62, 0.84 + (SOF - 0.06 - 0.84) / 2, -0.005);
+  K.merge(bl, [blinds]);
+  const coveGlow = glow(r, W - 0.2, 1.5, glowTex('o-cove', down(5)), '#ffd9a8', 0.55, 0, SOF - 0.75, BZ + 0.125);
+
+  // ---------------------------------------------------------------- floating marble counter along the window (the computer corner)
+  const ctr = K.G(r);
+  K.B(ctr, W, 0.045, 0.52, marble, 0, CT - 0.045, BZ + 0.26);
+  K.B(ctr, W, 0.07, 0.03, marble, 0, CT - 0.07, BZ + 0.505);
+  // black cabinet in the corner, with an open niche
+  K.B(ctr, 0.9, CT - 0.07, 0.5, blackM, LX + 0.45, 0, BZ + 0.25);
+  K.B(ctr, 0.5, 0.3, 0.02, K.m('#0f0f10', { r: 0.6 }), LX + 0.6, 0.25, BZ + 0.501);
+  // walnut drawers at the other end
+  K.B(ctr, 0.72, CT - 0.07, 0.5, walnut, RX - 0.36, 0, BZ + 0.25);
+  for (let i = 0; i < 3; i++) K.B(ctr, 0.7, 0.004, 0.006, K.m('#3e2516'), RX - 0.36, 0.24 * (i + 1), BZ + 0.502);
+  K.merge(ctr);
+  // black vases with plants, a black tray with wine glasses
+  const leafM = K.m('#3f7a3a', { r: 0.7 }), leafM2 = K.m('#5a9a48', { r: 0.7 });
+  const vaseP = (x, z, s) => {
+    const g = K.G(r, x, CT, z);
+    K.S(g, 0.07 * s, blackM, 0, 0.06 * s, 0, 1, 0.9, 1); K.S(g, 0.055 * s, blackM, 0, 0.16 * s, 0, 1, 0.8, 1); K.S(g, 0.06 * s, blackM, 0, 0.25 * s, 0, 1, 0.9, 1);
+    for (let i = 0; i < 14; i++) { const a = i * 2.4, rr = 0.03 + (i % 4) * 0.025; const lf = K.S(g, 0.045 * s, i % 2 ? leafM : leafM2, Math.cos(a) * rr * s, (0.36 + (i % 5) * 0.045) * s, Math.sin(a) * rr * s, 0.45, 1.3, 0.2); lf.rotation.set(Math.sin(a) * 0.7, -a, Math.cos(a) * 0.7); }
+    return K.merge(g);
+  };
+  vaseP(LX + 0.3, BZ + 0.25, 1.15); vaseP(LX + 0.85, BZ + 0.22, 0.9);
+  const tray = K.G(r, -1.05, CT, BZ + 0.27, 0.1);
+  K.B(tray, 0.4, 0.012, 0.26, blackM, 0, 0, 0); for (const [w, d, x, z] of [[0.4, 0.008, 0, 0.126], [0.4, 0.008, 0, -0.126], [0.008, 0.26, 0.196, 0], [0.008, 0.26, -0.196, 0]]) K.B(tray, w, 0.03, d, blackM, x, 0, z);
+  const glassW = K.m('#e8f2f5', { o: 0.28, r: 0.05 });
+  for (const [gx, gz] of [[-0.12, 0.05], [-0.02, -0.05], [0.08, 0.04], [0.15, -0.06]]) { K.C(tray, 0.03, 0.03, 0.004, glassW, gx, 0.012, gz); K.C(tray, 0.003, 0.003, 0.1, glassW, gx, 0.016, gz); K.C(tray, 0.035, 0.012, 0.1, glassW, gx, 0.116, gz, 14, true); }
+  K.merge(tray);
+
+  // ---------------------------------------------------------------- the computer: monitor, keyboard, mouse on the counter; the tower under it
+  const WS = 1.05;   // middle of the work place on the counter
+  const mon = K.G(r, WS, CT, BZ + 0.25);
+  K.RB(mon, 0.22, 0.01, 0.16, 0.004, black, 0, 0, 0); K.B(mon, 0.03, 0.22, 0.02, black, 0, 0.01, -0.03);
+  K.RB(mon, 0.64, 0.38, 0.02, 0.006, black, 0, 0.16, 0);
   const scr = screenTex(K, 'monitor', 320, 190, (g, w, h, mode, pct) => {
     if (mode === 'off') { g.fillStyle = '#070809'; g.fillRect(0, 0, w, h); return; }
     if (mode === 'login') { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#355c7d'); gr.addColorStop(1, '#6c5b7b'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.beginPath(); g.arc(w / 2, 70, 24, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.9)'; g.fillRect(w / 2 - 70, 110, 140, 20); g.fillStyle = '#333'; g.font = '13px sans-serif'; g.fillText('Password  ••••••', w / 2 - 62, 124); g.fillStyle = '#fff'; g.font = 'bold 14px sans-serif'; g.textAlign = 'center'; g.fillText('Log in', w / 2, 155); g.textAlign = 'left'; return; }
@@ -2941,222 +3048,360 @@ function office(K, R) {
     if (mode === 'backup') { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.fillRect(60, h / 2 - 22, w - 120, 44); g.fillStyle = '#2b6cb0'; g.fillRect(70, h / 2, (w - 140) * pct, 10); g.fillStyle = '#222'; g.font = '12px sans-serif'; g.fillText('Backing up files… ' + Math.round(pct * 100) + '%', 70, h / 2 - 6); }
   });
   scr.draw('off');
-  const mScreen = K.P(mon, 0.74, 0.42, K.m('#ffffff', { basic: true, map: scr.tex, tm: false }), 0, 0.41, 0.019);
+  const mScreen = K.P(mon, 0.62, 0.35, K.m('#ffffff', { basic: true, map: scr.tex, tm: false }), 0, 0.355, 0.0105);
   K.merge(mon, [mScreen]);
   R.add('o_monitor', 'monitor', mon, {}, { say: 'the monitor', focus: mScreen });
-  const tower = K.G(r, -0.55, 0, -1.9);
-  K.RB(tower, 0.2, 0.45, 0.45, 0.01, K.m('#2a2c30', { r: 0.4 }), 0, 0, 0);
-  const pwr = K.C(tower, 0.015, 0.015, 0.004, K.m('#111', { e: '#3fa9ff', ei: 0 }), 0, 0.38, 0.226); pwr.rotation.x = Math.PI / 2;
+  const tower = K.G(r, 0.55, 0, BZ + 0.3);
+  K.RB(tower, 0.19, 0.44, 0.42, 0.01, K.m('#202124', { r: 0.35 }), 0, 0, 0);
+  K.B(tower, 0.005, 0.3, 0.3, K.m('#30343a', { r: 0.2, mt: 0.4 }), 0.096, 0.07, 0);
+  const pwr = K.C(tower, 0.015, 0.015, 0.004, K.m('#111', { e: '#3fa9ff', ei: 0 }), 0, 0.38, 0.211); pwr.rotation.x = PI / 2;
   let logged = false;
-  const comp = R.add('o_computer', 'computer', tower, {
+  R.add('o_computer', 'computer', tower, {
     on: A.power(v => { pwr.material.emissiveIntensity = v ? 2 : 0; logged = false; scr.draw(v ? 'login' : 'off'); }),
     login: A.once('Log in', (o, eng) => { logged = true; scr.draw('desk'); }, { s: 'key', needs: o => o.st.on, needsMsg: 'off' }),
     backup: A.once('Back up your files', (o, eng) => { let p = 0; const go = () => { p += 0.1; scr.draw('backup', Math.min(1, p)); if (p < 1) setTimeout(go, 120); else setTimeout(() => scr.draw('desk'), 500); }; go(); }, { s: 'click', needs: o => o.st.on, needsMsg: 'off' }),
   }, { say: 'the computer' });
-  const kb = K.G(desk, -0.15, 0.76, 0.15);
-  K.RB(kb, 0.46, 0.02, 0.15, 0.006, K.m('#e7e9ec', { r: 0.4 }), 0, 0, 0);
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 13; j++) K.B(kb, 0.026, 0.008, 0.026, K.m('#fbfbfb', { r: 0.4 }), -0.198 + j * 0.033, 0.02, -0.05 + i * 0.033);
+  // keyboard, mouse pad, mouse
+  const mp = K.G(r, WS + 0.33, CT, BZ + 0.4, -0.05); K.RB(mp, 0.25, 0.004, 0.21, 0.02, K.m('#3d3f43', { r: 1 }), 0, 0, 0);
+  R.add('o_mousepad', 'mouse-pad', mp, {}, { say: 'the mouse pad' });
+  const kb = K.G(r, WS - 0.05, CT + 0.004, BZ + 0.41);
+  K.RB(kb, 0.42, 0.016, 0.13, 0.006, K.m('#d9dbde', { mt: 0.5, r: 0.35 }), 0, 0, 0);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 13; j++) K.B(kb, 0.024, 0.006, 0.024, K.m('#f5f5f6', { r: 0.4 }), -0.182 + j * 0.0303, 0.016, -0.045 + i * 0.03);
   K.merge(kb);
   R.add('o_keyboard', 'keyboard', kb, { type: A.once('Type on the keyboard', (o, eng) => {}, { s: 'key' }) }, { say: 'the keyboard' });
-  const mouse = K.G(desk, 0.22, 0.76, 0.18); K.S(mouse, 0.035, K.m('#f2f3f5', { r: 0.35 }), 0, 0.015, 0, 0.9, 0.5, 1.4);
+  const mouse = K.G(r, WS + 0.35, CT + 0.004, BZ + 0.41); K.S(mouse, 0.032, K.m('#f2f3f5', { r: 0.35 }), 0, 0.013, 0, 0.9, 0.45, 1.4);
   R.add('o_mouse', 'mouse', mouse, { click: A.once('Click the mouse', () => {}, { s: 'click' }) }, { say: 'the mouse' });
-  // laptop (left side of desk)
-  const lap = K.G(desk, -0.62, 0.76, 0.05, 0.35);
-  K.RB(lap, 0.34, 0.015, 0.23, 0.008, K.m('#b9bec5', { mt: 0.7, r: 0.3 }), 0, 0, 0);
-  const lid = K.G(lap, 0, 0.015, -0.115);
-  K.RB(lid, 0.34, 0.23, 0.01, 0.008, K.m('#b9bec5', { mt: 0.7, r: 0.3 }), 0, 0, 0);
-  const lapScr = K.P(lid, 0.31, 0.2, K.m('#2d3748', { e: '#4a6fa5', ei: 0.6 }), 0, 0.115, 0.006);
-  lid.rotation.x = -1.3;
-  R.add('o_laptop', 'laptop', lap, { open: { type: 'toggle', labels: ['Open', 'Close'], apply(v, o, eng, opts) { snd(eng, opts, 'click'); tw(eng, lid.rotation, { x: v ? -1.3 : 0.0 }, 600, opts); lapScr.material.emissiveIntensity = v ? 0.6 : 0; } } }, { say: 'the laptop' });
-  R.objects.find(o => o.id === 'o_laptop').st.open = true;
-  lid.rotation.x = 0; // closed until opened by state
-  R.startStates = { o_laptop: { open: true } };
-  // desk lamp
-  const dl = K.G(desk, 0.72, 0.76, -0.2);
-  K.C(dl, 0.08, 0.09, 0.02, black, 0, 0, 0);
-  const arm = K.G(dl, 0, 0.02, 0); K.C(arm, 0.01, 0.01, 0.38, black, 0, 0, 0); arm.rotation.z = 0.35;
-  const headG = K.G(dl, -0.13, 0.38, 0.0); const lampHeadM = K.m('#1e1f22', { r: 0.4 });
-  K.C(headG, 0.04, 0.09, 0.12, lampHeadM, 0, -0.06, 0, 16, false).rotation.z = 0.5;
-  const bulb = K.S(headG, 0.03, K.m('#fff6e0', { e: '#fff1c4', ei: 0 }), -0.03, -0.07, 0);
-  const dlL = new THREE.SpotLight('#fff1d0', 0, 3, 0.9, 0.5, 1.5); dlL.position.set(-0.13, 0.33, 0); dlL.target.position.set(-0.4, 0, 0.1); dl.add(dlL); dl.add(dlL.target);
-  R.add('o_lamp', 'desk-lamp', dl, { on: A.power(v => { dlL.intensity = v ? 6 : 0; bulb.material.emissiveIntensity = v ? 2 : 0; }) }, { say: 'the desk lamp' });
-  // small things on the desk
-  const pcup = K.G(desk, 0.42, 0.76, -0.22); K.C(pcup, 0.04, 0.04, 0.1, K.m('#e0a43b', { r: 0.5 }), 0, 0, 0);
-  const pen = K.G(pcup, 0.01, 0.04, 0, 0); K.C(pen, 0.006, 0.006, 0.15, K.m('#1f4ea8', { r: 0.3 }), 0, 0, 0); pen.rotation.z = 0.15;
-  const pencil = K.G(pcup, -0.015, 0.04, 0.01); K.C(pencil, 0.006, 0.006, 0.16, K.m('#f2c230', { r: 0.6 }), 0, 0, 0); K.C(pencil, 0.0, 0.006, 0.02, K.m('#e8c9a0'), 0, 0.16, 0); pencil.rotation.z = -0.18;
-  R.add('o_pen', 'pen', pen, {}, { say: 'the pen' }); R.add('o_pencil', 'pencil', pencil, {}, { say: 'the pencil' });
-  const nb = K.G(desk, 0.25, 0.76, -0.12, -0.2); K.B(nb, 0.17, 0.015, 0.23, K.m('#c0392b', { r: 0.6 }), 0, 0, 0); for (let i = 0; i < 8; i++) K.T(nb, 0.008, 0.002, steel, -0.085, 0.008, -0.1 + i * 0.028, Math.PI * 2, 0, Math.PI / 2);
-  K.merge(nb);
-  R.add('o_notebook', 'notebook', nb, {}, { say: 'the notebook' });
-  const phone = K.G(desk, 0.4, 0.76, 0.12, 0.3); K.RB(phone, 0.075, 0.01, 0.15, 0.01, K.m('#111216', { r: 0.2 }), 0, 0, 0);
-  const phScr = K.P(phone, 0.065, 0.135, K.m('#0d0f14', { e: '#5fa8ff', ei: 0 }), 0, 0.0105, 0, 0, -Math.PI / 2);
-  R.add('o_phone', 'phone', phone, { ring: A.once('Answer the phone', (o, eng) => { phScr.material.emissiveIntensity = 0.8; if (eng) { wiggle(eng, phone, 'y', 0.08, 6, 60); setTimeout(() => (phScr.material.emissiveIntensity = 0), 2500); } }, { s: 'ring' }) }, { say: 'the phone' });
-  const sci = K.G(desk, 0.05, 0.76, -0.3, 0.6);
-  K.T(sci, 0.022, 0.006, K.m('#e2483d', { r: 0.4 }), -0.05, 0.006, 0.02, Math.PI * 2, Math.PI / 2); K.T(sci, 0.022, 0.006, K.m('#e2483d', { r: 0.4 }), -0.05, 0.006, -0.025, Math.PI * 2, Math.PI / 2);
-  K.B(sci, 0.12, 0.004, 0.012, steel, 0.03, 0.003, 0.005).rotation.y = 0.12; K.B(sci, 0.12, 0.004, 0.012, steel, 0.03, 0.006, -0.005).rotation.y = -0.12;
-  K.merge(sci);
-  R.add('o_scissors', 'scissors', sci, {}, { say: 'the scissors' });
-  const stp = K.G(desk, -0.45, 0.76, -0.28, 0.2);
-  K.RB(stp, 0.05, 0.03, 0.16, 0.01, K.m('#2c2e33', { r: 0.4 }), 0, 0, 0);
-  const stTop = K.G(stp, 0, 0.03, 0.07); K.RB(stTop, 0.05, 0.03, 0.16, 0.01, K.m('#d23b3b', { r: 0.35 }), 0, 0, -0.07);
-  R.add('o_stapler', 'stapler', stp, { staple: A.once('Staple the pages', (o, eng) => { if (eng) { eng.tween(stTop.rotation, { x: 0.12 }, 90, () => eng.tween(stTop.rotation, { x: 0 }, 150)); } }, { s: 'staple' }) }, { say: 'the stapler' });
-  const hp = K.G(desk, -0.4, 0.76, 0.22, -0.4);
-  K.T(hp, 0.08, 0.012, K.m('#2f3542', { r: 0.4 }), 0, 0.02, 0, Math.PI, 0, 0).rotation.set(-Math.PI / 2, 0, 0);
-  K.C(hp, 0.035, 0.035, 0.025, K.m('#2f3542', { r: 0.4 }), -0.08, 0.0, 0); K.C(hp, 0.035, 0.035, 0.025, K.m('#2f3542', { r: 0.4 }), 0.08, 0.0, 0);
-  R.add('o_headphones', 'headphones', hp, { take: A.take(hp, new THREE.Vector3(-0.4, 1.4, 0.9), { labels: ['Put on your headphones', 'Take off your headphones'], full: true, hide: true }) }, { say: 'your headphones' });
-  // sticky notes on the monitor
-  const sn = K.G(mon, 0.42, 0.5, 0.02);
+  // webcam on top of the monitor
+  const wc = K.G(mon, 0, 0.545, 0.0);
+  K.RB(wc, 0.09, 0.032, 0.035, 0.012, black, 0, 0, 0); const wcLens = K.C(wc, 0.011, 0.011, 0.004, K.m('#0d1b2a', { r: 0.1, mt: 0.5 }), 0, 0, 0); wcLens.rotation.x = PI / 2; wcLens.position.set(0, 0.016, 0.019);
+  const wcLed = K.m('#111', { e: '#38d27a', ei: 0 }); K.S(wc, 0.003, wcLed, 0.028, 0.016, 0.018);
+  R.add('o_webcam', 'webcam', wc, { on: A.power(v => { wcLed.emissiveIntensity = v ? 2 : 0; }, { labels: ['Turn on the webcam', 'Turn off the webcam'], full: true }) }, { say: 'the webcam' });
+  // sticky notes on the side of the monitor
+  const sn = K.G(mon, 0.36, 0.48, 0.012);
   const stM = [K.m('#ffe066', { r: 0.9 }), K.m('#ff9ecd', { r: 0.9 }), K.m('#8ce99a', { r: 0.9 })];
   for (let i = 0; i < 3; i++) K.B(sn, 0.07, 0.07, 0.003, stM[i], 0, -i * 0.085, 0).rotation.z = (i - 1) * 0.08;
   const newNote = K.B(sn, 0.07, 0.07, 0.003, stM[0], 0.0, -0.26, 0); newNote.visible = false;
   R.add('o_sticky', 'sticky-notes', sn, { write: A.once('Write a sticky note', (o, eng) => { newNote.visible = true; if (eng) { newNote.scale.setScalar(0.01); eng.tween(newNote.scale, { x: 1, y: 1, z: 1 }, 400); } }, { s: 'sweep' }) }, { say: 'the sticky notes' });
-  // power strip + charger under the desk
-  const ps = K.G(r, 0.2, 0.0, -2.1); K.RB(ps, 0.36, 0.04, 0.07, 0.01, K.m('#f4f4f4', { r: 0.4 }), 0, 0, 0);
+  // flash drive in the front of the tower
+  const fd = K.G(tower, 0.0, 0.3, 0.211);
+  K.RB(fd, 0.022, 0.01, 0.05, 0.003, K.m('#e4572e', { r: 0.4 }), 0, 0, 0.025); K.B(fd, 0.014, 0.006, 0.014, steel, 0, 0.002, 0.0);
+  R.add('o_flashdrive', 'flash-drive', fd, { take: A.take(fd, V3(0.0, 0.45, 0.6), { labels: ['Unplug the flash drive', 'Plug in the flash drive'], full: true, s: 'click' }) }, { say: 'the flash drive' });
+  // outlet on the paneling under the counter, power strip and charger on the floor
+  R.outlet(1.0, 0.3, BZ + 0.021, 0, { id: 'o_outlet' });
+  const ps = K.G(r, 1.0, 0.0, BZ + 0.12); K.RB(ps, 0.36, 0.04, 0.07, 0.01, K.m('#f4f4f4', { r: 0.4 }), 0, 0, 0);
   const psLed = K.B(ps, 0.015, 0.005, 0.015, K.m('#222', { e: '#ff3b30', ei: 1.5 }), 0.16, 0.04, 0);
   for (let i = 0; i < 4; i++) K.B(ps, 0.04, 0.005, 0.03, K.m('#d8d8d8'), -0.12 + i * 0.07, 0.04, 0);
   K.merge(ps, [psLed]);
   R.add('o_strip', 'power-strip', ps, {}, { say: 'the power strip' });
-  const chg = K.G(r, 0.55, 0.0, -1.7); K.RB(chg, 0.06, 0.03, 0.05, 0.008, K.m('#fafafa', { r: 0.4 }), 0, 0, 0);
-  const cord = K.G(chg); for (let i = 0; i < 6; i++) K.C(cord, 0.005, 0.005, 0.08, K.m('#fafafa'), -0.05 - i * 0.05, 0.005, Math.sin(i) * 0.03).rotation.z = Math.PI / 2;
+  const chg = K.G(r, 1.4, 0.0, BZ + 0.55); K.RB(chg, 0.06, 0.03, 0.05, 0.008, K.m('#fafafa', { r: 0.4 }), 0, 0, 0);
+  const cord = K.G(chg); for (let i = 0; i < 6; i++) K.C(cord, 0.005, 0.005, 0.08, K.m('#fafafa'), -0.05 - i * 0.05, 0.005, Math.sin(i) * 0.03).rotation.z = PI / 2;
   K.merge(cord);
-  R.add('o_charger', 'charger', chg, { plug: A.take(chg, new THREE.Vector3(0.36, 0.04, -2.1), { labels: ['Plug in the charger', 'Unplug the charger'], full: true, s: 'click' }) }, { say: 'the charger' });
-  // wastebasket
-  const wb = K.G(r, 0.95, 0, -1.6); K.C(wb, 0.15, 0.12, 0.32, K.m('#4a4f57', { r: 0.6 }), 0, 0, 0, 20, true); K.C(wb, 0.12, 0.12, 0.005, K.m('#4a4f57'), 0, 0.002, 0);
-  for (let i = 0; i < 3; i++) K.S(wb, 0.04, K.m('#f3f3f3', { r: 1 }), (i - 1) * 0.04, 0.3, (i % 2) * 0.03);
-  K.merge(wb);
-  R.add('o_bin', 'wastebasket', wb, {}, { say: 'the wastebasket' });
-  // office chair
-  const oc = K.G(r, -0.1, 0, -0.95);
-  for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; K.B(oc, 0.04, 0.03, 0.3, black, Math.sin(a) * 0.15, 0.05, Math.cos(a) * 0.15).rotation.y = a; K.S(oc, 0.025, black, Math.sin(a) * 0.29, 0.025, Math.cos(a) * 0.29); }
-  K.C(oc, 0.03, 0.03, 0.38, steel, 0, 0.06, 0); K.merge(oc);
-  const seat = K.G(oc, 0, 0.44, 0);
-  K.RB(seat, 0.5, 0.08, 0.48, 0.04, K.m('#3a4a5c', { r: 0.9 }), 0, 0, 0); K.RB(seat, 0.48, 0.55, 0.07, 0.04, K.m('#3a4a5c', { r: 0.9 }), 0, 0.1, 0.24);
-  R.add('o_chair', 'chair', oc, { spin: A.once('Spin the chair', (o, eng) => { if (eng) eng.tween(seat.rotation, { y: seat.rotation.y + Math.PI * 2 }, 900); }, { s: 'whoosh' }) }, { say: 'the chair' });
-  // filing cabinet + printer (right of desk)
-  const fc = K.G(r, 1.75, 0, -1.95);
-  K.B(fc, 0.5, 1.0, 0.55, K.m('#8a96a3', { mt: 0.5, r: 0.4 }), 0, 0, 0);
-  const fcd = [];
-  for (let i = 0; i < 3; i++) { const g = K.G(fc, 0, 0.06 + i * 0.32, 0.28); K.B(g, 0.46, 0.28, 0.02, K.m('#9aa6b2', { mt: 0.5, r: 0.35 }), 0, 0, 0); K.B(g, 0.12, 0.02, 0.025, steel, 0, 0.2, 0.02); K.B(g, 0.1, 0.05, 0.005, K.m('#fff'), 0, 0.1, 0.012); K.B(g, 0.42, 0.24, 0.48, K.m('#8a96a3'), 0, 0.02, -0.25); for (let k = 0; k < 6; k++) K.B(g, 0.38, 0.2, 0.005, K.m(['#f6e7b4', '#cde4f6', '#f6d1cd'][k % 3]), 0, 0.03, -0.1 - k * 0.06); K.merge(g, [], { vc: true }); fcd.push(g); }
-  K.merge(fc, [], { vc: true });
-  R.add('o_filing', 'filing-cabinet', fc, { open: A.slide(fcd[1], 'z', 0.38) }, { say: 'the filing cabinet' });
-  const pr = K.G(fc, 0, 1.0, 0);
-  K.RB(pr, 0.46, 0.2, 0.38, 0.02, K.m('#eef0f2', { r: 0.4 }), 0, 0, 0); K.B(pr, 0.3, 0.02, 0.12, K.m('#d9dde1'), 0, 0.2, -0.08);
-  const paper = K.B(pr, 0.21, 0.004, 0.28, K.m('#ffffff', { r: 0.9 }), 0, 0.09, 0.05); paper.visible = false;
-  const outTray = K.B(pr, 0.3, 0.01, 0.12, K.m('#d9dde1'), 0, 0.08, 0.22);
-  R.add('o_printer', 'printer', pr, { print: A.once('Print out the report', (o, eng) => { paper.visible = true; paper.position.z = -0.05; if (eng) eng.tween(paper.position, { z: 0.25 }, 1200); else paper.position.z = 0.25; }, { s: 'print' }) }, { say: 'the printer' });
-  // whiteboard (left wall) and calendar (right wall)
-  const wbd = K.G(r, -2.28, 1.0, 0.2, Math.PI / 2);
-  K.B(wbd, 1.4, 0.9, 0.03, K.m('#c7ccd1', { mt: 0.6, r: 0.3 }), 0, 0, 0);
-  const wbt = K.canvasTex('wb', 256, 160, (g, w, h) => { g.fillStyle = '#fbfcfd'; g.fillRect(0, 0, w, h); g.strokeStyle = '#2b6cb0'; g.lineWidth = 3; g.font = 'bold 20px sans-serif'; g.fillStyle = '#2b6cb0'; g.fillText('To-do list', 16, 30); g.fillStyle = '#c0392b'; g.font = '16px sans-serif'; ['Report: Friday', 'Call the bank', 'Back up files'].forEach((s, i) => g.fillText('• ' + s, 20, 62 + i * 26)); g.strokeRect(180, 100, 50, 40); });
-  K.P(wbd, 1.32, 0.82, K.m('#ffffff', { map: wbt, r: 0.15 }), 0, 0.45, 0.016);
-  R.add('o_whiteboard', 'whiteboard', wbd, {}, { say: 'the whiteboard' });
-  const cal = K.G(r, 2.27, 1.55, 1.1, -Math.PI / 2);
-  const calt = K.canvasTex('cal', 160, 200, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = '#e4572e'; g.fillRect(0, 0, w, 40); g.fillStyle = '#fff'; g.font = 'bold 20px sans-serif'; g.fillText('DECEMBER', 22, 28); g.fillStyle = '#333'; g.font = '12px sans-serif'; for (let i = 0; i < 31; i++) g.fillText(String(i + 1), 10 + (i % 7) * 21, 62 + Math.floor(i / 7) * 26); g.strokeStyle = '#e4572e'; g.lineWidth = 2; g.beginPath(); g.arc(10 + 4 * 21 + 6, 62 + 2 * 26 - 4, 10, 0, 7); g.stroke(); });
-  K.B(cal, 0.42, 0.55, 0.01, K.m('#ffffff', { map: calt, r: 0.9 }), 0, 0, 0);
-  R.add('o_calendar', 'calendar', cal, {}, { say: 'the calendar' });
-  plant(K, r, 1.9, 0, 1.6, 1.6, '#f2f2f2');
-  // ---- more detail -------------------------------------------------------
-  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
-  R.outlet(0.32, 0.9, -2.185, 0, { id: 'o_outlet' }); // on the wall just above the desk, between the monitor and the pen cup
-  // webcam on the monitor
-  const wc = K.G(mon, 0, 0.64, 0.0);
-  K.RB(wc, 0.09, 0.035, 0.035, 0.012, black, 0, 0, 0); const wcLens = K.C(wc, 0.011, 0.011, 0.004, K.m('#0d1b2a', { r: 0.1, mt: 0.5 }), 0, 0, 0); wcLens.rotation.x = Math.PI / 2; wcLens.position.set(0, 0.0175, 0.019);
-  const wcLed = K.m('#111', { e: '#38d27a', ei: 0 }); K.S(wc, 0.003, wcLed, 0.028, 0.0175, 0.018);
-  R.add('o_webcam', 'webcam', wc, { on: A.power(v => { wcLed.emissiveIntensity = v ? 2 : 0; }, { labels: ['Turn on the webcam', 'Turn off the webcam'], full: true }) }, { say: 'the webcam' });
-  // mouse pad, calculator, highlighter, ruler, envelope, paper clips, tape on the desk (desk local: +z = front edge)
-  const mp = K.G(desk, 0.22, 0.762, 0.18); K.RB(mp, 0.22, 0.004, 0.18, 0.01, K.m('#355c7d', { r: 0.95 }), 0, 0, 0);
-  R.add('o_mousepad', 'mouse-pad', mp, {}, { say: 'the mouse pad' });
-  mouse.position.y = 0.766;
-  const calc = K.G(desk, 0.03, 0.76, 0.3, -0.1);
-  K.RB(calc, 0.09, 0.015, 0.14, 0.008, K.m('#3a3d44', { r: 0.5 }), 0, 0, 0); K.B(calc, 0.07, 0.003, 0.03, K.m('#b8c9a8', { r: 0.4 }), 0, 0.015, -0.045);
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) K.B(calc, 0.014, 0.004, 0.012, K.m(j === 3 ? '#e4572e' : '#d9dde1'), -0.027 + j * 0.018, 0.015, -0.01 + i * 0.019);
-  K.merge(calc, [], { vc: true });
-  R.add('o_calculator', 'calculator', calc, { add: A.once('Add up the numbers', (o, eng) => bob(eng, calc, 0.01, 2), { s: 'tick' }) }, { say: 'the calculator' });
-  const hl = K.G(desk, 0.18, 0.766, 0.33, 0.2); const hlc = K.C(hl, 0.009, 0.009, 0.12, K.m('#f7e733', { r: 0.4 }), 0, 0, 0); hlc.rotation.z = Math.PI / 2; hlc.position.set(0, 0.009, 0);
-  const hlCap = K.C(hl, 0.0095, 0.0095, 0.03, K.m('#2a2a2a', { r: 0.4 }), 0, 0, 0); hlCap.rotation.z = Math.PI / 2; hlCap.position.set(0.07, 0.009, 0);
-  R.add('o_highlighter', 'highlighter', hl, { take: A.take(hl, V3(0.18, 1.1, 0.8), { labels: ['Pick up the highlighter', 'Put the highlighter down'], full: true, rot: { x: 0, y: 0, z: 0.6 } }) }, { say: 'the highlighter' });
-  const rul = K.G(desk, -0.6, 0.76, 0.33, 0.05);
+  R.add('o_charger', 'charger', chg, { plug: A.take(chg, V3(1.16, 0.04, BZ + 0.12), { labels: ['Plug in the charger', 'Unplug the charger'], full: true, s: 'click' }) }, { say: 'the charger' });
+  // stationery on the counter
+  const stp = K.G(r, -0.12, CT, BZ + 0.3, -0.3);
+  K.RB(stp, 0.05, 0.03, 0.16, 0.01, K.m('#2c2e33', { r: 0.4 }), 0, 0, 0);
+  const stTop = K.G(stp, 0, 0.03, 0.07); K.RB(stTop, 0.05, 0.03, 0.16, 0.01, K.m('#d23b3b', { r: 0.35 }), 0, 0, -0.07);
+  R.add('o_stapler', 'stapler', stp, { staple: A.once('Staple the pages', (o, eng) => { if (eng) { eng.tween(stTop.rotation, { x: 0.12 }, 90, () => eng.tween(stTop.rotation, { x: 0 }, 150)); } }, { s: 'staple' }) }, { say: 'the stapler' });
+  const tp = K.G(r, 0.08, CT, BZ + 0.22, 0.2);
+  K.RB(tp, 0.12, 0.055, 0.05, 0.015, K.m('#2c2e33', { r: 0.4 }), 0, 0, 0); const roll = K.C(tp, 0.028, 0.028, 0.02, K.m('#d9f0ff', { o: 0.6, r: 0.1 }), 0, 0, 0); roll.rotation.x = PI / 2; roll.position.set(-0.01, 0.06, 0);
+  R.add('o_tape', 'tape', tp, { tear: A.once('Tear off some tape', (o, eng) => { if (eng) wiggle(eng, roll, 'z', 0.5, 2, 80); }, { s: 'zip' }) }, { say: 'the tape' });
+  const sci = K.G(r, 0.1, CT, BZ + 0.4, 0.9);
+  K.T(sci, 0.022, 0.006, K.m('#e2483d', { r: 0.4 }), -0.05, 0.006, 0.02, PI * 2, PI / 2); K.T(sci, 0.022, 0.006, K.m('#e2483d', { r: 0.4 }), -0.05, 0.006, -0.025, PI * 2, PI / 2);
+  K.B(sci, 0.12, 0.004, 0.012, steel, 0.03, 0.003, 0.005).rotation.y = 0.12; K.B(sci, 0.12, 0.004, 0.012, steel, 0.03, 0.006, -0.005).rotation.y = -0.12;
+  K.merge(sci);
+  R.add('o_scissors', 'scissors', sci, {}, { say: 'the scissors' });
+  const rul = K.G(r, -0.45, CT, BZ + 0.42, 0.08);
   const rulT = K.canvasTex('ruler', 256, 16, (g, w, h) => { g.fillStyle = '#f3d36a'; g.fillRect(0, 0, w, h); g.fillStyle = '#3a3a3a'; for (let i = 0; i <= 30; i++) g.fillRect(4 + i * 8.2, 0, 1, i % 5 ? 5 : 9); });
   K.B(rul, 0.3, 0.004, 0.03, K.m('#ffffff', { map: rulT, r: 0.6 }), 0, 0, 0);
   R.add('o_ruler', 'ruler', rul, { measure: A.once('Measure the paper', (o, eng) => bob(eng, rul, 0.02, 1), { s: 'tick' }) }, { say: 'the ruler' });
-  const env = K.G(desk, 0.56, 0.76, 0.3, 0.15);
-  K.B(env, 0.17, 0.004, 0.1, K.m('#f5ecd7', { r: 0.9 }), 0, 0, 0); const flapE = K.B(env, 0.12, 0.002, 0.07, K.m('#ebe0c6', { r: 0.9 }), 0, 0.004, -0.02); flapE.rotation.y = Math.PI / 4; flapE.scale.set(0.7, 1, 0.7);
+  const hl = K.G(r, -0.4, CT + 0.004, BZ + 0.3, -0.25); const hlc = K.C(hl, 0.009, 0.009, 0.12, K.m('#f7e733', { r: 0.4 }), 0, 0, 0); hlc.rotation.z = PI / 2; hlc.position.set(0, 0.009, 0);
+  const hlCap = K.C(hl, 0.0095, 0.0095, 0.03, K.m('#2a2a2a', { r: 0.4 }), 0, 0, 0); hlCap.rotation.z = PI / 2; hlCap.position.set(0.07, 0.009, 0);
+  R.add('o_highlighter', 'highlighter', hl, { take: A.take(hl, V3(-0.4, 1.15, BZ + 1.1), { labels: ['Pick up the highlighter', 'Put the highlighter down'], full: true, rot: { x: 0, y: 0, z: 0.6 } }) }, { say: 'the highlighter' });
+  const env = K.G(r, -0.75, CT, BZ + 0.32, 0.15);
+  K.B(env, 0.17, 0.004, 0.1, K.m('#f5ecd7', { r: 0.9 }), 0, 0, 0); const flapE = K.B(env, 0.12, 0.002, 0.07, K.m('#ebe0c6', { r: 0.9 }), 0, 0.004, -0.02); flapE.rotation.y = PI / 4; flapE.scale.set(0.7, 1, 0.7);
   K.B(env, 0.02, 0.002, 0.025, K.m('#e4572e'), 0.065, 0.005, -0.03);
   K.merge(env, [], { vc: true });
-  R.add('o_envelope', 'envelope', env, { take: A.take(env, V3(0.56, 1.1, 0.8), { labels: ['Open the envelope', 'Put the envelope down'], full: true, rot: { x: -1.0, y: 0, z: 0 } }) }, { say: 'the envelope' });
-  const pcl = K.G(desk, 0.66, 0.76, 0.1);
+  R.add('o_envelope', 'envelope', env, { take: A.take(env, V3(-0.75, 1.1, BZ + 1.1), { labels: ['Open the envelope', 'Put the envelope down'], full: true, rot: { x: -1.0, y: 0, z: 0 } }) }, { say: 'the envelope' });
+  const pcl = K.G(r, -0.55, CT, BZ + 0.22);
   K.C(pcl, 0.045, 0.04, 0.02, K.m('#9ad1d4', { r: 0.4 }), 0, 0, 0);
-  for (let i = 0; i < 6; i++) { const c = K.T(pcl, 0.012, 0.0015, steel, Math.cos(i) * 0.018, 0.022, Math.sin(i * 1.7) * 0.016, Math.PI * 2, Math.PI / 2, i * 0.6); c.scale.x = 0.5; }
+  for (let i = 0; i < 6; i++) { const c = K.T(pcl, 0.012, 0.0015, steel, Math.cos(i) * 0.018, 0.022, Math.sin(i * 1.7) * 0.016, PI * 2, PI / 2, i * 0.6); c.scale.x = 0.5; }
   K.merge(pcl, [], { vc: true });
   R.add('o_paperclips', 'paper-clip', pcl, {}, { say: 'the paper clips' });
-  const tp = K.G(desk, 0.6, 0.76, -0.03, -0.3);
-  K.RB(tp, 0.12, 0.055, 0.05, 0.015, K.m('#2c2e33', { r: 0.4 }), 0, 0, 0); const roll = K.C(tp, 0.028, 0.028, 0.02, K.m('#d9f0ff', { o: 0.6, r: 0.1 }), 0, 0, 0); roll.rotation.x = Math.PI / 2; roll.position.set(-0.01, 0.06, 0);
-  R.add('o_tape', 'tape', tp, { tear: A.once('Tear off some tape', (o, eng) => { if (eng) wiggle(eng, roll, 'z', 0.5, 2, 80); }, { s: 'zip' }) }, { say: 'the tape' });
-  // flash drive in the computer tower
-  const fd = K.G(tower, 0.0, 0.3, 0.226);
-  K.RB(fd, 0.022, 0.01, 0.05, 0.003, K.m('#e4572e', { r: 0.4 }), 0, 0, 0.025); K.B(fd, 0.014, 0.006, 0.014, steel, 0, 0.002, 0.0);
-  R.add('o_flashdrive', 'flash-drive', fd, { take: A.take(fd, V3(0.0, 0.45, 0.6), { labels: ['Unplug the flash drive', 'Plug in the flash drive'], full: true, s: 'click' }) }, { say: 'the flash drive' });
-  // bulletin board with thumbtacks (back wall, right of the monitor)
-  const bb = K.G(r, 0.45, 1.5, -2.19);
-  K.B(bb, 0.84, 0.58, 0.02, K.m('#9b7a54', { r: 0.6 }), 0, 0, 0); K.B(bb, 0.78, 0.52, 0.006, K.m('#c69c6d', { map: K.tex.noise('#c69c6d', [2, 2], 0.08), r: 1 }), 0, 0.03, 0.012);
-  const notes = [['#ffffff', -0.22, 0.38, 0.16, 0.2], ['#ffe066', 0.05, 0.4, 0.13, 0.13], ['#cde4f6', 0.24, 0.32, 0.16, 0.18], ['#ffd1dc', -0.08, 0.16, 0.14, 0.12], ['#e7f5d6', 0.18, 0.12, 0.12, 0.12]];
-  for (const [c, nx, ny, nw, nh] of notes) K.B(bb, nw, nh, 0.003, K.m(c, { r: 0.9 }), nx, ny - nh / 2, 0.016);
-  K.merge(bb, [], { vc: true });
-  R.add('o_bulletin', 'bulletin-board', bb, {}, { say: 'the bulletin board' });
-  const tks = K.G(bb, 0, 0, 0.02); const tkM = [K.m('#e4572e', { r: 0.3 }), K.m('#2b6cb0', { r: 0.3 }), K.m('#2ecc71', { r: 0.3 })];
-  notes.forEach(([, nx, ny], i) => { K.S(tks, 0.011, tkM[i % 3], nx, ny - 0.02, 0.004, 1, 1, 0.6); });
-  K.merge(tks, [], { vc: true });
-  R.add('o_thumbtack', 'thumbtack', tks, { pin: A.once('Pin up a note', (o, eng) => bob(eng, tks, 0.01, 1), { s: 'tick' }) }, { say: 'the thumbtacks' });
-  // wall shelf with binders, folders and a globe (back wall, left)
-  const shf = K.G(r, -0.65, 1.62, -2.08);
-  K.B(shf, 0.8, 0.025, 0.24, K.m('#f1ece4', { r: 0.5 }), 0, 0, 0);
-  for (const sx of [-0.32, 0.32]) K.B(shf, 0.02, 0.1, 0.16, K.m('#2c2e33', { r: 0.4 }), sx, -0.1, -0.03);
-  K.merge(shf);
-  R.add('o_shelf', 'shelf', shf, {}, { say: 'the shelf' });
-  const bnd = K.G(shf, -0.28, 0.025, 0); const bCol = ['#2b6cb0', '#e4572e', '#2ecc71'];
-  for (let i = 0; i < 3; i++) { K.RB(bnd, 0.06, 0.3, 0.22, 0.006, K.m(bCol[i], { r: 0.5 }), i * 0.065, 0, 0); K.B(bnd, 0.04, 0.07, 0.004, K.m('#ffffff'), i * 0.065, 0.17, 0.111); K.C(bnd, 0.01, 0.01, 0.004, K.m('#1d1d1f'), i * 0.065, 0.06, 0.112).rotation.x = Math.PI / 2; }
+
+  // ---------------------------------------------------------------- left wall: black base cabinet (black top), the filing drawers, the printer
+  const bs = K.G(r);
+  const B0 = BZ + 0.5, B1 = 1.0, BD = 0.45;   // the base runs from the counter to here, BD deep
+  K.B(bs, BD + 0.02, 0.03, B1 - B0, K.m('#151517', { r: 0.3, mt: 0.2 }), LX + (BD + 0.02) / 2, CT - 0.03, (B0 + B1) / 2);
+  const FZc = 0.2, FW = 0.5;
+  for (const [z0, z1] of [[B0, FZc - FW / 2], [FZc + FW / 2, B1]]) {
+    K.B(bs, BD, CT - 0.03, z1 - z0, blackM, LX + BD / 2, 0, (z0 + z1) / 2);
+    const n = Math.max(1, Math.round((z1 - z0) / 0.45));
+    for (let k = 1; k < n; k++) K.B(bs, 0.006, CT - 0.1, 0.004, K.m('#060606'), LX + BD + 0.001, 0.04, z0 + (k * (z1 - z0)) / n);
+  }
+  K.B(bs, BD, 0.06, FW, blackM, LX + BD / 2, 0, FZc);
+  K.merge(bs);
+  const fc = K.G(r, LX + BD / 2, 0, FZc, PI / 2);   // local +z = into the room
+  K.B(fc, FW, 0.02, BD, K.m('#111112'), 0, 0.06, 0); K.B(fc, FW, CT - 0.03, 0.02, K.m('#111112'), 0, 0, -BD / 2 + 0.01);
+  for (const sx of [-1, 1]) K.B(fc, 0.02, CT - 0.03, BD, blackM, sx * (FW / 2 - 0.01), 0, 0);
+  const fcd = [];
+  for (let i = 0; i < 3; i++) {
+    const g = K.G(fc, 0, 0.075 + i * 0.215, BD / 2 - 0.01);
+    K.B(g, FW - 0.045, 0.2, 0.02, blackM, 0, 0, 0); K.B(g, 0.16, 0.012, 0.02, tanWood, 0, 0.17, 0.014);
+    const trM = K.m('#2a2a2c', { r: 0.7 });
+    K.B(g, FW - 0.08, 0.01, 0.38, trM, 0, 0.01, -0.2); for (const sx of [-1, 1]) K.B(g, 0.01, 0.15, 0.38, trM, sx * (FW / 2 - 0.045), 0.01, -0.2); K.B(g, FW - 0.08, 0.15, 0.01, trM, 0, 0.01, -0.39);
+    for (let k = 0; k < 6; k++) K.B(g, FW - 0.12, 0.13, 0.005, K.m(['#f6e7b4', '#cde4f6', '#f6d1cd'][k % 3]), 0, 0.02, -0.06 - k * 0.05);
+    K.merge(g, [], { vc: true }); fcd.push(g);
+  }
+  K.merge(fc, [], { vc: true });
+  R.add('o_filing', 'filing-cabinet', fc, { open: A.slide(fcd[1], 'z', 0.34) }, { say: 'the filing cabinet' });
+  const pr = K.G(r, LX + 0.24, CT, -1.2, PI / 2);
+  K.RB(pr, 0.42, 0.18, 0.36, 0.02, K.m('#2a2b2e', { r: 0.4 }), 0, 0, 0); K.B(pr, 0.28, 0.02, 0.1, K.m('#3a3c40'), 0, 0.18, -0.08);
+  K.B(pr, 0.12, 0.004, 0.05, K.m('#55595f', { r: 0.2 }), 0.1, 0.18, 0.1);
+  const paper = K.B(pr, 0.21, 0.004, 0.28, K.m('#ffffff', { r: 0.9 }), 0, 0.09, 0.05); paper.visible = false;
+  K.B(pr, 0.3, 0.01, 0.12, K.m('#3a3c40'), 0, 0.08, 0.22);
+  R.add('o_printer', 'printer', pr, { print: A.once('Print out the report', (o, eng) => { paper.visible = true; paper.position.z = -0.05; if (eng) eng.tween(paper.position, { z: 0.25 }, 1200); else paper.position.z = 0.25; }, { s: 'print' }) }, { say: 'the printer' });
+  // a small purple plant and a book on the base
+  { const g = K.G(r, LX + 0.25, CT, -0.45); K.C(g, 0.08, 0.06, 0.1, K.m('#2a2a2a', { r: 0.6 }), 0, 0, 0); const pm = K.m('#5a3a5e', { r: 0.7 }), pm2 = K.m('#7b4f7a', { r: 0.7 }); for (let i = 0; i < 16; i++) { const a = i * 2.4, rr = 0.02 + (i % 4) * 0.02; const lf = K.S(g, 0.04, i % 2 ? pm : pm2, Math.cos(a) * rr, 0.12 + (i % 3) * 0.03, Math.sin(a) * rr, 1, 0.35, 0.7); lf.rotation.set(Math.sin(a) * 0.4, -a, 0); } K.merge(g); }
+  { const g = K.G(r, LX + 0.25, CT, 0.75, 0.2); K.B(g, 0.2, 0.03, 0.26, K.m('#6b4a32', { r: 0.6 }), 0, 0, 0); K.B(g, 0.12, 0.08, 0.04, K.m('#e9e2d2', { r: 0.6 }), 0, 0.03, 0); K.merge(g, [], { vc: true }); }
+
+  // ---------------------------------------------------------------- left wall: black-framed shelf unit, marble backs, walnut doors, LED strips
+  const sh = K.G(r, LX, 0, 0, PI / 2);   // local x runs toward the back wall (world -z), local +z into the room
+  const SXs = [-1.0, -0.12, 0.82, 1.7], SYs = [CT, 1.2, 1.62, 2.04, 2.42], SDP = 0.3;
+  const shut = { '1,2': 1, '2,0': 1, '3,2': 1 };   // walnut doors (row,col); the other cells are open
+  const marbleSh = K.m('#ffffff', { map: marbleTex, r: 0.3 });
+  for (let c = 0; c < 3; c++) for (let rw = 0; rw < 4; rw++) {
+    const x0 = SXs[c], x1 = SXs[c + 1], y0 = SYs[rw], y1 = SYs[rw + 1];
+    K.P(sh, x1 - x0, y1 - y0, marbleSh, (x0 + x1) / 2, (y0 + y1) / 2, 0.004);
+    if (shut[rw + ',' + c]) K.B(sh, x1 - x0 - 0.04, y1 - y0 - 0.035, 0.02, walnut, (x0 + x1) / 2, y0 + 0.017, SDP - 0.01);
+  }
+  for (const x of SXs) K.B(sh, 0.03, SYs[4] - CT + 0.04, SDP, blackM, x, CT, SDP / 2);
+  for (const y of SYs.slice(1)) K.B(sh, SXs[3] - SXs[0] + 0.03, 0.03, SDP, blackM, (SXs[0] + SXs[3]) / 2, y, SDP / 2);
+  K.merge(sh);
+  const shLed = K.G(sh);
+  for (const y of SYs.slice(1)) led(shLed, SXs[3] - SXs[0] - 0.04, 0.006, 0.012, (SXs[0] + SXs[3]) / 2, y - 0.007, SDP - 0.05);
+  K.merge(shLed);
+  // one glow card per row (the light from the strip above, on the marble backs)
+  const shGlowT = glowTex('o-shelfglow', down(4.5, 0.02));
+  for (let rw = 0; rw < 4; rw++) glow(sh, SXs[3] - SXs[0] - 0.03, SYs[rw + 1] - SYs[rw] - 0.03, shGlowT, '#ffdcaa', 1.15, (SXs[0] + SXs[3]) / 2, (SYs[rw] + SYs[rw + 1]) / 2 - 0.015, 0.008);
+  R.add('o_shelf', 'shelf', sh, {}, { say: 'the shelf' });
+  // binders (bottom, front), folders (second row, front), the globe (top, front); books, a wooden box, black sculptures, vases
+  const C0 = -0.56, C1 = 0.35, C2 = 1.26;   // middles of the three columns
+  const bnd = K.G(sh, C0 - 0.2, CT + 0.03, 0.15, 0); const bCol = ['#2b6cb0', '#e4572e', '#2ecc71'];
+  for (let i = 0; i < 3; i++) { K.RB(bnd, 0.06, 0.3, 0.22, 0.006, K.m(bCol[i], { r: 0.5 }), i * 0.065, 0, 0); K.B(bnd, 0.04, 0.07, 0.004, K.m('#ffffff'), i * 0.065, 0.17, 0.111); K.C(bnd, 0.01, 0.01, 0.004, K.m('#1d1d1f'), i * 0.065, 0.06, 0.112).rotation.x = PI / 2; }
   K.merge(bnd, [], { vc: true });
-  R.add('o_binder', 'binder', bnd, { take: A.take(bnd, V3(-0.15, -0.35, 0.8), { labels: ['Take down a binder', 'Put the binder back'], full: true }) }, { say: 'the binders' });
-  const fld = K.G(shf, 0.03, 0.025, 0.0, 0.1);
+  R.add('o_binder', 'binder', bnd, { take: A.take(bnd, V3(C0 - 0.2, 1.15, 0.95), { labels: ['Take down a binder', 'Put the binder back'], full: true }) }, { say: 'the binders' });
+  const fld = K.G(sh, C0 - 0.1, 1.215, 0.15, 0.1);
   for (let i = 0; i < 3; i++) K.B(fld, 0.24, 0.012, 0.17, K.m(['#f2c14e', '#9b59b6', '#e67e22'][i], { r: 0.6 }), 0, i * 0.013, 0).rotation.y = (i - 1) * 0.08;
   K.B(fld, 0.22, 0.004, 0.16, K.m('#ffffff', { r: 0.9 }), 0.006, 0.04, 0.003);
   K.merge(fld, [], { vc: true });
-  R.add('o_folder', 'folder', fld, { take: A.take(fld, V3(0.03, -0.35, 0.8), { labels: ['Take a folder', 'Put the folder back'], full: true, rot: { x: -1.0, y: 0, z: 0 } }) }, { say: 'the folders' });
-  const glb = K.G(shf, 0.26, 0.025, 0.0);
-  K.C(glb, 0.05, 0.06, 0.015, K.m('#3a2416', { r: 0.5 }), 0, 0, 0); K.C(glb, 0.006, 0.006, 0.06, K.m('#c9a76b', { mt: 0.8 }), 0, 0.015, 0);
-  const globeT = K.canvasTex('globe', 128, 64, (g, w, h) => { g.fillStyle = '#3a86c8'; g.fillRect(0, 0, w, h); g.fillStyle = '#6fb36a'; for (const [x, y, rx, ry] of [[22, 22, 14, 10], [30, 42, 8, 12], [62, 20, 12, 8], [66, 40, 9, 11], [96, 24, 18, 10], [106, 46, 8, 5]]) { g.beginPath(); g.ellipse(x, y, rx, ry, 0.3, 0, Math.PI * 2); g.fill(); } });
+  R.add('o_folder', 'folder', fld, { take: A.take(fld, V3(C0 - 0.1, 1.1, 0.95), { labels: ['Take a folder', 'Put the folder back'], full: true, rot: { x: -1.0, y: 0, z: 0 } }) }, { say: 'the folders' });
+  const glb = K.G(sh, C0 - 0.15, 2.055, 0.15);
+  K.C(glb, 0.05, 0.06, 0.015, K.m('#1c1c1c', { r: 0.5 }), 0, 0, 0); K.C(glb, 0.006, 0.006, 0.06, K.m('#c9a76b', { mt: 0.8 }), 0, 0.015, 0);
+  const globeT = K.canvasTex('globe', 128, 64, (g, w, h) => { g.fillStyle = '#3a86c8'; g.fillRect(0, 0, w, h); g.fillStyle = '#6fb36a'; for (const [x, y, rx, ry] of [[22, 22, 14, 10], [30, 42, 8, 12], [62, 20, 12, 8], [66, 40, 9, 11], [96, 24, 18, 10], [106, 46, 8, 5]]) { g.beginPath(); g.ellipse(x, y, rx, ry, 0.3, 0, PI * 2); g.fill(); } });
   const ball = K.S(glb, 0.085, K.m('#ffffff', { map: globeT, r: 0.5 }), 0, 0.165, 0, 1, 1, 1, 24); ball.rotation.z = 0.4;
-  K.T(glb, 0.095, 0.004, K.m('#c9a76b', { mt: 0.8 }), 0, 0.165, 0, Math.PI, 0, Math.PI / 2).rotation.set(0, Math.PI / 2, 0.4);
+  K.T(glb, 0.095, 0.004, K.m('#c9a76b', { mt: 0.8 }), 0, 0.165, 0, PI, 0, PI / 2).rotation.set(0, PI / 2, 0.4);
   K.merge(glb, [ball], { vc: true });
   let spinG = 0;
   R.add('o_globe', 'globe', glb, { spin: A.once('Spin the globe', () => { spinG = 2.5; }, { s: 'whoosh' }) }, { say: 'the globe' });
   R.tick(dt => { if (spinG > 0) { spinG -= dt; ball.rotation.y += dt * spinG * 6; } });
-  // clipboard and diploma on the left wall
-  const cb = K.G(r, -2.28, 1.25, 1.35, Math.PI / 2);
+  const deco = K.G(sh);
+  books(K, deco, C1, CT + 0.03, 0.14, 12, 0.55, 0, ['#2b2b2b', '#e8e2d6', '#8a7b6a', '#c9bfae', '#3d3d3d']);
+  K.B(deco, 0.06, 0.3, 0.22, K.m('#c8a77a', { r: 0.6 }), C2 - 0.3, CT + 0.03, 0.12); K.B(deco, 0.06, 0.3, 0.22, K.m('#2c2c2c', { r: 0.6 }), C2 - 0.23, CT + 0.03, 0.12);
+  K.B(deco, 0.24, 0.24, 0.04, K.m('#202020', { r: 0.5 }), C0 + 0.2, 1.23, 0.06); K.B(deco, 0.16, 0.06, 0.18, K.m('#c39a63', { r: 0.6 }), C0 + 0.2, 1.23, 0.18);
+  K.B(deco, 0.3, 0.12, 0.2, K.m('#d8c7a8', { r: 0.6 }), C1, 1.23, 0.14);
+  for (const [x, hh, s] of [[C1 - 0.15, 0.2, 1], [C1 - 0.02, 0.15, 0.8], [C1 + 0.12, 0.12, 0.9]]) { K.C(deco, 0.02 * s, 0.03 * s, hh, K.m('#151515', { r: 0.3 }), x, 1.65, 0.15); K.S(deco, 0.035 * s, K.m('#151515', { r: 0.3 }), x, 1.65 + hh, 0.15); }
+  K.B(deco, 0.26, 0.04, 0.18, K.m('#e2733a', { r: 0.6 }), C2, 1.65, 0.14); K.B(deco, 0.24, 0.03, 0.17, K.m('#f0ece4', { r: 0.6 }), C2, 1.69, 0.14);
+  for (const [x, s] of [[C1 - 0.12, 1], [C1 + 0.12, 0.75]]) { K.S(deco, 0.09 * s, K.m('#bdbab4', { r: 0.6 }), x, 2.04 + 0.1 * s, 0.15, 1, 1.1, 1); K.C(deco, 0.03 * s, 0.05 * s, 0.1 * s, K.m('#bdbab4', { r: 0.6 }), x, 2.04 + 0.18 * s, 0.15); }
+  K.merge(deco, [], { vc: true });
+  // geometric wallpaper above the shelves, the whole wall
+  K.P(r, D, H - SYs[4], K.m('#ffffff', { map: geoTex, r: 0.9 }), LX + 0.003, (H + SYs[4]) / 2, 0, PI / 2);
+  // pothos trailing down from a planter on top of the shelves, at the front end
+  { const g = K.G(r, LX + 0.17, SYs[4] + 0.03, 0.82); K.C(g, 0.11, 0.09, 0.15, K.m('#2a2a2a', { r: 0.6 }), 0, 0, 0);
+    const pl = [K.m('#3c7a34', { r: 0.6 }), K.m('#5c9c42', { r: 0.6 }), K.m('#7fb24f', { r: 0.6 })], stemM = K.m('#4f7a3a', { r: 0.7 });
+    for (let v = 0; v < 9; v++) { const a = -1.2 + v * 0.42, len = 7 + (v * 5) % 9; let x = Math.cos(a) * 0.08, z = Math.sin(a) * 0.12, y = 0.12;
+      for (let i = 0; i < len; i++) { x += 0.025 + rnd() * 0.02; z += Math.sin(a) * 0.03 + (rnd() - 0.5) * 0.04; y -= 0.075 + rnd() * 0.03;
+        const px = x, py = y, pz = z;
+        const lf = K.S(g, 0.038 + rnd() * 0.014, pl[(i + v) % 3], x + 0.02, y, z, 1, 0.16, 0.8); lf.rotation.set(0.3 + rnd() * 0.5, rnd() * 6.3, 0.9 + rnd() * 0.4);
+        if (i) { const st = K.C(g, 0.003, 0.003, 0.1, stemM, 0, 0, 0, 5); st.position.set(px, py, pz); st.rotation.set((rnd() - 0.5) * 0.4, 0, 0.35); } } }
+    K.merge(g); }
+
+  // ---------------------------------------------------------------- the marble desk in the middle, its drawer in the pedestal (on the chair side)
+  const DZc = -0.35;
+  const desk = K.G(r, -0.2, 0, DZc);
+  K.B(desk, 2.2, 0.065, 1.0, marble, 0, 0.695, 0);   // top surface at 0.76, where the things on the desk sit
+  const PX = 0.45, PW = 0.95, PD = 0.5;
+  K.B(desk, PW, 0.56, PD, marble, PX, 0, 0);
+  for (const sx of [-1, 1]) K.B(desk, 0.2, 0.14, PD, marble, PX + sx * (PW / 2 - 0.1), 0.56, 0);
+  K.B(desk, PW - 0.4, 0.14, 0.02, marble, PX, 0.56, PD / 2 - 0.01);
+  K.B(desk, PW - 0.4, 0.004, PD - 0.02, K.m('#2a2a2a'), PX, 0.559, 0);
+  K.merge(desk);
+  const dDraw = K.G(desk, PX, 0.565, -PD / 2);   // the drawer front, on the chair side; it slides out toward the chair
+  K.B(dDraw, PW - 0.405, 0.13, 0.02, marble, 0, 0, -0.01); K.B(dDraw, 0.12, 0.01, 0.02, tanWood, 0, 0.1, -0.028);
+  { const trM = K.m('#ece7df'); K.B(dDraw, PW - 0.44, 0.01, 0.4, trM, 0, 0.01, 0.2); for (const sx of [-1, 1]) K.B(dDraw, 0.01, 0.1, 0.4, trM, sx * (PW - 0.44) / 2, 0.01, 0.2); K.B(dDraw, PW - 0.44, 0.1, 0.01, trM, 0, 0.01, 0.395); }
+  K.merge(dDraw, [], { vc: true, rm: true });
+  const eraser = K.G(dDraw, 0.05, 0.02, 0.09, 0.3); K.RB(eraser, 0.08, 0.03, 0.04, 0.007, K.m('#f39ab1', { r: 0.8 }), 0, 0, 0);
+  R.add('o_desk', 'desk', desk, { open: A.slide(dDraw, 'z', -0.3) }, { say: 'the desk' });
+  byId('o_desk').acts.open.labels = ['Open the desk drawer', 'Close the desk drawer'];
+  byId('o_desk').acts.open.full = true;
+  R.add('o_eraser', 'eraser', eraser, {}, { say: 'the eraser' });
+  // laptop (facing the chair)
+  const lap = K.G(desk, 0.0, 0.76, -0.12, PI);
+  K.RB(lap, 0.34, 0.015, 0.23, 0.008, K.m('#dfe1e4', { mt: 0.6, r: 0.3 }), 0, 0, 0);
+  const lid = K.G(lap, 0, 0.015, -0.115);
+  K.RB(lid, 0.34, 0.23, 0.01, 0.008, K.m('#dfe1e4', { mt: 0.6, r: 0.3 }), 0, 0, 0);
+  const lapScr = K.P(lid, 0.31, 0.2, K.m('#2d3748', { e: '#4a6fa5', ei: 0.6 }), 0, 0.115, 0.006);
+  // open: the lid stands, leaning back a little; closed: it lies flat on the base, the screen face down
+  R.add('o_laptop', 'laptop', lap, { open: { type: 'toggle', labels: ['Open', 'Close'], apply(v, o, eng, opts) { snd(eng, opts, 'click'); tw(eng, lid.rotation, { x: v ? -0.3 : PI / 2 }, 600, opts); lapScr.material.emissiveIntensity = v ? 0.6 : 0; } } }, { say: 'the laptop' });
+  byId('o_laptop').st.open = true;
+  lid.rotation.x = PI / 2; lapScr.material.emissiveIntensity = 0; // closed until opened by state
+  R.startStates = { o_laptop: { open: true } };
+  // black LED desk lamp
+  const dl = K.G(r, WS - 0.6, CT, BZ + 0.25, PI / 2);
+  K.C(dl, 0.07, 0.075, 0.015, black, 0, 0, 0, 24);
+  const arm = K.G(dl, 0, 0.015, 0); K.C(arm, 0.011, 0.011, 0.44, black, 0, 0, 0); arm.rotation.z = 0.28;
+  const headG = K.G(dl, -0.12, 0.42, 0.0); const lampHeadM = K.m('#1e1f22', { r: 0.4 });
+  K.RB(headG, 0.3, 0.018, 0.05, 0.008, lampHeadM, -0.12, -0.009, 0);
+  const bulb = K.B(headG, 0.26, 0.003, 0.03, K.m('#fff6e0', { e: '#fff1c4', ei: 0 }), -0.12, -0.011, 0);
+  const dlL = new THREE.SpotLight('#fff1d0', 0, 3, 0.9, 0.5, 1.5); dlL.position.set(-0.24, 0.4, 0); dlL.target.position.set(-0.45, 0, 0.1); dl.add(dlL); dl.add(dlL.target);
+  R.add('o_lamp', 'desk-lamp', dl, { on: A.power(v => { dlL.intensity = v ? 6 : 0; bulb.material.emissiveIntensity = v ? 2 : 0; }) }, { say: 'the desk lamp' });
+  // pen cup, notebook, phone, headphones, calculator
+  const pcup = K.G(desk, 0.62, 0.76, -0.32); K.C(pcup, 0.04, 0.04, 0.1, K.m('#1c1c1c', { r: 0.4 }), 0, 0, 0);
+  const pen = K.G(pcup, 0.01, 0.04, 0, 0); K.C(pen, 0.006, 0.006, 0.15, K.m('#1f4ea8', { r: 0.3 }), 0, 0, 0); pen.rotation.z = 0.15;
+  const pencil = K.G(pcup, -0.015, 0.04, 0.01); K.C(pencil, 0.006, 0.006, 0.16, K.m('#f2c230', { r: 0.6 }), 0, 0, 0); K.C(pencil, 0.0, 0.006, 0.02, K.m('#e8c9a0'), 0, 0.16, 0); pencil.rotation.z = -0.18;
+  R.add('o_pen', 'pen', pen, {}, { say: 'the pen' }); R.add('o_pencil', 'pencil', pencil, {}, { say: 'the pencil' });
+  const nb = K.G(desk, 0.42, 0.76, -0.1, 0.15); K.B(nb, 0.17, 0.015, 0.23, K.m('#c0392b', { r: 0.6 }), 0, 0, 0); for (let i = 0; i < 8; i++) K.T(nb, 0.008, 0.002, steel, -0.085, 0.008, -0.1 + i * 0.028, PI * 2, 0, PI / 2);
+  K.merge(nb);
+  R.add('o_notebook', 'notebook', nb, {}, { say: 'the notebook' });
+  const phone = K.G(desk, -0.55, 0.76, -0.2, -0.3); K.RB(phone, 0.075, 0.01, 0.15, 0.01, K.m('#111216', { r: 0.2 }), 0, 0, 0);
+  const phScr = K.P(phone, 0.065, 0.135, K.m('#0d0f14', { e: '#5fa8ff', ei: 0 }), 0, 0.0105, 0, 0, -PI / 2);
+  R.add('o_phone', 'phone', phone, { ring: A.once('Answer the phone', (o, eng) => { phScr.material.emissiveIntensity = 0.8; if (eng) { wiggle(eng, phone, 'y', 0.08, 6, 60); setTimeout(() => (phScr.material.emissiveIntensity = 0), 2500); } }, { s: 'ring' }) }, { say: 'the phone' });
+  const hp = K.G(r, 1.95, CT, BZ + 0.3, -0.3);   // standing on the counter, the band up
+  const hpM = K.m('#2f3542', { r: 0.4 });
+  K.T(hp, 0.085, 0.01, hpM, 0, 0.04, 0, PI, 0, 0);
+  for (const sx of [-1, 1]) { const cup = K.C(hp, 0.04, 0.04, 0.03, hpM, 0, 0, 0); cup.rotation.z = PI / 2; cup.position.set(sx * 0.07, 0.04, 0); }
+  K.merge(hp);
+  R.add('o_headphones', 'headphones', hp, { take: A.take(hp, V3(1.7, 1.4, 0.2), { labels: ['Put on your headphones', 'Take off your headphones'], full: true, hide: true }) }, { say: 'your headphones' });
+  const calc = K.G(r, 1.7, CT, BZ + 0.36, 0.2);
+  K.RB(calc, 0.09, 0.015, 0.14, 0.008, K.m('#3a3d44', { r: 0.5 }), 0, 0, 0); K.B(calc, 0.07, 0.003, 0.03, K.m('#b8c9a8', { r: 0.4 }), 0, 0.015, -0.045);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) K.B(calc, 0.014, 0.004, 0.012, K.m(j === 3 ? '#e4572e' : '#d9dde1'), -0.027 + j * 0.018, 0.015, -0.01 + i * 0.019);
+  K.merge(calc, [], { vc: true });
+  R.add('o_calculator', 'calculator', calc, { add: A.once('Add up the numbers', (o, eng) => bob(eng, calc, 0.01, 2), { s: 'tick' }) }, { say: 'the calculator' });
+  // black metal wastebasket by the desk
+  const wb = K.G(r, 1.3, 0, -0.1); K.C(wb, 0.14, 0.12, 0.32, K.m('#1c1c1e', { r: 0.45, mt: 0.4 }), 0, 0, 0, 24, true); K.C(wb, 0.12, 0.12, 0.005, K.m('#1c1c1e'), 0, 0.002, 0);
+  for (let i = 0; i < 3; i++) K.S(wb, 0.04, K.m('#f3f3f3', { r: 1 }), (i - 1) * 0.04, 0.3, (i % 2) * 0.03);
+  K.merge(wb);
+  R.add('o_bin', 'wastebasket', wb, {}, { say: 'the wastebasket' });
+
+  // ---------------------------------------------------------------- chairs: the white high-back desk chair (spins), two grey guest chairs, a white one at the counter
+  const starBase = (g, m, cast = true) => {
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * PI * 2; const lg = K.B(g, 0.045, 0.035, 0.3, m, Math.sin(a) * 0.15, 0.06, Math.cos(a) * 0.15); lg.rotation.y = a; K.S(g, 0.028, black, Math.sin(a) * 0.29, 0.028, Math.cos(a) * 0.29); }
+    K.C(g, 0.03, 0.03, 0.36, steel, 0, 0.07, 0);
+  };
+  const oc = K.G(r, -0.25, 0, DZc - 0.88);   // faces the desk (+z)
+  starBase(oc, tanWood); K.merge(oc);
+  const seat = K.G(oc, 0, 0.44, 0);
+  K.RB(seat, 0.5, 0.08, 0.48, 0.035, whiteFab, 0, 0, 0.03);
+  // slim high back, slightly narrower at the top, leaning back; the tan leather headrest on top of it
+  const bk = K.G(seat, 0, 0.1, -0.22); bk.rotation.x = -0.14;
+  K.RB(bk, 0.46, 0.34, 0.055, 0.025, whiteFab, 0, 0, 0); K.RB(bk, 0.43, 0.24, 0.055, 0.025, whiteFab, 0, 0.32, -0.004);
+  K.RB(bk, 0.4, 0.17, 0.06, 0.03, tanLeather, 0, 0.55, -0.006);
+  K.B(bk, 0.06, 0.3, 0.03, K.m('#d9d5ce', { r: 0.6 }), 0, 0.02, -0.04);
+  for (const sx of [-1, 1]) { K.B(seat, 0.025, 0.2, 0.025, black, sx * 0.25, 0.04, -0.02); const ar = K.RB(seat, 0.055, 0.028, 0.34, 0.012, tanWood, sx * 0.27, 0.22, 0.05); ar.rotation.x = 0.06; }
+  flatten(seat); K.merge(seat);
+  R.add('o_chair', 'chair', oc, { spin: A.once('Spin the chair', (o, eng) => { if (eng) eng.tween(seat.rotation, { y: seat.rotation.y + PI * 2 }, 900); }, { s: 'whoosh' }) }, { say: 'the chair' });
+  const guest = (x, z, ry) => {
+    const g = K.G(r, x, 0, z, ry);
+    starBase(g, tanWood);
+    K.RB(g, 0.5, 0.1, 0.48, 0.05, greyFab, 0, 0.43, 0.02);
+    const bk = K.RB(g, 0.5, 0.36, 0.08, 0.05, greyFab, 0, 0.5, -0.22); bk.rotation.x = -0.18;
+    for (const sx of [-1, 1]) { K.RB(g, 0.08, 0.26, 0.4, 0.04, greyFab, sx * 0.25, 0.47, -0.02); const ar = K.RB(g, 0.06, 0.035, 0.34, 0.015, tanWood, sx * 0.27, 0.74, 0.02); ar.rotation.x = 0.06; }
+    flatten(g); K.merge(g);
+  };
+  guest(-0.75, DZc + 0.98, PI + 0.12); guest(0.35, DZc + 0.98, PI - 0.12);
+  { const g = K.G(r, WS + 0.1, 0, BZ + 0.95, PI); starBase(g, K.m('#d0ccc4', { mt: 0.6, r: 0.3 }));
+    K.RB(g, 0.48, 0.09, 0.46, 0.045, whiteFab, 0, 0.44, 0.02); const bk = K.RB(g, 0.46, 0.5, 0.08, 0.04, whiteFab, 0, 0.56, -0.23); bk.rotation.x = -0.1;
+    flatten(g); K.merge(g); }
+
+  // ---------------------------------------------------------------- right wall: glass whiteboard, calendar, standing fan
+  const wbd = K.G(r, RX - 0.015, 1.0, 0.05, -PI / 2);
+  K.B(wbd, 1.4, 0.9, 0.02, K.m('#f7f7f5', { r: 0.08 }), 0, 0, 0);
+  const wbt = K.canvasTex('wb', 256, 160, (g, w, h) => { g.fillStyle = '#fbfcfd'; g.fillRect(0, 0, w, h); g.strokeStyle = '#2b6cb0'; g.lineWidth = 3; g.font = 'bold 20px sans-serif'; g.fillStyle = '#2b6cb0'; g.fillText('To-do list', 16, 30); g.fillStyle = '#c0392b'; g.font = '16px sans-serif'; ['Report: Friday', 'Call the bank', 'Back up files'].forEach((s, i) => g.fillText('• ' + s, 20, 62 + i * 26)); g.strokeRect(180, 100, 50, 40); });
+  K.P(wbd, 1.34, 0.84, K.m('#ffffff', { map: wbt, r: 0.1 }), 0, 0.45, 0.0105);
+  K.B(wbd, 0.5, 0.025, 0.05, K.m('#1c1c1e', { r: 0.5 }), 0, -0.03, 0.03);
+  for (const [c, x] of [['#2b6cb0', -0.12], ['#c0392b', -0.04], ['#1c1c1e', 0.04]]) { const mk = K.C(wbd, 0.008, 0.008, 0.11, K.m(c, { r: 0.4 }), x, -0.005, 0.035); mk.rotation.z = PI / 2; }
+  K.merge(wbd);
+  R.add('o_whiteboard', 'whiteboard', wbd, {}, { say: 'the whiteboard' });
+  const cal = K.G(r, RX - 0.01, 1.5, 1.35, -PI / 2);
+  const calt = K.canvasTex('cal', 160, 200, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = '#e4572e'; g.fillRect(0, 0, w, 40); g.fillStyle = '#fff'; g.font = 'bold 20px sans-serif'; g.fillText('DECEMBER', 22, 28); g.fillStyle = '#333'; g.font = '12px sans-serif'; for (let i = 0; i < 31; i++) g.fillText(String(i + 1), 10 + (i % 7) * 21, 62 + Math.floor(i / 7) * 26); g.strokeStyle = '#e4572e'; g.lineWidth = 2; g.beginPath(); g.arc(10 + 4 * 21 + 6, 62 + 2 * 26 - 4, 10, 0, 7); g.stroke(); });
+  K.B(cal, 0.42, 0.55, 0.01, K.m('#ffffff', { map: calt, r: 0.9 }), 0, 0, 0);
+  R.add('o_calendar', 'calendar', cal, {}, { say: 'the calendar' });
+  const fn = K.G(r, 1.75, 0, 1.55, -2.3);
+  const fanM = K.m('#f4f4f1', { r: 0.4 }), fanD = K.m('#1c1c1e', { r: 0.45 });
+  K.C(fn, 0.16, 0.18, 0.03, fanD, 0, 0, 0); K.C(fn, 0.015, 0.015, 0.95, fanM, 0, 0.03, 0);
+  K.C(fn, 0.06, 0.06, 0.1, fanM, 0, 0.98, -0.06).rotation.x = PI / 2;
+  const cage = K.G(fn, 0, 1.04, 0.0);
+  K.T(cage, 0.19, 0.006, K.m('#d9dde1', { mt: 0.5 }), 0, 0, 0.03, PI * 2, 0, 0); K.T(cage, 0.19, 0.006, K.m('#d9dde1', { mt: 0.5 }), 0, 0, -0.03, PI * 2, 0, 0);
+  for (let i = 0; i < 6; i++) { const sp_ = K.B(cage, 0.004, 0.38, 0.004, K.m('#d9dde1', { mt: 0.5 }), 0, -0.19, 0.032); sp_.rotation.z = i * PI / 6; sp_.position.set(0, 0, 0.032); }
+  K.merge(cage);
+  const fBl = K.G(fn, 0, 1.04, 0.0); for (let i = 0; i < 3; i++) { const b = K.B(fBl, 0.07, 0.15, 0.008, K.m('#cfd5da', { o: 0.85, r: 0.3 }), 0, 0, 0); b.position.set(Math.sin(i * 2.094) * 0.08, Math.cos(i * 2.094) * 0.08, 0); b.rotation.z = -i * 2.094; }
+  K.merge(fn, [], { vc: true });
+  const fanO = R.add('o_fan', 'fan', fn, { on: A.power(() => {}, { loop: 'fan' }) }, { say: 'the fan' });
+  R.tick(dt => { fanO.spd = (fanO.spd || 0) + ((fanO.st.on ? 14 : 0) - (fanO.spd || 0)) * Math.min(1, dt * 1.5); fBl.rotation.z += fanO.spd * dt; });
+
+  // ---------------------------------------------------------------- left wall (front part): diploma and clipboard; front wall: bulletin board with thumbtacks
+  const dip = K.G(r, LX + 0.02, 1.45, 1.75, PI / 2);
+  const dipT = K.canvasTex('diploma', 160, 120, (g, w, h) => { g.fillStyle = '#fbf6e9'; g.fillRect(0, 0, w, h); g.strokeStyle = '#b08d57'; g.lineWidth = 4; g.strokeRect(8, 8, w - 16, h - 16); g.fillStyle = '#2c3e50'; g.font = 'italic bold 18px serif'; g.textAlign = 'center'; g.fillText('Diploma', w / 2, 40); g.font = '10px serif'; g.fillText('awarded to', w / 2, 58); g.fillStyle = '#8a96a3'; g.fillRect(40, 70, 80, 2); g.fillStyle = '#c0392b'; g.beginPath(); g.arc(w - 34, h - 30, 11, 0, PI * 2); g.fill(); });
+  K.B(dip, 0.5, 0.38, 0.025, K.m('#1c1c1c', { r: 0.4 }), 0, 0, 0); K.P(dip, 0.44, 0.32, K.m('#ffffff', { map: dipT, r: 0.8 }), 0, 0.19, 0.0135);
+  R.add('o_diploma', 'diploma', dip, {}, { say: 'the diploma' });
+  const cb = K.G(r, RX - 0.02, 1.3, 1.9, -PI / 2);
   K.RB(cb, 0.24, 0.33, 0.012, 0.01, K.m('#a77a52', { r: 0.6 }), 0, 0, 0); K.B(cb, 0.2, 0.26, 0.003, K.m('#ffffff', { r: 0.9 }), 0, 0.02, 0.008);
   for (let i = 0; i < 6; i++) K.B(cb, 0.14 - (i % 3) * 0.02, 0.006, 0.002, K.m('#8a96a3'), -0.01, 0.2 - i * 0.03, 0.01);
   K.RB(cb, 0.1, 0.04, 0.02, 0.006, steel, 0, 0.3, 0.01);
   K.merge(cb, [], { vc: true });
   R.add('o_clipboard', 'clipboard', cb, {}, { say: 'the clipboard' });
-  const dip = K.G(r, -2.28, 1.45, -1.25, Math.PI / 2);
-  const dipT = K.canvasTex('diploma', 160, 120, (g, w, h) => { g.fillStyle = '#fbf6e9'; g.fillRect(0, 0, w, h); g.strokeStyle = '#b08d57'; g.lineWidth = 4; g.strokeRect(8, 8, w - 16, h - 16); g.fillStyle = '#2c3e50'; g.font = 'italic bold 18px serif'; g.textAlign = 'center'; g.fillText('Diploma', w / 2, 40); g.font = '10px serif'; g.fillText('awarded to', w / 2, 58); g.fillStyle = '#8a96a3'; g.fillRect(40, 70, 80, 2); g.fillStyle = '#c0392b'; g.beginPath(); g.arc(w - 34, h - 30, 11, 0, Math.PI * 2); g.fill(); });
-  K.B(dip, 0.5, 0.38, 0.025, K.m('#2c2a28', { r: 0.4 }), 0, 0, 0); K.P(dip, 0.44, 0.32, K.m('#ffffff', { map: dipT, r: 0.8 }), 0, 0.19, 0.0135);
-  R.add('o_diploma', 'diploma', dip, {}, { say: 'the diploma' });
-  // standing fan by the window
-  const fn = K.G(r, 1.65, 0, 0.55, -Math.PI / 2 - 0.5);
-  K.C(fn, 0.16, 0.18, 0.03, K.m('#f4f4f1', { r: 0.4 }), 0, 0, 0); K.C(fn, 0.015, 0.015, 0.95, K.m('#f4f4f1', { r: 0.4 }), 0, 0.03, 0);
-  K.C(fn, 0.06, 0.06, 0.1, K.m('#f4f4f1', { r: 0.4 }), 0, 0.98, -0.06).rotation.x = Math.PI / 2;
-  const cage = K.G(fn, 0, 1.04, 0.0);
-  K.T(cage, 0.19, 0.006, K.m('#d9dde1', { mt: 0.5 }), 0, 0, 0.03, Math.PI * 2, 0, 0); K.T(cage, 0.19, 0.006, K.m('#d9dde1', { mt: 0.5 }), 0, 0, -0.03, Math.PI * 2, 0, 0);
-  for (let i = 0; i < 6; i++) { const sp_ = K.B(cage, 0.004, 0.38, 0.004, K.m('#d9dde1', { mt: 0.5 }), 0, -0.19, 0.032); sp_.rotation.z = i * Math.PI / 6; sp_.position.set(0, 0, 0.032); }
-  K.merge(cage);
-  const fBl = K.G(fn, 0, 1.04, 0.0); for (let i = 0; i < 3; i++) { const bl = K.B(fBl, 0.07, 0.15, 0.008, K.m('#7fb3e0', { o: 0.85, r: 0.3 }), 0, 0, 0); bl.position.set(Math.sin(i * 2.094) * 0.08, Math.cos(i * 2.094) * 0.08, 0); bl.rotation.z = -i * 2.094; }
-  K.merge(fn, [], { vc: true });
-  const fanO = R.add('o_fan', 'fan', fn, { on: A.power(() => {}, { loop: 'fan' }) }, { say: 'the fan' });
-  R.tick(dt => { fanO.spd = (fanO.spd || 0) + ((fanO.st.on ? 14 : 0) - (fanO.spd || 0)) * Math.min(1, dt * 1.5); fBl.rotation.z += fanO.spd * dt; });
+  const bb = K.G(r, -1.2, 1.3, FZ - 0.015, PI);
+  K.B(bb, 0.9, 0.62, 0.025, K.m('#1c1c1c', { r: 0.5 }), 0, 0, 0); K.B(bb, 0.84, 0.56, 0.006, K.m('#c69c6d', { map: K.tex.noise('#c69c6d', [2, 2], 0.08), r: 1 }), 0, 0.03, 0.013);
+  const notes = [['#ffffff', -0.22, 0.4, 0.16, 0.2], ['#ffe066', 0.05, 0.42, 0.13, 0.13], ['#cde4f6', 0.26, 0.34, 0.16, 0.18], ['#ffd1dc', -0.08, 0.18, 0.14, 0.12], ['#e7f5d6', 0.2, 0.14, 0.12, 0.12]];
+  for (const [c, nx, ny, nw, nh] of notes) K.B(bb, nw, nh, 0.003, K.m(c, { r: 0.9 }), nx, ny - nh / 2, 0.017);
+  K.merge(bb, [], { vc: true });
+  R.add('o_bulletin', 'bulletin-board', bb, {}, { say: 'the bulletin board' });
+  const tks = K.G(bb, 0, 0, 0.021); const tkM = [K.m('#e4572e', { r: 0.3 }), K.m('#2b6cb0', { r: 0.3 }), K.m('#2ecc71', { r: 0.3 })];
+  notes.forEach(([, nx, ny], i) => { K.S(tks, 0.011, tkM[i % 3], nx, ny - 0.02, 0.004, 1, 1, 0.6); });
+  K.merge(tks, [], { vc: true });
+  R.add('o_thumbtack', 'thumbtack', tks, { pin: A.once('Pin up a note', (o, eng) => bob(eng, tks, 0.01, 1), { s: 'tick' }) }, { say: 'the thumbtacks' });
+  R.lightSwitch(1.42, 1.15, FZ - 0.006, PI);
+
+  // ---------------------------------------------------------------- ceiling: square double spotlights, a round speaker, a dome camera, the linear LED pendant over the desk (the light)
+  const lightsG = K.G(r);
+  const lensM = K.m('#fff4e0', { basic: true, tm: false }).clone();
+  for (const [x, z, ry] of [[-1.2, -1.45, 0], [1.3, -1.45, 0], [-1.2, 0.9, 0], [1.3, 0.9, 0], [0.05, 1.75, 0], [-1.75, -0.4, PI / 2]]) {
+    const sp = K.G(lightsG, x, H, z, ry);
+    K.B(sp, 0.2, 0.008, 0.11, K.m('#141414', { r: 0.5 }), 0, -0.008, 0);
+    for (const s of [-1, 1]) { const l = new THREE.Mesh(new THREE.CircleGeometry(0.03, 20), lensM); l.rotation.x = PI / 2; l.position.set(s * 0.048, -0.0095, 0); sp.add(l); }
+  }
+  const pend = K.G(lightsG, -0.2, 0, DZc);
+  const PY = 1.86, PL = 1.3;
+  const barLedM = K.m('#fff4e0', { basic: true, tm: false }).clone();
+  for (const s of [-1, 1]) {
+    K.B(pend, PL, 0.035, 0.035, black, 0, PY, s * 0.08);
+    const lb = new THREE.Mesh(new THREE.BoxGeometry(PL - 0.02, 0.004, 0.022), barLedM); lb.position.set(0, PY - 0.002, s * 0.08); pend.add(lb);
+    for (const e of [-1, 1]) K.C(pend, 0.0025, 0.0025, H - PY - 0.035, K.m('#bfbfbf'), e * (PL / 2 - 0.08), PY + 0.035, s * 0.08);
+  }
+  for (const e of [-1, 1]) K.B(pend, 0.02, 0.02, 0.18, black, e * (PL / 2 - 0.02), PY + 0.008, 0);
+  K.merge(lightsG, [pend]);
+  const spk = K.G(r, 0.8, H, 0.25); K.C(spk, 0.1, 0.1, 0.008, K.m('#eeedea', { r: 0.6 }), 0, -0.008, 0, 28); K.T(spk, 0.1, 0.004, K.m('#e2e0dc'), 0, -0.006, 0, PI * 2, PI / 2, 0); K.merge(spk);
+  const cam = K.G(r, LX + 0.35, H, BZ + 0.6); K.C(cam, 0.05, 0.05, 0.015, K.m('#f4f4f2', { r: 0.4 }), 0, -0.015, 0); K.S(cam, 0.04, K.m('#1a1a1a', { r: 0.1, mt: 0.3 }), 0, -0.02, 0, 1, 0.8, 1); K.merge(cam);
+  const deskGlow = glow(r, 1.9, 1.1, glowTex('o-deskglow', (u, v) => Math.exp(-((u - 0.5) ** 2) * 7 - ((v - 0.5) ** 2) * 14) * 0.6), '#fff0dc', 0.5, -0.2, 0.765, DZc, -PI / 2);
+  const mainL = new THREE.PointLight('#fff0dc', 0, 8, 1.5); mainL.position.set(0, H - 0.4, 0.2); r.add(mainL);
+  const pendL = new THREE.PointLight('#fff2e2', 0, 4, 1.6); pendL.position.set(-0.2, PY - 0.25, DZc); r.add(pendL);
+  const hemi = R.hemi, hemiBase = hemi.intensity;
+  R.add('o_light', 'ceiling-light', lightsG, { on: A.power(v => {
+    mainL.intensity = v ? 5 : 0; pendL.intensity = v ? 3 : 0; deskGlow.visible = coveGlow.visible = v; hemi.intensity = hemiBase * (v ? 1.25 : 1);
+    if (v) { lensM.color.setRGB(2.6, 2.3, 1.9); barLedM.color.setRGB(2.4, 2.3, 2.1); } else { lensM.color.set('#55524d'); barLedM.color.set('#6b6965'); }
+    const sw = byId('o_switch'); if (sw) { sw.st.on = v; sw.flip && sw.flip(v); }
+  }) }, { say: 'the light', labelY: H - 0.35, whole: pend });
   R.cfg.p = 'o';
-  R.ceilingLight(0, 0, { i: 12 });
-  R.lightSwitch(-0.55, 1.15, 2.14);
+  R.startStates.o_light = { on: true };
 }
 
 // ================================================================ LAUNDRY
