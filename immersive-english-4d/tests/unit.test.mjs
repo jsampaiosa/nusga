@@ -11,8 +11,8 @@ import { describe, describeForms, thisIs } from '../js/phrases.js';
 const vocab = JSON.parse(readFileSync(new URL('../data/vocab.json', import.meta.url)));
 const DAY = 864e5;
 
-test('vocabulary: 959 words, 13 places, 4 levels, complete fields', () => {
-  assert.equal(vocab.length, 959);
+test('vocabulary: 985 words, 13 places, 4 levels, complete fields', () => {
+  assert.equal(vocab.length, 985);
   const rooms = new Set(vocab.map(w => w.room));
   assert.deepEqual([...rooms].sort(), ROOMS.map(r => r.id).sort());
   for (const lv of [1, 2, 3, 4]) assert.ok(vocab.some(w => w.lv === lv), 'level ' + lv);
@@ -33,7 +33,7 @@ test('every room has 50+ tappable objects and every object has a word with a mat
   for (const r of ROOMS) {
     const list = objects[r.id] || [];
     assert.ok(list.length >= 50, `${r.id}: ${list.length} objects`);
-    for (const [oid, wid] of list) { assert.ok(byId[wid], `${oid} -> ${wid} has no vocab entry`); allObj.add(oid); }
+    for (const [oid, wid] of list) { assert.ok(byId[wid], `${oid} -> ${wid} has no vocab entry`); assert.ok(!allObj.has(oid), `${oid} is used by two objects`); allObj.add(oid); }
   }
   for (const w of vocab) if (w.obj) assert.ok(allObj.has(w.obj), `${w.id}: home object ${w.obj} not in any room`);
   // big surfaces never get a picture exercise
@@ -298,14 +298,14 @@ test('"Já sei": the typed check from Portuguese', () => {
 test('related forms (item 2): not a right answer, explained, one more try', () => {
   const W = id => vocab.find(w => w.id === id);
   const bread = W('bread'), lamp = W('floor-lamp'), fan = W('ceiling-fan'), fridge = W('refrigerator');
-  // the data: 140 related forms and 89 British ones, never also accepted, each with a kind and a meaning
+  // the data: 145 related forms and 90 British ones, never also accepted, each with a kind and a meaning
   let n = 0, nb = 0;
   for (const w of vocab) for (const [f, k, g] of w.rel || []) {
     n++; if (k === 'b') nb++;
     assert.ok(['g', 'o', 'b'].includes(k) && g, `${w.id} ${f}`);
     assert.ok(!w.alt.some(a => a.toLowerCase() === f.toLowerCase()), `${w.id}: ${f} is both accepted and related`);
   }
-  assert.equal(n, 230); assert.equal(nb, 89);
+  assert.equal(n, 235); assert.equal(nb, 90);
   // American English: a British form is explained and counts as almost at most in a sentence
   assert.equal(sc.checkWord('tap', W('faucet'), vocab).related?.kind, 'b');
   assert.equal(sc.checkWord('trousers', W('pants'), vocab).related?.kind, 'b');

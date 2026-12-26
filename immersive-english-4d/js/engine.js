@@ -150,7 +150,8 @@ export class Engine {
     scene.updateMatrixWorld(true);
     this.footprints = [];
     for (const o of room.objects) {
-      if (o.aim || o.labelAt) continue;
+      if (o.aim || o.labelAt || o.nofoot) continue;   // nofoot: decor named later, kept out so the stand spots stay as they were
+      if (o.foot) { for (const [x0, z0, x1, z1] of o.foot) this.footprints.push(new THREE.Box3(new THREE.Vector3(x0 - 0.22, 0, z0 - 0.22), new THREE.Vector3(x1 + 0.22, 2, z1 + 0.22))); continue; }   // foot: the floor it really takes (a hedge around the yard is one object)
       const bx = new THREE.Box3().setFromObject(o.g);
       if (bx.isEmpty() || bx.max.y < 0.2 || bx.min.y > 1.9) continue;
       this.footprints.push(bx.expandByVector(new THREE.Vector3(0.22, 0, 0.22)));
@@ -319,7 +320,7 @@ export class Engine {
     // soap, seen from the shower), but only to a spot from which it really shows
     let spot = null;
     if (walk && (dist > want + 0.8 || dist < (o.dist ? want * 0.7 : 0.5))) spot = this.standSpot(id, center, want, false, box);
-    else if (walk && !this.inSight(id, c, box)) spot = this.standSpot(id, center, want, true, box);
+    else if (walk && !this.inSight(id, c, box, undefined, o.mid)) spot = this.standSpot(id, center, want, true, box);
     if (spot) {
       const to = this.walkTo(spot.x, spot.z, ms);
       // turn while walking, aiming from where the walk ends
@@ -331,9 +332,10 @@ export class Engine {
   // with nothing (an appliance, a cabinet door, a wall) between the eyes and the object.
   // Can the eyes at `from` see the thing? Its middle can sit inside furniture (a drawer's box runs deep into the
   // nightstand), so the middles of its six faces are tried too.
-  inSight(id, from, box, vis = this.pickables.filter(m => isVisible(m))) {
+  // mid: only the middle counts (a hanging chair whose cable alone shows round a column is not in sight)
+  inSight(id, from, box, vis = this.pickables.filter(m => isVisible(m)), mid = false) {
     const c = box.getCenter(new THREE.Vector3()), h = box.getSize(new THREE.Vector3()).multiplyScalar(0.42);
-    const pts = [c, ...[[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(([x, y, z]) => new THREE.Vector3(c.x + x * h.x, c.y + y * h.y, c.z + z * h.z))];
+    const pts = mid ? [c] : [c, ...[[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(([x, y, z]) => new THREE.Vector3(c.x + x * h.x, c.y + y * h.y, c.z + z * h.z))];
     const dir = new THREE.Vector3();
     for (const p of pts) {
       dir.subVectors(p, from); const len = dir.length(); if (len < 1e-3) return true; dir.normalize();
@@ -361,7 +363,7 @@ export class Engine {
     const vis = this.pickables.filter(m => isVisible(m));
     const ray = this.ray, from = new THREE.Vector3(), dir = new THREE.Vector3();
     const clear = () => {
-      if (box) return this.inSight(id, from, box, vis);
+      if (box) return this.inSight(id, from, box, vis, o?.mid);
       dir.subVectors(center, from); const len = dir.length(); dir.normalize();
       ray.set(from, dir); ray.far = len;
       const hit = ray.intersectObjects(vis, false).find(h => !isGlass(h.object));

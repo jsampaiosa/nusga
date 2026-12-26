@@ -716,6 +716,7 @@ function bedroom(K, R) {
     glow(r, 0.36, H, glowTex('slat', (u, v) => Math.exp(-Math.abs(u - 0.5) * 9) * Math.min(1, v * 5, (1 - v) * 5)), '#ffb35c', 1.1, ex, H / 2, BZ + 0.004);
   }
   K.merge(slats);
+  R.add('b_slats', 'wood-slat-wall', slats, {}, { say: 'the wood slat wall', nofoot: true });
   { const x0 = -RW + 0.02, x1 = 1.79, w = x1 - x0, cx = (x0 + x1) / 2;   // from the left wall to the closet
     led(r, w, 0.012, 0.008, cx, 1.535, BZ + 0.05);
     K.B(r, w, 0.018, 0.05, K.m('#d9c8b0', { r: 0.6 }), cx, 1.545, BZ + 0.025);
@@ -875,6 +876,7 @@ function bedroom(K, R) {
   K.RB(bench, 1.36, 0.09, 0.44, 0.04, tuftM, 0, 0.35, 0);
   K.B(bench, 0.44, 0.02, 0.47, knitM, 0.42, 0.425, 0); K.B(bench, 0.44, 0.26, 0.02, knitM, 0.42, 0.17, 0.235);
   K.merge(bench);
+  R.add('b_bench', 'bench', bench, {}, { say: 'the bench', nofoot: true });
   const car = K.G(r, 0.2, 0.033, 0.5, 0.4); const carM = K.m('#e0463a', { r: 0.35 }), tyreM = K.m('#222', { r: 0.8 });
   K.RB(car, 0.2, 0.055, 0.09, 0.02, carM, 0, 0.018, 0); K.RB(car, 0.1, 0.045, 0.08, 0.015, carM, -0.015, 0.07, 0);
   K.B(car, 0.08, 0.03, 0.082, K.m('#bfe3ff', { r: 0.1 }), -0.015, 0.078, 0);
@@ -1125,6 +1127,7 @@ function bedroom(K, R) {
     }
   }
   flatten(palm); K.merge(palm, [], { vc: true });
+  R.add('b_palm', 'plant', palm, {}, { say: 'the plant', nofoot: true });
 
   // ---------------------------------------------------------------- by the door: hooks with a hoodie and a cap; backpack and sneakers
   const hk = K.G(r, 0.9, 1.62, 2.47, PI);
@@ -1363,6 +1366,7 @@ function kitchen(K, R) {
   for (let i = 0; i < 5; i++) K.B(base, 0.004, 0.78, 0.012, seamM, -0.45 + i * 0.6, 0.11, FZ + 0.006);
   K.B(base, 0.012, 0.6, 0.004, seamM, RF - 0.006, 0.11, -1.32);
   K.merge(base);
+  R.add('k_drawers', 'drawer', base, {}, { say: 'the drawers', nofoot: true });   // the base run is all drawers (three rows of pulls)
   // the worktop: one piece on the back run; on the right run it is open where the sink basin sits
   const counterTop = K.G(r);
   K.B(counterTop, 3.66, 0.04, 0.64, topBack, 0.78, TOP, BZ + 0.32);
@@ -1374,8 +1378,10 @@ function kitchen(K, R) {
   // large grey tiles between the worktop and the upper cabinets
   const UY = 1.55, UH = 0.9, UD = 0.36;
   const splash = K.m('#ffffff', { map: K.tex.tiles('#e2e0db', '#cbc8c2', 2, [3, 1]), r: 0.3 }), splashR = K.m('#ffffff', { map: K.tex.tiles('#e2e0db', '#cbc8c2', 2, [1, 1]), r: 0.3 });
-  K.B(r, 3.65, UY - CT, 0.012, splash, 0.775, CT, BZ + 0.006);
-  K.B(r, 0.012, UY - CT, 0.73, splashR, RX - 0.006, CT, -2.135);
+  const bsp = K.G(r);
+  K.B(bsp, 3.65, UY - CT, 0.012, splash, 0.775, CT, BZ + 0.006);
+  K.B(bsp, 0.012, UY - CT, 0.73, splashR, RX - 0.006, CT, -2.135);
+  R.add('k_backsplash', 'backsplash', bsp, {}, { say: 'the backsplash', nofoot: true });
 
   // ---------------------------------------------------------------- upper cabinets
   // white fronts without handles; the three that open have a black pull, two of them are lit glass cabinets
@@ -1384,8 +1390,9 @@ function kitchen(K, R) {
   fixedUp(-1.05, -0.75); fixedUp(0.33, 0.93); fixedUp(0.93, 1.55); fixedUp(2.05, RX);
   K.B(up, UD, UH, 0.39, whiteM, RX - UD / 2, UY, -1.945);                                 // corner column on the right wall
   K.B(up, 0.006, UH - 0.03, 0.004, K.m('#c9c7c2'), 0.93, UY + 0.015, BZ + UD + 0.002);
-  K.B(up, 0.62, 0.06, 0.42, applM, 0.63, UY - 0.06, BZ + 0.21);                         // slim cooker hood
-  led(up, 0.5, 0.004, 0.02, 0.63, UY - 0.064, BZ + 0.38);
+  const khood = K.G(r); K.B(khood, 0.62, 0.06, 0.42, applM, 0.63, UY - 0.06, BZ + 0.21);   // slim range hood
+  led(khood, 0.5, 0.004, 0.02, 0.63, UY - 0.064, BZ + 0.38); K.merge(khood);
+  R.add('k_hood', 'range-hood', khood, {}, { say: 'the range hood', nofoot: true });
   led(up, 3.55, 0.008, 0.025, 0.8, UY - 0.01, BZ + UD - 0.04);                           // LED strip under the cabinets
   K.merge(up);
   const cabinet = (id, x0, x1, glass) => {
@@ -1697,11 +1704,12 @@ function kitchen(K, R) {
   const lid = K.G(tc, 0, 0.56, -0.17); K.C(lid, 0.175, 0.175, 0.03, K.m('#b5bbc1', { mt: 0.85, r: 0.3 }), 0, 0, 0.17);
   R.add('k_trash', 'trash-can', tc, { open: A.hinge(lid, 'x', -1.2, { s: 'click', sc: 'doorClose' }),
     out: A.once('Take out the trash', (o, eng) => bob(eng, tc, 0.05, 1, 200), { s: 'whoosh' }) }, { say: 'the trash can' });
-  plant(K, r, -2.35, 0, 2.0, 1.4);
+  R.add('k_plant', 'plant', plant(K, r, -2.35, 0, 2.0, 1.4), {}, { say: 'the plant', nofoot: true });
   // a linear pendant over the table and a lit cove around the ceiling
   const pd = K.G(r, -0.9, 2.05, 1.0); K.B(pd, 1.1, 0.04, 0.06, blackM, 0, 0, 0);
   for (const s of [-1, 1]) K.B(pd, 0.005, 0.61, 0.005, blackM, s * 0.45, 0.04, 0);
   led(pd, 1.04, 0.006, 0.04, 0, -0.004, 0); K.merge(pd);
+  R.add('k_pendant', 'pendant-light', pd, {}, { say: 'the pendant light', nofoot: true });
   const cove = K.G(r), coveM = K.m('#f4f2ee', { r: 0.9 });
   for (const [w, d, x, z] of [[5.2, 0.3, 0, -2.35], [5.2, 0.3, 0, 2.35], [0.3, 4.4, -2.45, 0], [0.3, 4.4, 2.45, 0]]) K.B(cove, w, 0.1, d, coveM, x, 2.6, z);
   for (const [w, d, x, z] of [[4.6, 0.015, 0, -2.2], [4.6, 0.015, 0, 2.2], [0.015, 4.4, -2.3, 0], [0.015, 4.4, 2.3, 0]]) led(cove, w, 0.008, d, x, 2.595, z);
@@ -2634,10 +2642,13 @@ function living(K, R) {
   const STZ = TZ - 0.32 - 0.5, RISE = 0.18, RUN = 0.27;
   for (let i = 0; i < 15; i++) K.B(st, RUN + 0.03, 0.055, 1.0, stoneStep, 0.76 - i * RUN, (i + 1) * RISE - 0.055, STZ);
   const slope = Math.atan2(RISE, RUN);
-  const gl = K.B(st, 1.25, 0.95, 0.012, glassM, 0.38, 0, TZ - 0.33); gl.rotation.z = -slope; gl.position.y = 0.42 + 0.02;
+  const railG = K.G(r);
+  const gl = K.B(railG, 1.25, 0.95, 0.012, glassM, 0.38, 0, TZ - 0.33); gl.rotation.z = -slope; gl.position.y = 0.42 + 0.02;
   gl.castShadow = false;
   K.B(st, 0.03, 0.9, 1.0, stoneStep, 0.91, 0, STZ);
-  K.merge(st, [gl]);
+  K.merge(st);
+  R.add('l_stairs', 'stairs', st, {}, { say: 'the stairs', nofoot: true });
+  R.add('l_railing', 'railing', railG, {}, { say: 'the railing', nofoot: true });
   // zebra blinds on the back window (rolled up = open)
   const zebraTex = K.canvasTex('l-zebra', 64, 256, (g, w, h) => { for (let y = 0; y < h; y += 32) { g.fillStyle = '#f3f1ec'; g.fillRect(0, y, w, 18); g.fillStyle = 'rgba(240,238,232,0.55)'; g.fillRect(0, y + 18, w, 14); } }, [1, 4]);
   const bl = K.G(r, 0.05, 0, BZ + 0.09);
@@ -2674,23 +2685,27 @@ function living(K, R) {
   const dn = K.G(r, DX, 0, DZ);
   K.B(dn, 1.9, 0.02, 0.95, K.m('#cfe3e6', { o: 0.35, r: 0.04 }), 0, 0.74, 0);
   for (const [a, b] of [[-0.8, -0.35], [0.8, -0.35], [-0.8, 0.35], [0.8, 0.35]]) K.B(dn, 0.03, 0.74, 0.03, steelM, a, 0, b);
-  const tulipM = K.m('#f7f7f5', { r: 0.25 });
+  const tulipM = K.m('#f7f7f5', { r: 0.25 }), dch = K.G(r, DX, 0, DZ);
   for (const [cx, cz, ry] of [[-0.55, 0.68, PI], [0.55, 0.68, PI], [-0.55, -0.68, 0], [0.55, -0.68, 0], [-1.2, 0, PI / 2], [1.2, 0, -PI / 2]]) {
-    const c = K.G(dn, cx, 0, cz, ry);
+    const c = K.G(dch, cx, 0, cz, ry);
     K.C(c, 0.2, 0.22, 0.012, tulipM, 0, 0, 0); K.C(c, 0.025, 0.04, 0.42, tulipM, 0, 0, 0);
     const cup = new THREE.Mesh(new THREE.SphereGeometry(0.26, 24, 12, 0, PI * 2, PI * 0.45, PI * 0.42), tulipM); cup.position.set(0, 0.62, 0.02); cup.rotation.x = 0.62; cup.scale.set(1, 1.15, 0.95); c.add(cup);
     K.C(c, 0.22, 0.22, 0.05, K.m('#efe9de', { r: 0.9 }), 0, 0.43, 0);
     flatten(c);
   }
-  flatten(dn); K.merge(dn);
+  flatten(dn); K.merge(dn); flatten(dch); K.merge(dch);
   const pl = plant(K, dn, 0, 0.76, 0, 0.75, '#f4f4f2');
   R.add('l_plant', 'plant', pl, {}, { say: 'the plant' });
+  R.add('l_dtable', 'table', dn, {}, { say: 'the table', nofoot: true });
+  R.add('l_dchairs', 'chair', dch, {}, { say: 'the chairs', nofoot: true });
+  const lst = K.G(r);
   for (const sx of [2.3, 2.85]) {
-    const s = K.G(r, sx, 0, BZ + 1.02);
+    const s = K.G(lst, sx, 0, BZ + 1.02);
     K.C(s, 0.17, 0.2, 0.02, blackM, 0, 0, 0); K.C(s, 0.02, 0.02, 0.62, steelM, 0, 0, 0);
     K.C(s, 0.2, 0.18, 0.08, K.m('#1f1f21', { r: 0.5 }), 0, 0.62, 0); K.B(s, 0.34, 0.24, 0.05, K.m('#1f1f21', { r: 0.5 }), 0, 0.7, -0.17);
     K.merge(s);
   }
+  R.add('l_stools', 'bar-stool', lst, {}, { say: 'the bar stools', nofoot: true });
   // white door at the back of the right wall (to the rest of the house)
   K.B(r, 0.04, 2.1, 0.86, K.m('#f4f2ee', { r: 0.4 }), RX - 0.02, 0, -2.75);
   K.B(r, 0.05, 2.16, 0.98, K.m('#ece9e3', { r: 0.4 }), RX - 0.015, 0, -2.75);
@@ -2699,12 +2714,14 @@ function living(K, R) {
   const acu = K.G(r, RX - 0.1, 2.3, -0.15, -PI / 2);
   K.RB(acu, 0.86, 0.27, 0.19, 0.05, K.m('#f7f7f4', { r: 0.4 }), 0, 0, 0); K.B(acu, 0.74, 0.012, 0.06, K.m('#e6e6e1', { r: 0.4 }), 0, 0.03, 0.07);
   K.merge(acu);
+  R.add('l_ac', 'air-conditioner', acu, {}, { say: 'the air conditioner', nofoot: true });
 
   // ---------------------------------------------------------------- walnut slat column (light switch, thermostat), lantern with the candle, bubble chair
   const colX = -2.0, colZ = 2.62;
   const colm = K.G(r, colX, 0, colZ);
   K.B(colm, 0.46, H, 0.4, K.m('#ffffff', { map: slatTex, r: 0.55 }), 0, 0, 0);
   K.merge(colm);
+  R.add('l_slats', 'wood-slat-wall', colm, {}, { say: 'the wood slat wall' });
   R.lightSwitch(colX + 0.236, 1.15, colZ - 0.07, PI / 2);
   let temp = 70;
   const thT = screenTex(K, 'thermo', 96, 64, (g, w, h, t) => { g.fillStyle = '#0f2733'; g.fillRect(0, 0, w, h); g.fillStyle = '#7fe0ff'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t + '°', w / 2, h / 2 - 4); g.font = '11px sans-serif'; g.fillText('HEAT', w / 2, h - 9); });
@@ -2716,16 +2733,17 @@ function living(K, R) {
     down: A.once('Turn down the heat', () => { temp = Math.max(62, temp - 2); thT.draw(temp); }, { s: 'click' }),
   }, { say: 'the thermostat' });
   // a stainless lantern on the floor by the column, the candle inside
-  const lan = K.G(r, -2.55, 0, 3.02, 0.4);
-  K.B(lan, 0.24, 0.025, 0.24, steelM, 0, 0, 0); K.B(lan, 0.26, 0.03, 0.26, steelM, 0, 0.42, 0);
-  for (const [a, b] of [[-0.11, -0.11], [0.11, -0.11], [-0.11, 0.11], [0.11, 0.11]]) K.B(lan, 0.018, 0.42, 0.018, steelM, a, 0, b);
-  K.C(lan, 0.09, 0.13, 0.08, steelM, 0, 0.45, 0); K.T(lan, 0.06, 0.008, steelM, 0, 0.6, 0, PI, 0, 0);
+  const lan = K.G(r, -2.55, 0, 3.02, 0.4), lanF = K.G(lan);   // lanF: the steel frame (the lantern); the glass and the candle are the candle
+  K.B(lanF, 0.24, 0.025, 0.24, steelM, 0, 0, 0); K.B(lanF, 0.26, 0.03, 0.26, steelM, 0, 0.42, 0);
+  for (const [a, b] of [[-0.11, -0.11], [0.11, -0.11], [-0.11, 0.11], [0.11, 0.11]]) K.B(lanF, 0.018, 0.42, 0.018, steelM, a, 0, b);
+  K.C(lanF, 0.09, 0.13, 0.08, steelM, 0, 0.45, 0); K.T(lanF, 0.06, 0.008, steelM, 0, 0.6, 0, PI, 0, 0);
   const wax = K.C(lan, 0.045, 0.045, 0.15, K.m('#f7eed8', { r: 0.7 }), 0, 0.025, 0);
   const lanGlass = K.G(lan); for (const [w, d, x, z] of [[0.22, 0.004, 0, 0.11], [0.22, 0.004, 0, -0.11], [0.004, 0.22, 0.11, 0], [0.004, 0.22, -0.11, 0]]) K.B(lanGlass, w, 0.4, d, glassM, x, 0.025, z);
   lanGlass.children.forEach(m => { m.castShadow = false; });
   const flame = new THREE.Mesh(new THREE.ConeGeometry(0.013, 0.05, 8), K.m('#ffd27a', { e: '#ffb347', ei: 2.4 })); flame.position.set(0, 0.2, 0); flame.visible = false; lan.add(flame);
   const lanL = lampPoint(K, lan, 0, 0.3, 0, '#ffb066', 2.2);
-  K.merge(lan, [wax, lanGlass, flame]);
+  K.merge(lan, [wax, lanGlass, flame]); K.merge(lanF);
+  R.add('l_lantern', 'lantern', lanF, {}, { say: 'the lantern', nofoot: true });
   R.add('l_candle', 'candle', lan, { on: A.power(v => { flame.visible = v; lanL.intensity = v ? 0.8 : 0; }, { labels: ['Light the candle', 'Blow out the candle'], full: true, s: 'whoosh' }) }, { say: 'the candle', focus: wax });
   R.tick((dt, t) => { if (flame.visible) flame.scale.set(1 + Math.sin(t * 17) * 0.1, 1 + Math.sin(t * 11) * 0.18, 1); });
   // clear bubble chair hung from the ceiling, a grey sheepskin inside (decoration)
@@ -2739,6 +2757,7 @@ function living(K, R) {
   K.S(bcc, 0.4, sheep, -0.05, BY - 0.33, -0.04, 1, 0.3, 1); K.S(bcc, 0.36, sheep, -0.22, BY - 0.02, -0.2, 1, 0.78, 0.42);
   K.C(bcc, 0.006, 0.006, H - BY - BR, steelM, 0, BY + BR, 0); K.C(bcc, 0.05, 0.05, 0.02, steelM, 0, H - 0.02, 0); K.C(bcc, 0.04, 0.05, 0.03, steelM, 0, BY + BR - 0.02, 0);
   K.merge(bcc, [bub, rim]);
+  R.add('l_hangchair', 'hanging-chair', bcc, {}, { say: 'the hanging chair', nofoot: true, mid: true });
 
   // ---------------------------------------------------------------- stacked-stone wall: linear fireplace, walnut mantel, firewood niche, warm wall light
   const stoneZ0 = TZ, stoneZ1 = 2.2;
@@ -2770,6 +2789,7 @@ function living(K, R) {
   R.add('l_vase', 'vase', vase, {}, { say: 'the vase' });
   // warm wall light above the mantel, washing the stone
   const scn = K.G(r, LX + 0.04, 2.0, FPZ, PI / 2); K.C(scn, 0.07, 0.07, 0.05, K.m('#8a6a44', { mt: 0.8, r: 0.3 }), 0, 0, 0).rotation.x = PI / 2; K.merge(scn);
+  R.add('l_sconce', 'wall-sconce', scn, {}, { say: 'the wall sconce', nofoot: true });
   glow(r, 1.5, 1.9, glowTex('l-sconce', (u, v) => { const d = Math.hypot((u - 0.5) * 1.3, (v - 0.35) * 1.0); return Math.exp(-d * d * 9) * 0.85; }), '#ffb066', 0.75, LX + 0.006, 1.7, FPZ, 0, PI / 2);
   // firewood stacked in a niche in the stone, between the fireplace and the TV wall
   const fw = K.G(r, LX, 0, -1.02, PI / 2);
@@ -3017,23 +3037,28 @@ function office(K, R) {
   K.B(ctr, 0.9, CT - 0.07, 0.5, blackM, LX + 0.45, 0, BZ + 0.25);
   K.B(ctr, 0.5, 0.3, 0.02, K.m('#0f0f10', { r: 0.6 }), LX + 0.6, 0.25, BZ + 0.501);
   // walnut drawers at the other end
-  K.B(ctr, 0.72, CT - 0.07, 0.5, walnut, RX - 0.36, 0, BZ + 0.25);
-  for (let i = 0; i < 3; i++) K.B(ctr, 0.7, 0.004, 0.006, K.m('#3e2516'), RX - 0.36, 0.24 * (i + 1), BZ + 0.502);
-  K.merge(ctr);
+  const oDr = K.G(r);
+  K.B(oDr, 0.72, CT - 0.07, 0.5, walnut, RX - 0.36, 0, BZ + 0.25);
+  for (let i = 0; i < 3; i++) K.B(oDr, 0.7, 0.004, 0.006, K.m('#3e2516'), RX - 0.36, 0.24 * (i + 1), BZ + 0.502);
+  K.merge(ctr); K.merge(oDr);
+  R.add('o_drawers', 'drawer', oDr, {}, { say: 'the drawers', nofoot: true });
   // black vases with plants, a black tray with wine glasses
   const leafM = K.m('#3f7a3a', { r: 0.7 }), leafM2 = K.m('#5a9a48', { r: 0.7 });
+  const vasesG = K.G(r), plantsG = K.G(r);
   const vaseP = (x, z, s) => {
-    const g = K.G(r, x, CT, z);
-    K.S(g, 0.07 * s, blackM, 0, 0.06 * s, 0, 1, 0.9, 1); K.S(g, 0.055 * s, blackM, 0, 0.16 * s, 0, 1, 0.8, 1); K.S(g, 0.06 * s, blackM, 0, 0.25 * s, 0, 1, 0.9, 1);
+    const v = K.G(vasesG, x, CT, z), g = K.G(plantsG, x, CT, z);
+    K.S(v, 0.07 * s, blackM, 0, 0.06 * s, 0, 1, 0.9, 1); K.S(v, 0.055 * s, blackM, 0, 0.16 * s, 0, 1, 0.8, 1); K.S(v, 0.06 * s, blackM, 0, 0.25 * s, 0, 1, 0.9, 1); K.merge(v);
     for (let i = 0; i < 14; i++) { const a = i * 2.4, rr = 0.03 + (i % 4) * 0.025; const lf = K.S(g, 0.045 * s, i % 2 ? leafM : leafM2, Math.cos(a) * rr * s, (0.36 + (i % 5) * 0.045) * s, Math.sin(a) * rr * s, 0.45, 1.3, 0.2); lf.rotation.set(Math.sin(a) * 0.7, -a, Math.cos(a) * 0.7); }
     return K.merge(g);
   };
   vaseP(LX + 0.3, BZ + 0.25, 1.15); vaseP(LX + 0.85, BZ + 0.22, 0.9);
-  const tray = K.G(r, -1.05, CT, BZ + 0.27, 0.1);
+  R.add('o_vases', 'vase', vasesG, {}, { say: 'the vases', nofoot: true }); R.add('o_plants', 'plant', plantsG, {}, { say: 'the plants', nofoot: true });
+  const tray = K.G(r, -1.05, CT, BZ + 0.27, 0.1), wgl = K.G(r, -1.05, CT, BZ + 0.27, 0.1);
   K.B(tray, 0.4, 0.012, 0.26, blackM, 0, 0, 0); for (const [w, d, x, z] of [[0.4, 0.008, 0, 0.126], [0.4, 0.008, 0, -0.126], [0.008, 0.26, 0.196, 0], [0.008, 0.26, -0.196, 0]]) K.B(tray, w, 0.03, d, blackM, x, 0, z);
   const glassW = K.m('#e8f2f5', { o: 0.28, r: 0.05 });
-  for (const [gx, gz] of [[-0.12, 0.05], [-0.02, -0.05], [0.08, 0.04], [0.15, -0.06]]) { K.C(tray, 0.03, 0.03, 0.004, glassW, gx, 0.012, gz); K.C(tray, 0.003, 0.003, 0.1, glassW, gx, 0.016, gz); K.C(tray, 0.035, 0.012, 0.1, glassW, gx, 0.116, gz, 14, true); }
-  K.merge(tray);
+  for (const [gx, gz] of [[-0.12, 0.05], [-0.02, -0.05], [0.08, 0.04], [0.15, -0.06]]) { K.C(wgl, 0.03, 0.03, 0.004, glassW, gx, 0.012, gz); K.C(wgl, 0.003, 0.003, 0.1, glassW, gx, 0.016, gz); K.C(wgl, 0.035, 0.012, 0.1, glassW, gx, 0.116, gz, 14, true); }
+  K.merge(tray); K.merge(wgl);
+  R.add('o_tray', 'tray', tray, {}, { say: 'the tray', nofoot: true }); R.add('o_wineglasses', 'glass', wgl, {}, { say: 'the glasses', nofoot: true });
 
   // ---------------------------------------------------------------- the computer: monitor, keyboard, mouse on the counter; the tower under it
   const WS = 1.05;   // middle of the work place on the counter
@@ -3214,7 +3239,8 @@ function office(K, R) {
   for (const [x, s] of [[C1 - 0.12, 1], [C1 + 0.12, 0.75]]) { K.S(deco, 0.09 * s, K.m('#bdbab4', { r: 0.6 }), x, 2.04 + 0.1 * s, 0.15, 1, 1.1, 1); K.C(deco, 0.03 * s, 0.05 * s, 0.1 * s, K.m('#bdbab4', { r: 0.6 }), x, 2.04 + 0.18 * s, 0.15); }
   K.merge(deco, [], { vc: true });
   // geometric wallpaper above the shelves, the whole wall
-  K.P(r, D, H - SYs[4], K.m('#ffffff', { map: geoTex, r: 0.9 }), LX + 0.003, (H + SYs[4]) / 2, 0, PI / 2);
+  const wpG = K.G(r); K.P(wpG, D, H - SYs[4], K.m('#ffffff', { map: geoTex, r: 0.9 }), LX + 0.003, (H + SYs[4]) / 2, 0, PI / 2);
+  R.add('o_wallpaper', 'wallpaper', wpG, {}, { say: 'the wallpaper', nofoot: true });
   // pothos trailing down from a planter on top of the shelves, at the front end
   { const g = K.G(r, LX + 0.17, SYs[4] + 0.03, 0.82); K.C(g, 0.11, 0.09, 0.15, K.m('#2a2a2a', { r: 0.6 }), 0, 0, 0);
     const pl = [K.m('#3c7a34', { r: 0.6 }), K.m('#5c9c42', { r: 0.6 }), K.m('#7fb24f', { r: 0.6 })], stemM = K.m('#4f7a3a', { r: 0.7 });
@@ -3223,7 +3249,7 @@ function office(K, R) {
         const px = x, py = y, pz = z;
         const lf = K.S(g, 0.038 + rnd() * 0.014, pl[(i + v) % 3], x + 0.02, y, z, 1, 0.16, 0.8); lf.rotation.set(0.3 + rnd() * 0.5, rnd() * 6.3, 0.9 + rnd() * 0.4);
         if (i) { const st = K.C(g, 0.003, 0.003, 0.1, stemM, 0, 0, 0, 5); st.position.set(px, py, pz); st.rotation.set((rnd() - 0.5) * 0.4, 0, 0.35); } } }
-    K.merge(g); }
+    K.merge(g); R.add('o_planter', 'planter', g, {}, { say: 'the planter', nofoot: true }); }
 
   // ---------------------------------------------------------------- the marble desk in the middle, its drawer in the pedestal (on the chair side)
   const DZc = -0.35;
@@ -3309,8 +3335,9 @@ function office(K, R) {
   for (const sx of [-1, 1]) { K.B(seat, 0.025, 0.2, 0.025, black, sx * 0.25, 0.04, -0.02); const ar = K.RB(seat, 0.055, 0.028, 0.34, 0.012, tanWood, sx * 0.27, 0.22, 0.05); ar.rotation.x = 0.06; }
   flatten(seat); K.merge(seat);
   R.add('o_chair', 'chair', oc, { spin: A.once('Spin the chair', (o, eng) => { if (eng) eng.tween(seat.rotation, { y: seat.rotation.y + PI * 2 }, 900); }, { s: 'whoosh' }) }, { say: 'the chair' });
+  const gch = K.G(r);
   const guest = (x, z, ry) => {
-    const g = K.G(r, x, 0, z, ry);
+    const g = K.G(gch, x, 0, z, ry);
     starBase(g, tanWood);
     K.RB(g, 0.5, 0.1, 0.48, 0.05, greyFab, 0, 0.43, 0.02);
     const bk = K.RB(g, 0.5, 0.36, 0.08, 0.05, greyFab, 0, 0.5, -0.22); bk.rotation.x = -0.18;
@@ -3318,6 +3345,7 @@ function office(K, R) {
     flatten(g); K.merge(g);
   };
   guest(-0.75, DZc + 0.98, PI + 0.12); guest(0.35, DZc + 0.98, PI - 0.12);
+  R.add('o_guestchairs', 'chair', gch, {}, { say: 'the chairs', nofoot: true });
   { const g = K.G(r, WS + 0.1, 0, BZ + 0.95, PI); starBase(g, K.m('#d0ccc4', { mt: 0.6, r: 0.3 }));
     K.RB(g, 0.48, 0.09, 0.46, 0.045, whiteFab, 0, 0.44, 0.02); const bk = K.RB(g, 0.46, 0.5, 0.08, 0.04, whiteFab, 0, 0.56, -0.23); bk.rotation.x = -0.1;
     flatten(g); K.merge(g); }
@@ -3390,7 +3418,9 @@ function office(K, R) {
   for (const e of [-1, 1]) K.B(pend, 0.02, 0.02, 0.18, black, e * (PL / 2 - 0.02), PY + 0.008, 0);
   K.merge(lightsG, [pend]);
   const spk = K.G(r, 0.8, H, 0.25); K.C(spk, 0.1, 0.1, 0.008, K.m('#eeedea', { r: 0.6 }), 0, -0.008, 0, 28); K.T(spk, 0.1, 0.004, K.m('#e2e0dc'), 0, -0.006, 0, PI * 2, PI / 2, 0); K.merge(spk);
+  R.add('o_speaker', 'speaker', spk, {}, { say: 'the speaker', nofoot: true });
   const cam = K.G(r, LX + 0.35, H, BZ + 0.6); K.C(cam, 0.05, 0.05, 0.015, K.m('#f4f4f2', { r: 0.4 }), 0, -0.015, 0); K.S(cam, 0.04, K.m('#1a1a1a', { r: 0.1, mt: 0.3 }), 0, -0.02, 0, 1, 0.8, 1); K.merge(cam);
+  R.add('o_camera', 'security-camera', cam, {}, { say: 'the security camera', nofoot: true });
   const deskGlow = glow(r, 1.9, 1.1, glowTex('o-deskglow', (u, v) => Math.exp(-((u - 0.5) ** 2) * 7 - ((v - 0.5) ** 2) * 14) * 0.6), '#fff0dc', 0.5, -0.2, 0.765, DZc, -PI / 2);
   const mainL = new THREE.PointLight('#fff0dc', 0, 8, 1.5); mainL.position.set(0, H - 0.4, 0.2); r.add(mainL);
   const pendL = new THREE.PointLight('#fff2e2', 0, 4, 1.6); pendL.position.set(-0.2, PY - 0.25, DZc); r.add(pendL);
@@ -3513,9 +3543,11 @@ function laundry(K, R) {
   // ---------------------------------------------------------------- left wall: grey cabinets, marble sink, open walnut niche
   const lc = K.G(r);
   const SZ0 = -1.52, SZ1 = -0.96, NZ0 = -0.86;      // sink from SZ0 to SZ1, niche from NZ0 to ZE
-  const body = (z0, z1, y0, y1) => K.B(lc, CF - LX, y1 - y0, z1 - z0, greyCab, (LX + CF) / 2, y0, (z0 + z1) / 2);
+  const ld = K.G(r);   // the drawer fronts under and over the niche (their own object, "drawer")
+  const body = (z0, z1, y0, y1, p = lc) => K.B(p, CF - LX, y1 - y0, z1 - z0, greyCab, (LX + CF) / 2, y0, (z0 + z1) / 2);
   K.B(lc, CF - LX - 0.04, 0.1, ZE - BZ, marble, (LX + CF - 0.04) / 2, 0, (BZ + ZE) / 2);
-  body(BZ, SZ0, 0.1, 0.88); body(SZ0, SZ1, 0.1, 0.55); body(SZ1, ZE, 0.1, 0.42); body(SZ1, ZE, 0.72, 0.88); body(SZ1, NZ0, 0.42, 0.72);
+  body(BZ, SZ0, 0.1, 0.88); body(SZ0, SZ1, 0.1, 0.55); body(SZ1, NZ0, 0.1, 0.42); body(SZ1, NZ0, 0.72, 0.88); body(SZ1, NZ0, 0.42, 0.72);
+  body(NZ0, ZE, 0.1, 0.42, ld); body(NZ0, ZE, 0.72, 0.88, ld);
   K.B(lc, CF - LX + 0.015, 0.04, SZ0 - BZ, greyTop, (LX + CF + 0.015) / 2, 0.88, (BZ + SZ0) / 2);
   K.B(lc, CF - LX + 0.015, 0.04, ZE - SZ1, greyTop, (LX + CF + 0.015) / 2, 0.88, (SZ1 + ZE) / 2);
   // the niche: walnut bottom, top and back, deep enough for the bottles
@@ -3526,15 +3558,17 @@ function laundry(K, R) {
   K.B(lc, CF - LX, 0.3, 0.02, greyCab, (LX + CF) / 2, 0.42, ZE - 0.01);
   // door and drawer gaps, black flat pulls
   const fx = CF + 0.0015;
-  const seam = (z, y0, y1) => K.B(lc, 0.003, y1 - y0, 0.004, gapM, fx, y0, z);
+  const seam = (z, y0, y1, p = lc) => K.B(p, 0.003, y1 - y0, 0.004, gapM, fx, y0, z);
   const hseam = (z0, z1, y) => K.B(lc, 0.003, 0.004, z1 - z0, gapM, fx, y, (z0 + z1) / 2);
   hseam(BZ, SZ0, 0.55); seam(SZ0, 0.1, 0.88); seam((SZ0 + SZ1) / 2, 0.1, 0.55); seam(SZ1, 0.1, 0.88);
   const nz = [NZ0, NZ0 + (ZE - NZ0) / 3, NZ0 + 2 * (ZE - NZ0) / 3, ZE];
-  for (const z of nz.slice(1, 3)) { seam(z, 0.1, 0.42); seam(z, 0.72, 0.88); }
-  for (let i = 0; i < 3; i++) { const zc = (nz[i] + nz[i + 1]) / 2; pull(lc, 0.12, fx, 0.4, zc, PI / 2); pull(lc, 0.12, fx, 0.86, zc, PI / 2); }
+  for (const z of nz.slice(1, 3)) { seam(z, 0.1, 0.42, ld); seam(z, 0.72, 0.88, ld); }
+  for (let i = 0; i < 3; i++) { const zc = (nz[i] + nz[i + 1]) / 2; pull(ld, 0.12, fx, 0.4, zc, PI / 2); pull(ld, 0.12, fx, 0.86, zc, PI / 2); }
   pull(lc, 0.12, fx, 0.86, (BZ + SZ0) / 2 + 0.1, PI / 2); pull(lc, 0.12, fx, 0.53, (BZ + SZ0) / 2 + 0.1, PI / 2);
   pull(lc, 0.08, fx, 0.53, (SZ0 + SZ1) / 2 - 0.08, PI / 2); pull(lc, 0.08, fx, 0.53, (SZ0 + SZ1) / 2 + 0.08, PI / 2);
-  flatten(lc); K.merge(lc);
+  flatten(lc); K.merge(lc); flatten(ld); K.merge(ld);
+  R.add('la_cabinet', 'cabinet', lc, {}, { say: 'the cabinets', nofoot: true });
+  R.add('la_drawers', 'drawer', ld, {}, { say: 'the drawers', nofoot: true });
   // two stoneware vases with eucalyptus branches at the front of the counter
   const vs = K.G(r, LX + 0.32, CT, 0.22);
   const stone = K.m('#c9bba4', { r: 0.9 });
@@ -3547,6 +3581,7 @@ function laundry(K, R) {
     for (let k = 0; k < 7; k++) { const lf = K.S(st, 0.03, leafM, (k % 2 ? 0.025 : -0.025), 0.18 + k * 0.05, 0, 1, 0.55, 0.15, 6); lf.rotation.z = k % 2 ? -0.6 : 0.6; }
   }
   flatten(vs); K.merge(vs, [], { vc: true });
+  R.add('la_vases', 'vase', vs, {}, { say: 'the vases', nofoot: true });
 
   // ---------------------------------------------------------------- the marble tank sink, black wall faucet, brush, gloves, rag
   const SZc = (SZ0 + SZ1) / 2, SW = SZ1 - SZ0;
@@ -3598,6 +3633,7 @@ function laundry(K, R) {
   const jr = K.G(r, NX, NY, 0.12);
   const glassM = K.m('#e8f1f4', { o: 0.35, r: 0.05 });
   for (const [z, h] of [[0, 0.16], [0.09, 0.12]]) { K.C(jr, 0.04, 0.04, h, glassM, 0, 0, z); K.C(jr, 0.037, 0.037, h * 0.55, K.m('#f7f4ec', { r: 1 }), 0, 0.004, z); K.C(jr, 0.036, 0.036, 0.03, K.m('#c49a6c', { r: 0.9 }), 0, h, z); }
+  K.merge(jr); R.add('la_jar', 'jar', jr, {}, { say: 'the jars', nofoot: true });
   const wb = K.G(r, NX + 0.01, NY, 0.36); const wireM = K.m('#2a2a2c', { mt: 0.6, r: 0.4 });
   for (const s of [-1, 1]) { K.B(wb, 0.004, 0.12, 0.2, wireM, s * 0.1, 0, 0); K.B(wb, 0.2, 0.12, 0.004, wireM, 0, 0, s * 0.1); }
   for (let i = 0; i < 4; i++) K.B(wb, 0.2, 0.004, 0.2, wireM, 0, 0.03 * i, 0);
@@ -3610,10 +3646,12 @@ function laundry(K, R) {
   led(up, 0.012, 0.006, ZE - BZ - 0.06, LX + 0.3, 1.942, (BZ + ZE) / 2);
   const cubM = K.m('#7b7f80', { r: 0.75 });
   const CZ1 = BZ + 1.0;
-  K.B(up, 0.02, H - 2.27, CZ1 - BZ, cubM, LX + 0.01, 2.27, (BZ + CZ1) / 2);
-  for (const y of [2.27, 2.47, H - 0.02]) K.B(up, 0.33, 0.02, CZ1 - BZ, cubM, LX + 0.165, y, (BZ + CZ1) / 2);
-  for (let i = 0; i <= 3; i++) K.B(up, 0.33, H - 2.27, 0.02, cubM, LX + 0.165, 2.27, BZ + 0.01 + i * (CZ1 - BZ - 0.02) / 3);
-  K.merge(up);
+  const cub = K.G(r);   // the grey cubbies above it stay decoration
+  K.B(cub, 0.02, H - 2.27, CZ1 - BZ, cubM, LX + 0.01, 2.27, (BZ + CZ1) / 2);
+  for (const y of [2.27, 2.47, H - 0.02]) K.B(cub, 0.33, 0.02, CZ1 - BZ, cubM, LX + 0.165, y, (BZ + CZ1) / 2);
+  for (let i = 0; i <= 3; i++) K.B(cub, 0.33, H - 2.27, 0.02, cubM, LX + 0.165, 2.27, BZ + 0.01 + i * (CZ1 - BZ - 0.02) / 3);
+  K.merge(up); K.merge(cub);
+  R.add('la_upcabinet', 'cabinet', up, {}, { say: 'the cabinet', nofoot: true });
   const tileGlow = glow(r, ZE - BZ - 0.1, 1.0, glowTex('la-down', down(4.2)), '#ffd9a8', 0.75, LX + 0.006, 1.45, (BZ + ZE) / 2, 0, PI / 2);
   for (const [z, w] of [[-0.85, 0.34], [-0.4, 0.3]]) { const bk = K.G(r, LX + 0.17, 2.27, z); K.RB(bk, 0.3, 0.22, w, 0.02, wicker, 0, 0, 0); K.T(bk, w / 2 - 0.02, 0.008, wicker, 0, 0.22, 0, PI * 2, PI / 2); K.merge(bk); }
   const pot = K.G(r, LX + 0.17, 2.29, BZ + 0.5);
@@ -3624,6 +3662,7 @@ function laundry(K, R) {
     for (let k = 0; k < 9; k++) { const t = k / 8; const lf = K.S(pot, 0.028, k % 2 ? potL : potL2, 0.1 + Math.min(t * 4, 1) * 0.1 + t * 0.04, 0.1 - t * len, Math.sin(ang) * (0.06 + t * 0.12), 1, 0.7, 0.25, 6); lf.rotation.set(0.3, ang + k, 0.5); }
   }
   K.merge(pot, [], { vc: true });
+  R.add('la_pothos', 'plant', pot, {}, { say: 'the plant', nofoot: true });
 
   // ---------------------------------------------------------------- back: washer and dryer under a grey counter
   const MZ = BZ + 0.33;
@@ -3699,14 +3738,16 @@ function laundry(K, R) {
   const sh = K.G(r);
   for (const [z0, n, cols] of [[-0.55, 4, ['#f4f2ee', '#ece8e0', '#f4f2ee', '#d9cfbf']]]) for (let i = 0; i < n; i++) K.RB(sh, 0.34, 0.045, 0.22, 0.015, K.m(cols[i], { r: 1 }), z0, 1.94 + i * 0.047, BZ + 0.14);
   K.merge(sh, [], { vc: true });
+  const shp = K.G(r);
   for (const x of [-0.12, 0.17]) {
-    const pp = K.G(r, x, 1.94, BZ + 0.15);
+    const pp = K.G(shp, x, 1.94, BZ + 0.15);
     const ringM = K.m('#b88a62', { r: 0.8 });
     for (let i = 0; i < 4; i++) K.C(pp, 0.085 - i * 0.004, 0.08 - i * 0.004, 0.035, ringM, 0, i * 0.035, 0, 24);
     const fl = K.m('#4e8a3c', { r: 0.6 }), fl2 = K.m('#6a9f4f', { r: 0.6 });
     for (let i = 0; i < 12; i++) { const a = i * 0.52; const lf = K.S(pp, 0.06, i % 2 ? fl : fl2, Math.cos(a) * 0.06, 0.2 + (i % 3) * 0.04, Math.sin(a) * 0.05, 0.35, 1.5, 0.2, 6); lf.rotation.set(Math.sin(a) * 0.7, -a, Math.cos(a) * 0.7); }
     flatten(pp); K.merge(pp, [], { vc: true });
   }
+  R.add('la_plants', 'plant', shp, {}, { say: 'the plants', nofoot: true });
   const rails = K.G(r);
   const railLed = [];
   for (const x of [-0.68, -0.02]) {
@@ -3716,23 +3757,24 @@ function laundry(K, R) {
   }
   K.merge(rails, railLed);
   const railGlow = glow(r, 1.5, 0.75, glowTex('la-rail', down(4.5)), '#ffe2bc', 0.7, -0.35, 1.42, BZ + 0.004);
-  const hangers = K.G(r); const hangM = K.m('#c08a5e', { r: 0.55 });
+  const hangers = K.G(r), shirts = K.G(r); const hangM = K.m('#c08a5e', { r: 0.55 });   // the shirts on them stay decoration
   const shirtAt = (x, col, withShirt) => {
-    const hg = K.G(hangers, x, 1.66, BZ + 0.2);
+    const hg = K.G(hangers, x, 1.66, BZ + 0.2), sg = K.G(shirts, x, 1.66, BZ + 0.2);
     K.T(hg, 0.012, 0.003, hangM, 0, 0.11, 0, PI * 1.4, 0, 0);
     for (const s of [-1, 1]) { const a = K.B(hg, 0.2, 0.012, 0.008, hangM, s * 0.09, 0.05, 0); a.rotation.z = -s * 0.45; }
     K.B(hg, 0.36, 0.008, 0.008, hangM, 0, 0.0, 0);
     if (withShirt) {
       const sm = K.m(col, { r: 1 });
-      K.RB(hg, 0.34, 0.58, 0.04, 0.02, sm, 0, -0.56, 0);
-      for (const s of [-1, 1]) { const sl = K.RB(hg, 0.08, 0.5, 0.035, 0.015, sm, s * 0.17, -0.5, 0); sl.rotation.z = s * 0.06; }
-      K.B(hg, 0.12, 0.04, 0.045, K.m(col, { r: 0.9 }), 0, 0.0, 0);
-      K.B(hg, 0.006, 0.5, 0.042, K.m('#ffffff', { r: 0.9 }), 0, -0.5, 0.001);
+      K.RB(sg, 0.34, 0.58, 0.04, 0.02, sm, 0, -0.56, 0);
+      for (const s of [-1, 1]) { const sl = K.RB(sg, 0.08, 0.5, 0.035, 0.015, sm, s * 0.17, -0.5, 0); sl.rotation.z = s * 0.06; }
+      K.B(sg, 0.12, 0.04, 0.045, K.m(col, { r: 0.9 }), 0, 0.0, 0);
+      K.B(sg, 0.006, 0.5, 0.042, K.m('#ffffff', { r: 0.9 }), 0, -0.5, 0.001);
     }
   };
   shirtAt(-0.85, '#d6d3cb', false); shirtAt(-0.76, '#d6d3cb', false); shirtAt(-0.6, '#e4e1da', true);
   shirtAt(-0.12, '#a8bdd3', true); shirtAt(0.0, '#dad7cf', true); shirtAt(0.1, '#c9c2b4', true); shirtAt(0.18, '#d6d3cb', false);
-  flatten(hangers); K.merge(hangers, [], { vc: true });
+  flatten(hangers); K.merge(hangers, [], { vc: true }); flatten(shirts); K.merge(shirts, [], { vc: true });
+  R.add('la_hangers', 'hanger', hangers, {}, { say: 'the hangers', nofoot: true });
 
   // ---------------------------------------------------------------- tall grey cabinet; the cleaning nook beside it
   const tc = K.G(r, 0.8, 0, BZ + 0.3);
@@ -3741,6 +3783,7 @@ function laundry(K, R) {
   K.B(tc, 0.004, 2.21, 0.004, gapM, 0, 0.13, 0.301);
   for (const s of [-1, 1]) { K.B(tc, 0.012, 0.22, 0.03, black, s * 0.05, 0.95, 0.312); }
   K.merge(tc);
+  R.add('la_tallcabinet', 'cabinet', tc, {}, { say: 'the cabinet', nofoot: true });
   const bu = K.G(r, 1.47, 0, -1.84); const buM = K.m('#8c9499', { r: 0.45 });
   K.C(bu, 0.16, 0.13, 0.3, buM, 0, 0, 0, 20, true); K.C(bu, 0.13, 0.13, 0.01, buM, 0, 0.005, 0); K.T(bu, 0.16, 0.012, buM, 0, 0.3, 0, PI * 2, PI / 2);
   K.T(bu, 0.15, 0.006, K.m('#c9ced3', { mt: 0.8 }), 0, 0.3, 0, PI, 0, 0);
@@ -3908,10 +3951,12 @@ function laundry(K, R) {
   K.C(st1, 0.2, 0.16, 0.26, K.m('#a57a52', { r: 0.7 }), 0, 0.6, 0, 24);
   for (let i = 0; i < 14; i++) frond(st1, 0, 0.84, 0, 0.38 + (i % 3) * 0.09, i * 0.45, 0.9 - (i % 4) * 0.25, fernA, fernB);
   flatten(st1); K.merge(st1, [], { vc: true });
+  R.add('la_fern', 'plant', st1, {}, { say: 'the plant', nofoot: true });
   const fl1 = K.G(r, 1.4, 0, -0.33);
   K.C(fl1, 0.17, 0.13, 0.34, K.m('#2b2c2e', { r: 0.6 }), 0, 0, 0, 24);
   for (let i = 0; i < 14; i++) frond(fl1, 0, 0.34, 0, 0.36 + (i % 3) * 0.1, i * 0.4, 1.2 - (i % 4) * 0.25, fernA, fernB);
   flatten(fl1); K.merge(fl1, [], { vc: true });
+  R.add('la_fern2', 'plant', fl1, {}, { say: 'the plant', nofoot: true });
 
   // ---------------------------------------------------------------- the light: a flush square LED panel; the switch by the door
   R.lightSwitch(0.75, 1.15, FZ - 0.006, PI);
@@ -3980,6 +4025,7 @@ function garage(K, R) {
     else K.Bs(slats, 0.06, H, 0.03, walnut, x, 0, BZ + 0.027);
   }
   K.merge(slats);
+  R.add('g_slats', 'wood-slat-wall', slats, {}, { say: 'the wood slat wall', nofoot: true });
   // black door frame around the opening
   const df = K.G(r); for (const s of [-1, 1]) K.Bs(df, 0.08, 2.44, 0.1, matte, s * 1.64, 0, BZ + 0.05); K.Bs(df, 3.36, 0.08, 0.1, matte, 0, 2.4, BZ + 0.05); K.merge(df);
 
@@ -4081,6 +4127,7 @@ function garage(K, R) {
   const { led } = glowKit(K);
   const ledM = led(wc, 1.8, 0.006, 0.012, 0, -0.006, 0.1);
   K.merge(wc, [ledM]);
+  R.add('g_cabinet', 'cabinet', wc, {}, { say: 'the cabinet', nofoot: true });
   const tools = K.G(peg);
   // hammer
   const ham = K.G(tools, -0.7, 0.55, 0.03); K.B(ham, 0.03, 0.3, 0.03, K.m('#a0522d', { r: 0.6 }), 0, -0.15, 0); K.B(ham, 0.14, 0.05, 0.05, K.m('#4a4e54', { mt: 0.8, r: 0.3 }), 0.02, 0.13, 0);
@@ -4121,9 +4168,11 @@ function garage(K, R) {
   for (let i = 0; i < 4; i++) K.B(sh, 1.55, 0.03, 0.45, walnutL, 0, 0.3 + i * 0.5, 0);
   R.add('g_shelf', 'shelf', sh, {}, { say: 'the shelf' });
   const binM = K.m('#a3a8ac', { r: 0.6 }), binL = K.m('#7f8488', { r: 0.6 });
-  K.RB(sh, 0.45, 0.28, 0.36, 0.02, binM, -0.45, 1.33, 0); K.B(sh, 0.46, 0.025, 0.37, binL, -0.45, 1.61, 0);
-  K.RB(sh, 0.36, 0.24, 0.36, 0.02, binM, 0.4, 0.83, 0); K.B(sh, 0.37, 0.025, 0.37, binL, 0.4, 1.07, 0);
-  K.RB(sh, 0.5, 0.22, 0.36, 0.02, binM, -0.35, 0.33, 0); K.B(sh, 0.51, 0.025, 0.37, binL, -0.35, 0.55, 0);
+  const bins = K.G(sh);
+  K.RB(bins, 0.45, 0.28, 0.36, 0.02, binM, -0.45, 1.33, 0); K.B(bins, 0.46, 0.025, 0.37, binL, -0.45, 1.61, 0);
+  K.RB(bins, 0.36, 0.24, 0.36, 0.02, binM, 0.4, 0.83, 0); K.B(bins, 0.37, 0.025, 0.37, binL, 0.4, 1.07, 0);
+  K.RB(bins, 0.5, 0.22, 0.36, 0.02, binM, -0.35, 0.33, 0); K.B(bins, 0.51, 0.025, 0.37, binL, -0.35, 0.55, 0);
+  K.merge(bins); R.add('g_bins', 'storage-bin', bins, {}, { say: 'the storage bins', nofoot: true });
   const cans = K.G(sh, 0.2, 1.83, 0); for (let i = 0; i < 3; i++) { K.C(cans, 0.08, 0.08, 0.16, K.m(['#3498db', '#e74c3c', '#f1c40f'][i], { mt: 0.5, r: 0.4 }), -0.4 + i * 0.2, 0, 0); K.C(cans, 0.081, 0.081, 0.01, steel, -0.4 + i * 0.2, 0.16, 0); }
   K.merge(sh); K.merge(cans);
   R.add('g_paint', 'paint', cans, {}, { say: 'the paint cans' });
@@ -4637,125 +4686,176 @@ function garden(K, R) {
   K.C(bf, 0.006, 0.006, 0.06, K.m('#222'), 0, -0.03, 0).rotation.x = Math.PI / 2;
   R.add('ga_butterfly', 'butterfly', bf, {}, { say: 'the butterfly' });
   R.tick((dt, t) => { bf.position.set(3.4 + Math.sin(t * 0.5) * 0.8, 0.9 + Math.sin(t * 1.7) * 0.25, Math.sin(t * 0.33) * 1.4); bf.rotation.y = t * 0.5; wl.rotation.z = Math.sin(t * 18) * 0.9; wr2.rotation.z = -Math.sin(t * 18) * 0.9; });
-  // ================= decor after the reference photo (no words, nothing to tap: the yard's words stay the same)
-  const dec = K.G(r), decVC = K.G(r);
+  // ================= decor after the reference photo: each named piece is its own group (bake + merge = a few draw calls each)
+  const dec = K.G(r), decVC = K.G(r);   // the pieces with no word (stone wall, bougainvillea, the far valley)
   // move every mesh of the nested groups (loungers, palms, stools...) up into g with its transform baked in, so one merge covers them all
   const bake = g => { g.updateWorldMatrix(true, true); const inv = g.matrixWorld.clone().invert(), ms = []; g.traverse(m => { if (m.isMesh && m.parent !== g) ms.push(m); });
     for (const m of ms) { const geo = m.geometry.clone(); geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)); const n = new THREE.Mesh(geo, m.material); n.castShadow = m.castShadow; n.receiveShadow = m.receiveShadow; m.parent.remove(m); g.add(n); }
-    for (const c of [...g.children]) if (!c.isMesh) g.remove(c); }; // decVC: plain-colored pieces merged into one mesh with vertex colors
+    for (const c of [...g.children]) if (!c.isMesh) g.remove(c); }; // plain-colored pieces are merged into one mesh with vertex colors
+  const piece = () => K.G(r);
+  const named = (g, id, w, say, ex = {}, keep = []) => { bake(g); K.merge(g, keep, { vc: true, rm: true }); return R.add(id, w, g, {}, { say, nofoot: true, ...ex }); };
   const travM = K.m('#ffffff', { map: travTex(4, 2.6), r: 0.55 }), travTop = K.m('#e8dfcd', { map: K.tex.noise('#e8dfcd', [2, 1], 0.05), r: 0.5 });
   const teakM = K.m('#a77b52', { r: 0.6 }), creamC = K.m('#f2ece0', { r: 0.9 }), towelW = K.m('#ffffff', { r: 0.95 }), towelB = K.m('#cfe3ea', { r: 0.95 });
   const blackB = K.m('#1c1d20', { r: 0.5, mt: 0.3 }), glassR = K.m('#d6ecef', { o: 0.22, r: 0.05, mt: 0.1, side: true });
   // ---- outdoor kitchen against the house (stone, travertine tops, teak doors) + floor
   const kfl = K.P(r, 4.2, 2.65, travM, 4.6, 0.006, 3.875, 0, -Math.PI / 2); R.floors.push(kfl);
+  const okit = piece();
   for (const [cx, w] of [[2.93, 0.56], [4.57, 1.16]]) {
-    K.Bs(dec, w, 0.86, 0.6, ledgeM, cx, 0, 4.865); K.Bs(decVC, w + 0.04, 0.05, 0.66, travTop, cx, 0.86, 4.85);
-    for (let i = 0; i < Math.round(w / 0.56); i++) { const dx = cx - w / 2 + 0.28 + i * 0.56; K.Bs(decVC, 0.5, 0.66, 0.02, teakM, dx, 0.1, 4.56); K.Bs(decVC, 0.012, 0.22, 0.02, steelG, dx + 0.18, 0.4, 4.545); }
+    K.Bs(okit, w, 0.86, 0.6, ledgeM, cx, 0, 4.865); K.Bs(okit, w + 0.04, 0.05, 0.66, travTop, cx, 0.86, 4.85);
+    for (let i = 0; i < Math.round(w / 0.56); i++) { const dx = cx - w / 2 + 0.28 + i * 0.56; K.Bs(okit, 0.5, 0.66, 0.02, teakM, dx, 0.1, 4.56); K.Bs(okit, 0.012, 0.22, 0.02, steelG, dx + 0.18, 0.4, 4.545); }
   }
-  K.Bs(decVC, 1.2, 0.04, 0.26, teakM, 4.6, 1.5, 5.06); // shelf on the stone wall
-  for (let i = 0; i < 4; i++) K.C(decVC, 0.055, 0.055, 0.16 + (i % 2) * 0.06, [K.m('#e9e2d2', { r: 0.6 }), K.m('#9db7a2', { r: 0.6 }), K.m('#e9e2d2', { r: 0.6 }), K.m('#c9b28e', { r: 0.6 })][i], 4.15 + i * 0.28, 1.54, 5.06, 12);
-  const brd = K.Bs(decVC, 0.32, 0.45, 0.025, K.m('#b98a5a', { r: 0.7 }), 2.95, 0.91, 5.12); brd.rotation.x = -0.12;
-  K.C(decVC, 0.13, 0.1, 0.1, K.m('#ece5d6', { r: 0.7 }), 4.9, 0.91, 4.8, 16); for (let i = 0; i < 5; i++) K.S(decVC, 0.035, K.m('#f2c230', { r: 0.6 }), 4.9 + Math.cos(i * 1.3) * 0.05, 1.0 + (i % 2) * 0.03, 4.8 + Math.sin(i * 1.3) * 0.05, 1, 0.85, 1, 10);
+  K.Bs(okit, 1.2, 0.04, 0.26, teakM, 4.6, 1.5, 5.06); // shelf on the stone wall
+  for (let i = 0; i < 4; i++) K.C(okit, 0.055, 0.055, 0.16 + (i % 2) * 0.06, [K.m('#e9e2d2', { r: 0.6 }), K.m('#9db7a2', { r: 0.6 }), K.m('#e9e2d2', { r: 0.6 }), K.m('#c9b28e', { r: 0.6 })][i], 4.15 + i * 0.28, 1.54, 5.06, 12);
+  const brd = K.Bs(okit, 0.32, 0.45, 0.025, K.m('#b98a5a', { r: 0.7 }), 2.95, 0.91, 5.12); brd.rotation.x = -0.12;
+  K.C(okit, 0.13, 0.1, 0.1, K.m('#ece5d6', { r: 0.7 }), 4.9, 0.91, 4.8, 16); for (let i = 0; i < 5; i++) K.S(okit, 0.035, K.m('#f2c230', { r: 0.6 }), 4.9 + Math.cos(i * 1.3) * 0.05, 1.0 + (i % 2) * 0.03, 4.8 + Math.sin(i * 1.3) * 0.05, 1, 0.85, 1, 10);
+  named(okit, 'ga_okitchen', 'outdoor-kitchen', 'the outdoor kitchen');
   // hood and stone chimney over the grill
-  const hood = K.C(dec, 0.13, 0.57, 0.42, K.m('#c8cdd2', { mt: 0.85, r: 0.28 }), 3.6, 1.74, 4.88, 4); hood.rotation.y = Math.PI / 4;
-  K.Bs(dec, 0.22, 0.88, 0.22, K.m('#c8cdd2', { mt: 0.85, r: 0.28 }), 3.6, 2.16, 4.98);
-  K.Bs(dec, 0.66, 1.6, 0.6, ledgeM, 3.6, 3.25, 5.65); K.Bs(decVC, 0.76, 0.06, 0.7, blackB, 3.6, 4.85, 5.65); K.Bs(decVC, 0.28, 0.25, 0.28, blackB, 3.6, 4.91, 5.65);
+  const hoodG = piece(), hoodM = K.m('#c8cdd2', { mt: 0.85, r: 0.28 });
+  const hood = K.C(hoodG, 0.13, 0.57, 0.42, hoodM, 3.6, 1.74, 4.88, 4); hood.rotation.y = Math.PI / 4;
+  K.Bs(hoodG, 0.22, 0.88, 0.22, hoodM, 3.6, 2.16, 4.98);
+  named(hoodG, 'ga_hood', 'range-hood', 'the range hood');
+  const chim = piece();
+  K.Bs(chim, 0.66, 1.6, 0.6, ledgeM, 3.6, 3.25, 5.65); K.Bs(chim, 0.76, 0.06, 0.7, blackB, 3.6, 4.85, 5.65); K.Bs(chim, 0.28, 0.25, 0.28, blackB, 3.6, 4.91, 5.65);
+  named(chim, 'ga_chimney', 'chimney', 'the chimney');
   // island with three rattan stools
-  K.Bs(dec, 2.0, 0.86, 0.56, ledgeM, 4.0, 0, 3.6); K.Bs(decVC, 2.14, 0.06, 0.72, travTop, 4.0, 0.86, 3.58);
+  const isl = piece();
+  K.Bs(isl, 2.0, 0.86, 0.56, ledgeM, 4.0, 0, 3.6); K.Bs(isl, 2.14, 0.06, 0.72, travTop, 4.0, 0.86, 3.58);
+  K.C(isl, 0.07, 0.05, 0.22, K.m('#ffffff', { r: 0.4 }), 3.5, 0.92, 3.6, 14);
+  for (let i = 0; i < 6; i++) lowS(isl, 0.05, K.m(i % 2 ? '#f6f3ee' : '#4d8a38', { r: 0.8 }), 3.5 + Math.cos(i) * 0.06, 1.17 + (i % 3) * 0.03, 3.6 + Math.sin(i) * 0.06);
+  K.C(isl, 0.17, 0.1, 0.07, K.m('#d8cdb7', { r: 0.8 }), 4.5, 0.92, 3.6, 16); for (let i = 0; i < 6; i++) K.S(isl, 0.035, K.m('#f2c230', { r: 0.6 }), 4.5 + Math.cos(i * 1.05) * 0.08, 1.0, 3.6 + Math.sin(i * 1.05) * 0.08, 1, 0.85, 1, 10);
+  named(isl, 'ga_island', 'counter', 'the counter');
   const rattan = K.m('#b88f5e', { map: K.tex.stripes('#c49a66', '#9c7748', [6, 1]), r: 0.85 });
+  const stools = piece();
   for (const sx of [3.3, 4.0, 4.7]) {
-    const st = K.G(decVC, sx, 0, 3.0);
+    const st = K.G(stools, sx, 0, 3.0);
     for (const [lx, lz] of [[-0.15, -0.15], [0.15, -0.15], [-0.15, 0.15], [0.15, 0.15]]) rod(st, [lx, 0, lz], [lx * 0.6, 0.64, lz * 0.6], 0.012, 0.012, blackB, 6);
     K.T(st, 0.16, 0.01, blackB, 0, 0.3, 0, Math.PI * 2, Math.PI / 2, 0);
     K.C(st, 0.19, 0.17, 0.08, rattan, 0, 0.64, 0, 16); K.C(st, 0.18, 0.18, 0.03, creamC, 0, 0.72, 0, 16);
     const bk = K.C(st, 0.19, 0.19, 0.22, rattan, 0, 0.78, 0.0, 16, true); bk.scale.z = 0.5; bk.position.z = -0.12;
   }
-  K.C(decVC, 0.07, 0.05, 0.22, K.m('#ffffff', { r: 0.4 }), 3.5, 0.92, 3.6, 14);
-  for (let i = 0; i < 6; i++) lowS(decVC, 0.05, K.m(i % 2 ? '#f6f3ee' : '#4d8a38', { r: 0.8 }), 3.5 + Math.cos(i) * 0.06, 1.17 + (i % 3) * 0.03, 3.6 + Math.sin(i) * 0.06);
-  K.C(decVC, 0.17, 0.1, 0.07, K.m('#d8cdb7', { r: 0.8 }), 4.5, 0.92, 3.6, 16); for (let i = 0; i < 6; i++) K.S(decVC, 0.035, K.m('#f2c230', { r: 0.6 }), 4.5 + Math.cos(i * 1.05) * 0.08, 1.0, 3.6 + Math.sin(i * 1.05) * 0.08, 1, 0.85, 1, 10);
+  named(stools, 'ga_stools', 'bar-stool', 'the bar stools');
   // ---- pool deck (teak), travertine coping, infinity pool, glass railing
-  const deckP = (w, d, cx, cz) => { const m = K.P(r, w, d, K.m('#ffffff', { map: deckTex(Math.max(1, Math.round(w / 1.6)), Math.max(1, Math.round(d / 1.6))), r: 0.65 }), cx, 0.04, cz, 0, -Math.PI / 2); R.floors.push(m); return m; };
+  const deckG = piece(), deckFl = [];
+  const deckP = (w, d, cx, cz) => { const m = K.P(deckG, w, d, K.m('#ffffff', { map: deckTex(Math.max(1, Math.round(w / 1.6)), Math.max(1, Math.round(d / 1.6))), r: 0.65 }), cx, 0.04, cz, 0, -Math.PI / 2); R.floors.push(m); deckFl.push(m); return m; };
   deckP(1.3, 11.4, 7.35, -0.5); deckP(3.6, 4.2, 9.8, 3.1); deckP(3.6, 1.6, 9.8, -5.4); deckP(0.15, 5.6, 11.53, -1.8);
-  for (const [x0, x1, z0, z1] of [[6.7, 8.0, -6.2, 5.2], [8.0, 11.6, 1.0, 5.2], [8.0, 11.6, -6.2, -4.6]]) K.Bs(dec, x1 - x0, 0.034, z1 - z0, K.m('#6e5340', { r: 0.9 }), (x0 + x1) / 2, 0, (z0 + z1) / 2);
-  K.Bs(decVC, 0.34, 0.06, 5.94, travTop, 8.0 - 0.13, 0.04, -1.8); K.Bs(decVC, 3.66, 0.06, 0.34, travTop, 9.76, 0.04, 1.13); K.Bs(decVC, 3.66, 0.06, 0.34, travTop, 9.76, 0.04, -4.73);
-  K.P(dec, 3.45, 5.6, K.m('#ffffff', { map: mosaic(6, 11) }), 9.725, -1.3, -1.8, 0, -Math.PI / 2);
-  K.P(dec, 5.6, 1.3, K.m('#ffffff', { map: mosaic(8, 3) }), 8.0, -0.65, -1.8, Math.PI / 2);
-  K.P(dec, 3.45, 1.3, K.m('#ffffff', { map: mosaic(8, 3) }), 9.725, -0.65, 1.0, Math.PI);
-  K.P(dec, 3.45, 1.3, K.m('#ffffff', { map: mosaic(8, 3) }), 9.725, -0.65, -4.6, 0);
-  K.P(dec, 5.6, 1.3, K.m('#ffffff', { map: mosaic(8, 3) }), 11.45, -0.65, -1.8, -Math.PI / 2);
-  for (let i = 0; i < 3; i++) K.Bs(decVC, 1.2, 1.3 - 0.3 * (i + 1) - 0.0, 0.32, K.m('#eef6f7', { r: 0.5 }), 8.62, -1.3, 0.84 - i * 0.32);
-  K.P(r, 3.45, 5.6, K.m('#ffffff', { map: waterTex, o: 0.82, r: 0.04, mt: 0.1 }), 9.725, -0.03, -1.8, 0, -Math.PI / 2); // runs to the glass: the infinity edge
-  K.Bs(decVC, 0.06, 0.02, 5.6, K.m('#3f5a60', { r: 0.4 }), 11.47, -0.045, -1.8);
+  for (const [x0, x1, z0, z1] of [[6.7, 8.0, -6.2, 5.2], [8.0, 11.6, 1.0, 5.2], [8.0, 11.6, -6.2, -4.6]]) K.Bs(deckG, x1 - x0, 0.034, z1 - z0, K.m('#6e5340', { r: 0.9 }), (x0 + x1) / 2, 0, (z0 + z1) / 2);
+  named(deckG, 'ga_deck', 'deck', 'the deck', { labelY: 0.4 }, deckFl);
+  const poolG = piece();
+  K.Bs(poolG, 0.34, 0.06, 5.94, travTop, 8.0 - 0.13, 0.04, -1.8); K.Bs(poolG, 3.66, 0.06, 0.34, travTop, 9.76, 0.04, 1.13); K.Bs(poolG, 3.66, 0.06, 0.34, travTop, 9.76, 0.04, -4.73);
+  K.P(poolG, 3.45, 5.6, K.m('#ffffff', { map: mosaic(6, 11) }), 9.725, -1.3, -1.8, 0, -Math.PI / 2);
+  K.P(poolG, 5.6, 1.3, K.m('#ffffff', { map: mosaic(8, 3) }), 8.0, -0.65, -1.8, Math.PI / 2);
+  K.P(poolG, 3.45, 1.3, K.m('#ffffff', { map: mosaic(8, 3) }), 9.725, -0.65, 1.0, Math.PI);
+  K.P(poolG, 3.45, 1.3, K.m('#ffffff', { map: mosaic(8, 3) }), 9.725, -0.65, -4.6, 0);
+  K.P(poolG, 5.6, 1.3, K.m('#ffffff', { map: mosaic(8, 3) }), 11.45, -0.65, -1.8, -Math.PI / 2);
+  for (let i = 0; i < 3; i++) K.Bs(poolG, 1.2, 1.3 - 0.3 * (i + 1) - 0.0, 0.32, K.m('#eef6f7', { r: 0.5 }), 8.62, -1.3, 0.84 - i * 0.32);
+  K.P(poolG, 3.45, 5.6, K.m('#ffffff', { map: waterTex, o: 0.82, r: 0.04, mt: 0.1 }), 9.725, -0.03, -1.8, 0, -Math.PI / 2); // runs to the glass: the infinity edge
+  K.Bs(poolG, 0.06, 0.02, 5.6, K.m('#3f5a60', { r: 0.4 }), 11.47, -0.045, -1.8);
+  named(poolG, 'ga_swimpool', 'pool', 'the pool');
   R.tick((dt, t) => { waterTex.offset.set(Math.sin(t * 0.25) * 0.03, t * 0.012); });
-  for (const lx of [10.25, 10.65]) { rod(dec, [lx, -0.9, 0.93], [lx, 0.45, 0.93], 0.016, 0.016, steelG); rod(dec, [lx, 0.45, 0.93], [lx, 0.62, 1.12], 0.016, 0.016, steelG); rod(dec, [lx, 0.62, 1.12], [lx, 0.07, 1.34], 0.016, 0.016, steelG); }
-  for (let i = 0; i < 3; i++) K.Bs(decVC, 0.42, 0.02, 0.06, steelG, 10.45, -0.25 - i * 0.28, 0.95);
+  const pLad = piece();
+  for (const lx of [10.25, 10.65]) { rod(pLad, [lx, -0.9, 0.93], [lx, 0.45, 0.93], 0.016, 0.016, steelG); rod(pLad, [lx, 0.45, 0.93], [lx, 0.62, 1.12], 0.016, 0.016, steelG); rod(pLad, [lx, 0.62, 1.12], [lx, 0.07, 1.34], 0.016, 0.016, steelG); }
+  for (let i = 0; i < 3; i++) K.Bs(pLad, 0.42, 0.02, 0.06, steelG, 10.45, -0.25 - i * 0.28, 0.95);
+  named(pLad, 'ga_poolladder', 'ladder', 'the ladder');
   // retaining wall at the edge and the frameless glass railing
   K.Bs(decVC, 0.2, 9.0, 11.4, K.m('#cfc6b5', { map: K.tex.noise('#cfc6b5', [3, 4], 0.08), r: 0.9 }), 11.68, -9.0, -0.5);
-  for (let z = -6.2; z < 5.2; z += 1.425) { K.Bs(dec, 0.02, 1.05, 1.4, glassR, 11.6, 0.05, z + 0.71); K.Bs(decVC, 0.05, 0.12, 0.05, steelG, 11.6, 0.04, z + 0.15); K.Bs(decVC, 0.05, 0.12, 0.05, steelG, 11.6, 0.04, z + 1.27); }
-  K.Bs(decVC, 0.06, 0.03, 11.4, steelG, 11.6, 1.1, -0.5);
+  const rail = piece();
+  for (let z = -6.2; z < 5.2; z += 1.425) { K.Bs(rail, 0.02, 1.05, 1.4, glassR, 11.6, 0.05, z + 0.71); K.Bs(rail, 0.05, 0.12, 0.05, steelG, 11.6, 0.04, z + 0.15); K.Bs(rail, 0.05, 0.12, 0.05, steelG, 11.6, 0.04, z + 1.27); }
+  K.Bs(rail, 0.06, 0.03, 11.4, steelG, 11.6, 1.1, -0.5);
+  named(rail, 'ga_railing', 'railing', 'the railing');
   // loungers with white cushions and towels
+  const loungers = piece();
   const lounger = (x, z, ry) => {
-    const lg = K.G(decVC, x, 0.04, z, ry);
+    const lg = K.G(loungers, x, 0.04, z, ry);
     K.Bs(lg, 0.7, 0.08, 1.9, teakM, 0, 0.22, 0); for (const [lx, lz] of [[-0.3, -0.85], [0.3, -0.85], [-0.3, 0.85], [0.3, 0.85]]) K.Bs(lg, 0.06, 0.22, 0.06, teakM, lx, 0, lz);
     K.RB(lg, 0.66, 0.09, 1.3, 0.04, towelW, 0, 0.3, 0.28);
     const bk = K.G(lg, 0, 0.32, -0.38); bk.rotation.x = -0.75; K.Bs(bk, 0.7, 0.06, 0.66, teakM, 0, 0, -0.33); K.RB(bk, 0.66, 0.09, 0.62, 0.04, towelW, 0, 0.05, -0.33);
     K.RB(lg, 0.5, 0.02, 0.5, 0.01, towelB, 0, 0.395, 0.45); K.RB(lg, 0.5, 0.03, 0.12, 0.015, towelB, 0, 0.395, 0.18);
   };
   lounger(8.9, 2.9, Math.PI); lounger(10.2, 2.9, Math.PI); lounger(7.35, -3.2, Math.PI / 2);
-  K.C(dec, 0.22, 0.22, 0.42, teakM, 9.55, 0.04, 3.4, 16); K.C(dec, 0.1, 0.08, 0.22, K.m('#ffffff', { r: 0.4 }), 9.55, 0.46, 3.4, 12);
+  named(loungers, 'ga_lounger', 'lounge-chair', 'the lounge chairs');
+  const sideT = piece();
+  K.C(sideT, 0.22, 0.22, 0.42, teakM, 9.55, 0.04, 3.4, 16); K.C(sideT, 0.1, 0.08, 0.22, K.m('#ffffff', { r: 0.4 }), 9.55, 0.46, 3.4, 12);
+  named(sideT, 'ga_sidetable', 'end-table', 'the end table');
   // market umbrellas (cream canopy, teak pole)
-  const umbrella = (x, z, open = 1) => { const u = K.G(decVC, x, 0, z); K.C(u, 0.3, 0.34, 0.08, K.m('#5d5f62', { r: 0.6 }), 0, 0.04, 0, 16); K.C(u, 0.025, 0.025, 2.4, teakM, 0, 0.1, 0, 8);
-    K.C(u, 0.06, 1.25 * open, 0.45, K.m('#efe6d3', { r: 0.95, side: true }), 0, 2.05, 0, 8, true); K.C(u, 0.12, 0.12, 0.18, K.m('#efe6d3', { r: 0.95 }), 0, 2.48, 0, 8); K.C(u, 0.13, 0.13, 0.02, K.m('#efe6d3', { r: 0.95 }), 0, 2.5, 0, 8);
-    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + Math.PI / 8; rod(u, [0, 2.0, 0], [Math.cos(a) * 1.15, 2.08, Math.sin(a) * 1.15], 0.008, 0.008, teakM, 4); } };
-  umbrella(9.55, 3.95); umbrella(7.35, -1.4);
+  const umbrella = (x, z, id) => { const ug = piece(), u = K.G(ug, x, 0, z); K.C(u, 0.3, 0.34, 0.08, K.m('#5d5f62', { r: 0.6 }), 0, 0.04, 0, 16); K.C(u, 0.025, 0.025, 2.4, teakM, 0, 0.1, 0, 8);
+    K.C(u, 0.06, 1.25, 0.45, K.m('#efe6d3', { r: 0.95, side: true }), 0, 2.05, 0, 8, true); K.C(u, 0.12, 0.12, 0.18, K.m('#efe6d3', { r: 0.95 }), 0, 2.48, 0, 8); K.C(u, 0.13, 0.13, 0.02, K.m('#efe6d3', { r: 0.95 }), 0, 2.5, 0, 8);
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + Math.PI / 8; rod(u, [0, 2.0, 0], [Math.cos(a) * 1.15, 2.08, Math.sin(a) * 1.15], 0.008, 0.008, teakM, 4); }
+    named(ug, id, 'patio-umbrella', 'the patio umbrella'); };
+  umbrella(9.55, 3.95, 'ga_umbrella'); umbrella(7.35, -1.4, 'ga_umbrella2');
   // ---- hedges and palms around the yard
-  const hedge = (w, h, d, x, z) => K.RB(dec, w, h, d, 0.12, K.m('#ffffff', { map: hedgeTex(Math.max(1, Math.round(Math.max(w, d) / 1.2)), Math.max(1, Math.round(h / 1.2))), r: 0.95 }), x, 0, z);
+  const hedges = piece();
+  const hedgeFoot = [];
+  const hedge = (w, h, d, x, z) => hedgeFoot.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]) && K.RB(hedges, w, h, d, 0.12, K.m('#ffffff', { map: hedgeTex(Math.max(1, Math.round(Math.max(w, d) / 1.2)), Math.max(1, Math.round(h / 1.2))), r: 0.95 }), x, 0, z);
   hedge(5.85, 2.7, 0.55, -3.68, -6.5); hedge(10.85, 2.7, 0.55, 6.18, -6.5); hedge(0.55, 2.7, 11.95, -6.85, -0.78); hedge(1.6, 2.0, 0.55, 0, -7.1);
-  const palm = (x, z, h, lean = 0.08) => {
-    const pg = K.G(decVC, x, 0, z); const trunkM = K.m('#8c7a64', { r: 0.95 }), ring = K.m('#6f5f4c', { r: 0.95 }), frM = [K.m('#3f7a2e', { r: 0.8 }), K.m('#4f8f38', { r: 0.8 }), K.m('#35692a', { r: 0.8 })];
+  named(hedges, 'ga_hedge', 'hedge', 'the hedge', { nofoot: false, foot: hedgeFoot });
+  const palm = (par, x, z, h, lean = 0.08) => {
+    const pg = K.G(par, x, 0, z); const trunkM = K.m('#8c7a64', { r: 0.95 }), ring = K.m('#6f5f4c', { r: 0.95 }), frM = [K.m('#3f7a2e', { r: 0.8 }), K.m('#4f8f38', { r: 0.8 }), K.m('#35692a', { r: 0.8 })];
     const top = [Math.sin(lean) * h, h, 0];
     rod(pg, [0, 0, 0], top, 0.11, 0.17, trunkM, 8); for (let i = 1; i < 9; i++) { const t = i / 9; K.T(pg, 0.12 + (1 - t) * 0.05, 0.02, ring, top[0] * t, h * t, 0, Math.PI * 2, Math.PI / 2, 0); }
     for (let i = 0; i < 11; i++) { const yaw = i * 0.571 * Math.PI / 1.0 + (i % 2) * 0.3; const t1 = frond(pg, frM[i % 3], top[0], h, 0, yaw, -0.25 + (i % 3) * 0.12, 1.3, 0.34, 0.03); frond(pg, frM[(i + 1) % 3], t1[0], t1[1], t1[2], yaw, 0.55 + (i % 2) * 0.2, 1.0, 0.28, 0.03); }
     for (let i = 0; i < 5; i++) K.S(pg, 0.09, K.m('#7a5a34', { r: 0.8 }), top[0] + Math.cos(i * 1.3) * 0.12, h - 0.15, Math.sin(i * 1.3) * 0.12, 1, 1, 1, 8);
   };
-  palm(-5.6, -7.0, 6.5); palm(2.6, -7.1, 7.6, -0.06); palm(8.4, -7.0, 6.8); palm(11.0, -6.1, 5.9, -0.12); palm(-7.6, -1.6, 7.2); palm(-7.5, 3.6, 6.0, 0.1);
+  const palm1 = piece(), palms = piece();
+  palm(palms, -5.6, -7.0, 6.5); palm(palm1, 2.6, -7.1, 7.6, -0.06); palm(palms, 8.4, -7.0, 6.8); palm(palms, 11.0, -6.1, 5.9, -0.12); palm(palms, -7.6, -1.6, 7.2); palm(palms, -7.5, 3.6, 6.0, 0.1);
+  named(palm1, 'ga_palm', 'palm-tree', 'the palm tree'); named(palms, 'ga_palms', 'palm-tree', 'the palm trees');
   // big canopy trees beyond the hedges
   const leafT = [K.m('#355f29', { r: 0.9 }), K.m('#447536', { r: 0.9 }), K.m('#2c5424', { r: 0.9 })];
-  for (const [tx, tz, ts] of [[-2.6, -9.5, 2.6], [5.5, -10.0, 3.0], [-9.5, -6.5, 2.4], [13.5, -9.0, 2.2]]) { K.C(decVC, 0.2, 0.3, ts * 1.6, K.m('#5d4632', { r: 0.95 }), tx, 0, tz, 8); for (let i = 0; i < 6; i++) lowS(decVC, ts * (0.7 + (i % 3) * 0.12), leafT[i % 3], tx + Math.cos(i * 1.05) * ts * 0.7, ts * 1.6 + 0.6 + (i % 2) * ts * 0.4, tz + Math.sin(i * 1.05) * ts * 0.5, 1, 0.75, 1); }
+  const bigTrees = piece();
+  for (const [tx, tz, ts] of [[-2.6, -9.5, 2.6], [5.5, -10.0, 3.0], [-9.5, -6.5, 2.4], [13.5, -9.0, 2.2]]) { K.C(bigTrees, 0.2, 0.3, ts * 1.6, K.m('#5d4632', { r: 0.95 }), tx, 0, tz, 8); for (let i = 0; i < 6; i++) lowS(bigTrees, ts * (0.7 + (i % 3) * 0.12), leafT[i % 3], tx + Math.cos(i * 1.05) * ts * 0.7, ts * 1.6 + 0.6 + (i % 2) * ts * 0.4, tz + Math.sin(i * 1.05) * ts * 0.5, 1, 0.75, 1); }
+  named(bigTrees, 'ga_trees', 'tree', 'the trees');
   // ---- pergola over the picnic table (teak posts and rafters, cream curtains, vines, jute rug)
   const pgW = K.m('#6b4a33', { map: K.tex.wood('#7a5638', '#5e412b', [1, 3]), r: 0.7 });
-  for (const px of [-3.75, -1.05]) for (const pz of [0.15, 2.45]) K.Bs(dec, 0.14, 2.5, 0.14, pgW, px, 0, pz);
-  for (const pz of [0.15, 2.45]) K.Bs(dec, 3.2, 0.2, 0.12, pgW, -2.4, 2.32, pz);
-  for (let i = 0; i < 8; i++) K.Bs(dec, 0.06, 0.12, 2.9, pgW, -3.6 + i * 0.343, 2.52, 1.3);
+  const perg = piece();
+  for (const px of [-3.75, -1.05]) for (const pz of [0.15, 2.45]) K.Bs(perg, 0.14, 2.5, 0.14, pgW, px, 0, pz);
+  for (const pz of [0.15, 2.45]) K.Bs(perg, 3.2, 0.2, 0.12, pgW, -2.4, 2.32, pz);
+  for (let i = 0; i < 8; i++) K.Bs(perg, 0.06, 0.12, 2.9, pgW, -3.6 + i * 0.343, 2.52, 1.3);
+  named(perg, 'ga_pergola', 'pergola', 'the pergola');
   const curt = K.m('#ffffff', { map: K.tex.stripes('#f6f2ea', '#e6dfd2', [3, 1]), r: 0.95, side: true }), tieM = K.m('#cdb89a', { r: 0.9 });
+  const curts = piece();
   for (const px of [-3.75, -1.05]) for (const pz of [0.15, 2.45]) { const off = px < -2 ? -0.12 : 0.12;
-    const cg = K.G(dec, px + off * 0.2, 0, pz); for (let k = 0; k < 3; k++) { const dx = (k - 1) * 0.035; const c1 = K.C(cg, 0.17, 0.045, 1.25, curt, dx, 1.05, 0, 10, true); c1.scale.z = 0.35; const c2 = K.C(cg, 0.045, 0.2, 1.02, curt, dx, 0.03, 0, 10, true); c2.scale.z = 0.35; }
+    const cg = K.G(curts, px + off * 0.2, 0, pz); for (let k = 0; k < 3; k++) { const dx = (k - 1) * 0.035; const c1 = K.C(cg, 0.17, 0.045, 1.25, curt, dx, 1.05, 0, 10, true); c1.scale.z = 0.35; const c2 = K.C(cg, 0.045, 0.2, 1.02, curt, dx, 0.03, 0, 10, true); c2.scale.z = 0.35; }
     K.T(cg, 0.1, 0.018, tieM, 0, 1.05, 0.02, Math.PI * 2, Math.PI / 2, 0); K.Bs(cg, 0.3, 0.02, 0.02, blackB, 0, 2.3, 0); }
+  named(curts, 'ga_curtains', 'curtains', 'the curtains');
   const vineM = [K.m('#3f7a2e', { r: 0.85 }), K.m('#5a9a40', { r: 0.85 }), K.m('#2f5e24', { r: 0.85 })];
-  for (let i = 0; i < 46; i++) { const vx = -3.8 + (i * 0.618 % 1) * 2.8, vz = (i % 2 ? 0.15 : 2.45) + ((i * 0.37) % 1 - 0.5) * 0.25; lowS(decVC, 0.12 + (i % 3) * 0.03, vineM[i % 3], vx, 2.5 + (i % 3) * 0.05, vz, 1.3, 0.6, 1); }
-  for (const px of [-3.75, -1.05]) for (const pz of [0.15, 2.45]) for (let k = 0; k < 7; k++) lowS(decVC, 0.045, vineM[k % 3], px + Math.sin(k * 2.1) * 0.08, 1.4 + k * 0.15, pz + Math.cos(k * 2.1) * 0.08, 1, 1.3, 1);
-  K.Bs(decVC, 2.4, 0.008, 1.8, K.m('#cdb48d', { map: K.tex.stripes('#d6bf98', '#bfa47a', [8, 1]), r: 1 }), -2.4, 0.004, 1.3);
+  const vines = piece();
+  for (let i = 0; i < 46; i++) { const vx = -3.8 + (i * 0.618 % 1) * 2.8, vz = (i % 2 ? 0.15 : 2.45) + ((i * 0.37) % 1 - 0.5) * 0.25; lowS(vines, 0.12 + (i % 3) * 0.03, vineM[i % 3], vx, 2.5 + (i % 3) * 0.05, vz, 1.3, 0.6, 1); }
+  for (const px of [-3.75, -1.05]) for (const pz of [0.15, 2.45]) for (let k = 0; k < 7; k++) lowS(vines, 0.045, vineM[k % 3], px + Math.sin(k * 2.1) * 0.08, 1.4 + k * 0.15, pz + Math.cos(k * 2.1) * 0.08, 1, 1.3, 1);
+  named(vines, 'ga_vine', 'vine', 'the vines');
+  const rugG = piece();
+  K.Bs(rugG, 2.4, 0.008, 1.8, K.m('#cdb48d', { map: K.tex.stripes('#d6bf98', '#bfa47a', [8, 1]), r: 1 }), -2.4, 0.004, 1.3);
+  named(rugG, 'ga_rug', 'rug', 'the rug', { labelY: 0.3 });
   // ---- kids' corner: green rubber floor and a seesaw
   const rub = K.RB(dec, 2.5, 0.04, 4.4, 0.02, K.m('#4f9a45', { map: K.tex.noise('#4f9a45', [3, 5], 0.08), r: 0.95 }), -5.15, 0, -3.7); R.floors.push(rub);
-  const ss2 = K.G(decVC, -4.35, 0, -2.6);
+  const ssG = piece(), ss2 = K.G(ssG, -4.35, 0, -2.6);
   K.Bs(ss2, 0.2, 0.36, 0.2, K.m('#e7c84a', { r: 0.6 }), 0, 0.04, 0); const plank = K.Bs(ss2, 0.22, 0.05, 1.9, K.m('#c9a274', { r: 0.7 }), 0, 0.4, 0); plank.rotation.x = 0.16;
   for (const s of [-1, 1]) { K.Bs(ss2, 0.24, 0.06, 0.28, K.m('#2f80d6', { r: 0.4 }), 0, 0.41 - s * 0.13, s * 0.75); rod(ss2, [-0.12, 0.47 - s * 0.12, s * 0.58], [0.12, 0.47 - s * 0.12, s * 0.58], 0.015, 0.015, K.m('#e0483a', { r: 0.4 })); rod(ss2, [0, 0.43 - s * 0.12, s * 0.58], [0, 0.65 - s * 0.12, s * 0.58], 0.015, 0.015, K.m('#e0483a', { r: 0.4 })); }
-  // ---- bollard lights along the path and the deck
+  named(ssG, 'ga_seesaw', 'seesaw', 'the seesaw');
+  // ---- bollard lights along the path (one object) and the deck (another)
   const bolG = K.m('#fff2c8', { e: '#ffd98a', ei: 0.6, r: 0.4 });
-  for (const [bx, bz] of [[-0.75, 2.2], [-0.8, 0.75], [-0.6, -0.75], [0.7, -1.25], [6.55, 1.5], [6.55, -2.5]]) { K.C(decVC, 0.045, 0.045, 0.55, blackB, bx, 0, bz, 10); K.C(decVC, 0.042, 0.042, 0.08, bolG, bx, 0.45, bz, 10); K.C(decVC, 0.06, 0.06, 0.03, blackB, bx, 0.55, bz, 10); }
+  const pathL = piece(), deckL = piece();
+  for (const [bx, bz] of [[-0.75, 2.2], [-0.8, 0.75], [-0.6, -0.75], [0.7, -1.25], [6.55, 1.5], [6.55, -2.5]]) { const g = bx > 5 ? deckL : pathL; K.C(g, 0.045, 0.045, 0.55, blackB, bx, 0, bz, 10); K.C(g, 0.042, 0.042, 0.08, bolG, bx, 0.45, bz, 10); K.C(g, 0.06, 0.06, 0.03, blackB, bx, 0.55, bz, 10); }
+  named(pathL, 'ga_pathlight', 'path-light', 'the path lights'); named(deckL, 'ga_pathlights', 'path-light', 'the path lights');
   // lantern by the back door
-  K.Bs(decVC, 0.2, 0.36, 0.2, blackB, -2.85, 0, 4.85); K.Bs(decVC, 0.16, 0.3, 0.16, K.m('#fff6dc', { e: '#ffd98a', ei: 0.35, o: 0.85, r: 0.3 }), -2.85, 0.03, 4.85); K.C(decVC, 0.0, 0.14, 0.08, blackB, -2.85, 0.36, 4.85, 4);
+  const lant = piece();
+  K.Bs(lant, 0.2, 0.36, 0.2, blackB, -2.85, 0, 4.85); K.Bs(lant, 0.16, 0.3, 0.16, K.m('#fff6dc', { e: '#ffd98a', ei: 0.35, o: 0.85, r: 0.3 }), -2.85, 0.03, 4.85); K.C(lant, 0.0, 0.14, 0.08, blackB, -2.85, 0.36, 4.85, 4);
+  named(lant, 'ga_lantern', 'lantern', 'the lantern');
   // ---- big cream planters with palms on the deck corners, bougainvillea and hydrangea mounds
-  const bigPot = (x, z, s) => { K.C(decVC, 0.36 * s, 0.26 * s, 0.7 * s, K.m('#e4dccb', { r: 0.8 }), x, 0.04, z, 16); for (let i = 0; i < 8; i++) frond(decVC, [K.m('#4d8a38', { r: 0.7 }), K.m('#62a046', { r: 0.7 })][i % 2], x, 0.7 * s, z, i * 0.785, -1.1 + (i % 3) * 0.3, 0.9 * s, 0.18 * s, 0.02); };
-  bigPot(7.0, 4.75, 1.2); bigPot(11.2, 4.7, 1.1); bigPot(11.2, -5.75, 1.1); bigPot(7.0, -5.75, 1.2);
+  const pot1 = piece(), potsG = piece();
+  const bigPot = (g, x, z, s) => { K.C(g, 0.36 * s, 0.26 * s, 0.7 * s, K.m('#e4dccb', { r: 0.8 }), x, 0.04, z, 16); for (let i = 0; i < 8; i++) frond(g, [K.m('#4d8a38', { r: 0.7 }), K.m('#62a046', { r: 0.7 })][i % 2], x, 0.7 * s, z, i * 0.785, -1.1 + (i % 3) * 0.3, 0.9 * s, 0.18 * s, 0.02); };
+  bigPot(pot1, 7.0, 4.75, 1.2); bigPot(potsG, 11.2, 4.7, 1.1); bigPot(potsG, 11.2, -5.75, 1.1); bigPot(potsG, 7.0, -5.75, 1.2);
+  named(pot1, 'ga_planter', 'planter', 'the planter'); named(potsG, 'ga_planters', 'planter', 'the planters');
   const boug = [K.m('#d6337f', { r: 0.8 }), K.m('#e2559a', { r: 0.8 }), K.m('#3f7a2e', { r: 0.85 })];
   for (const [bx, bz, n] of [[7.0, -6.0, 9], [-6.4, -5.9, 8], [-6.4, 4.3, 8], [6.2, -6.05, 6]]) for (let i = 0; i < n; i++) lowS(decVC, 0.26, boug[i % 3], bx + Math.cos(i * 1.7) * 0.4, 0.4 + (i % 3) * 0.35, bz + Math.sin(i * 1.7) * 0.25, 1, 0.8, 1);
   const hydM = [K.m('#f5f3ee', { r: 0.85 }), K.m('#dfe8f2', { r: 0.85 }), K.m('#3f7a2e', { r: 0.85 })];
-  for (let k = 0; k < 7; k++) { const hx = -6.35, hz = -0.9 + k * 0.8; if ((hz > -1.4 && hz < -0.6) || hz > 1.9) continue; for (let i = 0; i < 5; i++) lowS(decVC, 0.2, hydM[i % 3], hx + Math.cos(i * 1.3) * 0.1, 0.25 + (i % 2) * 0.18, hz + Math.sin(i * 1.3) * 0.25, 1, 0.85, 1); }
+  const hydG = piece();
+  for (let k = 0; k < 7; k++) { const hx = -6.35, hz = -0.9 + k * 0.8; if ((hz > -1.4 && hz < -0.6) || hz > 1.9) continue; for (let i = 0; i < 5; i++) lowS(hydG, 0.2, hydM[i % 3], hx + Math.cos(i * 1.3) * 0.1, 0.25 + (i % 2) * 0.18, hz + Math.sin(i * 1.3) * 0.25, 1, 0.85, 1); }
+  named(hydG, 'ga_hydrangea', 'hydrangea', 'the hydrangeas');
   // ---- the view past the railing: valley floor, hills, tree clumps and tiled roofs
   K.P(r, 140, 160, K.m('#5f8f45', { map: K.tex.noise('#5f8f45', [10, 10], 0.12), r: 1 }), 81.7, -9, 0, 0, -Math.PI / 2);
   const hillM = [K.m('#5b8a44', { r: 1 }), K.m('#6b9a52', { r: 1 }), K.m('#4d7a3a', { r: 1 }), K.m('#7aa25e', { r: 1 })];
-  [[48, -32, 22, 8], [58, -4, 26, 11], [52, 26, 22, 9], [90, -28, 40, 19], [88, 22, 42, 21], [40, 9, 12, 4]].forEach(([hx, hz, hr, hy], i) => K.S(decVC, hr, hillM[i % 4], hx, -9, hz, 1.4, hy / hr, 1.1, 14));
+  const hills = piece();
+  [[48, -32, 22, 8], [58, -4, 26, 11], [52, 26, 22, 9], [90, -28, 40, 19], [88, 22, 42, 21], [40, 9, 12, 4]].forEach(([hx, hz, hr, hy], i) => K.S(hills, hr, hillM[i % 4], hx, -9, hz, 1.4, hy / hr, 1.1, 14));
+  named(hills, 'ga_hill', 'hill', 'the hills', { labelAt: V3(46, 3, -6), aim: () => V3(50, -1, -4) });
   const roofT = K.m('#b4563b', { r: 0.85 }), wallT = K.m('#efe6d6', { r: 0.9 });
   for (let i = 0; i < 16; i++) { const hx = 22 + (i * 7.3) % 26, hz = -22 + (i * 11.7) % 44; K.Bs(decVC, 2.2, 1.6, 1.8, wallT, hx, -9, hz); const rf = K.C(decVC, 0.01, 1.7, 0.9, roofT, hx, -7.4, hz, 4); rf.rotation.y = Math.PI / 4; rf.scale.set(1.0, 1, 0.85); }
   for (let i = 0; i < 26; i++) { const tx = 16 + (i * 5.9) % 34, tz = -30 + (i * 13.1) % 60; lowS(decVC, 1.6 + (i % 3) * 0.6, leafT[i % 3], tx, -8 + (i % 2), tz, 1, 0.8, 1); }
@@ -4772,7 +4872,7 @@ function garden(K, R) {
   R.add('ga_house', 'house', house, {}, { say: 'the house', labelAt: V3(-1.8, 2.75, 5.15), aim: eng => V3(eng.camera.position.x, 2.0, 5.2) });
   const hroof = K.G(r, 0, 3.25, 4.9); const roofP = K.G(hroof); roofP.rotation.x = -0.5; // eave just in front of the wall top, so the slope shows from the yard
   K.B(roofP, 20.6, 0.1, 2.0, K.m('#ffffff', { map: K.tex.stripes('#4a4e53', '#3f4348', [13, 1]), r: 0.5, mt: 0.35 }), 2.5, 0, 1.0);
-  R.add('ga_roof', 'roof', hroof, {}, { say: 'the roof', focus: aimBox(5, 0.35, 0.5, 0, 3.25, 5.15), dist: 5, front: V3(0, 0.35, -1) }); // the lower slope, seen from out in the yard; the roof's middle is inside the house
+  R.add('ga_roof', 'roof', hroof, {}, { say: 'the roof', focus: aimBox(5, 0.35, 0.5, 0, 3.25, 5.15), dist: 5, front: V3(0, 0.35, -1), mid: true }); // the lower slope, seen from out in the yard; the roof's middle is inside the house
   const gut = K.G(r, 0, 3.13, 4.86); const gutM = K.m('#26282b', { r: 0.4, mt: 0.3 });
   K.B(gut, 20.6, 0.12, 0.014, gutM, 2.5, 0, -0.06); K.B(gut, 20.6, 0.014, 0.12, gutM, 2.5, 0, 0);
   K.B(gut, 0.08, 3.13, 0.08, gutM, -6.2, -3.13, 0.24); K.B(gut, 0.08, 0.08, 0.3, gutM, -6.2, -3.13, 0.07);
